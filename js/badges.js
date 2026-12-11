@@ -27,7 +27,7 @@ const GLYPH = {
   chair: 'furniture', pickaxe: 'warehouse', gift: 'gift', meat: 'butcher',
 };
 
-const DPR = () => Math.max(1, Math.min(4, Math.round(window.devicePixelRatio || 1)));
+const DPR = () => Math.max(1, Math.min(2, Math.round(window.devicePixelRatio || 1))); // map renders at most 2x
 const SIZE = 22; // CSS px
 
 let sprite = null; // { json, img }

@@ -64,6 +64,9 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true },
   dragRotate: true,
   pitchWithRotate: true,
+  // Phones with 3x screens would draw 2.25 times the pixels of 2x for a
+  // barely visible difference; 2x keeps panning smooth.
+  pixelRatio: Math.min(2, window.devicePixelRatio || 1),
 });
 createBlocks(map, () => S.look);
 loadSprite(CONFIG.sprite, map);

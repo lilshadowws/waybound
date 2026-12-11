@@ -2,7 +2,8 @@
 // Everything is drawn here at the device's pixel density so it stays crisp
 // (each art pixel becomes a whole block of screen pixels, never blurred).
 
-const DPR = () => Math.max(1, Math.min(4, Math.round(window.devicePixelRatio || 1)));
+// Matches the map's render resolution, which app.js caps at 2x.
+const DPR = () => Math.max(1, Math.min(2, Math.round(window.devicePixelRatio || 1)));
 
 // ---------- Place icons (drawn on a grid, then outlined) ----------
 
@@ -604,7 +605,9 @@ export function makeTexture(name, baseHex, level = 0) {
   const W = Math.max(1, Math.round(NW * texelCss * dpr));
   const H = Math.max(1, Math.round(NH * texelCss * dpr));
   const data = new Uint8ClampedArray(W * H * 4);
-  const SS = 4; // samples per axis per output pixel
+  // Samples per axis per output pixel: one when texels land on whole pixels.
+  const per = texelCss * dpr;
+  const SS = per >= 1 && Number.isInteger(per) ? 1 : 4;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let r = 0, g = 0, b = 0;
     for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {

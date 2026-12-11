@@ -200,23 +200,41 @@ export function blockFeatures(poly, props, look = 'block') {
   return out;
 }
 
+// Buildings are sent to the map in chunks, one GeoJSON source per map tile
+// (z14) of buildings, so a newly loaded tile only uploads its own buildings
+// instead of everything on screen again. Each chunk gets a copy of the
+// style's 'building-3d' layer (which itself stays on an empty source).
+const MAX_SLOTS = 32;
+const EMPTY = { type: 'FeatureCollection', features: [] };
+
 // look() tells which look the map shows ('block' or 'normal').
 export function createBlocks(map, look = () => 'block') {
-  const cache = new Map();
+  const cache = new Map(); // polygon key -> features (per look)
+  const tiles = new Map(); // tile key -> { slot, sig, data, look, used }
+  let slots = []; // slot index -> tile key or null
+  let template = null; // the style's building-3d layer, as JSON
+  let dirty = true;
   let timer = 0;
-  let lastSig = '';
-  let data = { type: 'FeatureCollection', features: [] };
-  let dataLook = '';
+  let tick = 0;
+
+  function slotIds(i) { return { source: `${SOURCE}-${i}`, layer: `building-3d-${i}` }; }
+
+  function ensureSlot(i) {
+    const { source, layer } = slotIds(i);
+    if (!map.getSource(source)) map.addSource(source, { type: 'geojson', data: EMPTY, tolerance: 0.2 });
+    if (!map.getLayer(layer)) map.addLayer({ ...template, id: layer, source }, 'building-3d');
+  }
 
   function rebuild() {
-    const src = map.getSource(SOURCE);
-    if (!src || map.getZoom() < 13.5) return;
+    dirty = false;
+    if (!map.getSource(SOURCE) || !template || map.getZoom() < 13.5) return;
     let feats;
     try { feats = map.querySourceFeatures('omt', { sourceLayer: 'building' }); } catch { return; }
     const mode = look();
+    tick++;
+    // Group the polygons by the tile their first corner lies in.
+    const groups = new Map();
     const seen = new Set();
-    const features = [];
-    let hash = 0;
     for (const f of feats) {
       const g = f.geometry;
       if (!g) continue;
@@ -226,31 +244,68 @@ export function createBlocks(map, look = () => 'block') {
         const r = poly[0];
         if (!r || !r.length) continue;
         // Copies of a building from neighbouring tiles share every coordinate.
-        const key = `${mode}|${ph}|${pm}|${r.length}|${r[0][0].toFixed(7)},${r[0][1].toFixed(7)}|${r[r.length >> 1][0].toFixed(7)}`;
+        const key = `${mode}|${ph}|${pm}|${r.length}|${r[0][0]},${r[0][1]}|${r[r.length >> 1][0]}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
-        let made = cache.get(key);
-        if (!made) { made = blockFeatures(poly, f.properties, mode); cache.set(key, made); }
-        for (const m of made) features.push(m);
+        const tk = tileX(r[0][0]) * 100000 + tileY(r[0][1]);
+        let grp = groups.get(tk);
+        if (!grp) { grp = { keys: [], polys: [], props: [], hash: 0 }; groups.set(tk, grp); }
+        grp.keys.push(key); grp.polys.push(poly); grp.props.push(f.properties);
+        for (let i = 0; i < key.length; i += 3) grp.hash = (grp.hash * 31 + key.charCodeAt(i)) | 0;
       }
     }
     if (cache.size > MAX_CACHE) cache.clear();
-    const sig = `${seen.size}:${hash}`;
-    if (sig === lastSig) return;
-    lastSig = sig;
-    data = { type: 'FeatureCollection', features };
-    dataLook = mode;
-    src.setData(data);
+
+    for (const [tk, grp] of groups) {
+      const sig = `${mode}:${grp.keys.length}:${grp.hash}`;
+      let t = tiles.get(tk);
+      if (t && t.sig === sig) { t.used = tick; continue; }
+      const features = [];
+      for (let i = 0; i < grp.keys.length; i++) {
+        let made = cache.get(grp.keys[i]);
+        if (!made) { made = blockFeatures(grp.polys[i], grp.props[i], mode); cache.set(grp.keys[i], made); }
+        for (const m of made) features.push(m);
+      }
+      if (!t) {
+        let slot = slots.indexOf(null);
+        if (slot < 0 && slots.length < MAX_SLOTS) { slot = slots.length; slots.push(null); }
+        if (slot < 0) {
+          // Reuse the slot of the tile left unused the longest.
+          let oldest = null;
+          for (const [k, v] of tiles) if (v.used < tick && (!oldest || v.used < oldest[1].used)) oldest = [k, v];
+          if (!oldest) continue; // more tiles on screen than slots: skip this one
+          slot = oldest[1].slot;
+          tiles.delete(oldest[0]);
+        }
+        t = { slot };
+        tiles.set(tk, t);
+        slots[slot] = tk;
+      }
+      t.sig = sig; t.used = tick;
+      t.data = { type: 'FeatureCollection', features };
+      ensureSlot(t.slot);
+      map.getSource(slotIds(t.slot).source).setData(t.data);
+    }
   }
 
-  const schedule = () => { clearTimeout(timer); timer = setTimeout(rebuild, 250); };
-  map.on('sourcedata', (e) => { if (e.sourceId === 'omt' && e.tile) schedule(); });
-  map.on('moveend', schedule);
+  // Rebuild once the map has settled, and only after new tiles came in.
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(rebuild, 120); };
+  map.on('sourcedata', (e) => { if (e.sourceId === 'omt' && e.tile) dirty = true; });
+  map.on('idle', () => { if (dirty) schedule(); });
   map.on('style.load', () => {
-    lastSig = '';
-    const src = map.getSource(SOURCE);
-    if (src && dataLook === look() && data.features.length) src.setData(data);
+    const tpl = map.getStyle().layers.find((l) => l.id === 'building-3d');
+    template = tpl && tpl.source === SOURCE ? tpl : null;
+    slots = [];
+    const mode = look();
+    // Put back the chunks we still have for this look; drop the rest.
+    for (const [tk, t] of [...tiles]) {
+      if (!template || !t.data || !t.sig.startsWith(mode + ':')) { tiles.delete(tk); continue; }
+      t.slot = slots.length;
+      slots.push(tk);
+      ensureSlot(t.slot);
+      map.getSource(slotIds(t.slot).source).setData(t.data);
+    }
+    dirty = true;
     schedule();
   });
   return { rebuild };
