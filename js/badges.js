@@ -84,10 +84,17 @@ function draw(id) {
     t.width = s.width; t.height = s.height;
     const tg = t.getContext('2d');
     tg.drawImage(sprite.img, s.x, s.y, s.width, s.height, 0, 0, s.width, s.height);
-    tg.globalCompositeOperation = 'source-in';
-    tg.fillStyle = '#ffffff';
-    tg.fillRect(0, 0, s.width, s.height);
-    const gs = px * 0.56;
+    // Sprite icons are dark glyphs on a light halo: keep only the dark part,
+    // as white.
+    const im = tg.getImageData(0, 0, s.width, s.height);
+    const d = im.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = (d[i] + d[i + 1] + d[i + 2]) / 3;
+      d[i + 3] = d[i + 3] * Math.max(0, Math.min(1, (200 - lum) / 120));
+      d[i] = d[i + 1] = d[i + 2] = 255;
+    }
+    tg.putImageData(im, 0, 0);
+    const gs = px * 0.78; // sprite icons carry a margin around the glyph
     const w = gs * (s.width / Math.max(s.width, s.height));
     const h = gs * (s.height / Math.max(s.width, s.height));
     g.drawImage(t, r - w / 2, r - h / 2, w, h);

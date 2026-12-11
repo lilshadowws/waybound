@@ -240,7 +240,7 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
         'fill-extrusion-height': ['get', 'top'],
         'fill-extrusion-base': ['get', 'base'],
         'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, block ? 1 : 0.92],
-        'fill-extrusion-vertical-gradient': !block,
+        'fill-extrusion-vertical-gradient': false,
       },
     });
   }

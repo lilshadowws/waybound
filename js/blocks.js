@@ -124,7 +124,7 @@ export function wallKind(top, area) {
 // Roof proportions: chunky block steps, or fine steps that read as a slope.
 const SHAPE = {
   block: { inset: 1.4, rise: 1.1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2.6 },
-  normal: { inset: 0.8, rise: 0.55, eaves: 0.3, maxSteps: 8, slab: 0.3, box: 2.4 },
+  normal: { inset: 0.6, rise: 0.4, eaves: 0.3, maxSteps: 10, slab: 0.3, box: 2.4 },
 };
 
 export function blockFeatures(poly, props, look = 'block') {
