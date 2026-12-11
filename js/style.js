@@ -1,6 +1,7 @@
 // Builds the MapLibre style for every combination of look (normal / block) and
 // theme (day / night). Data: OpenMapTiles schema served by OpenFreeMap.
 import { CONFIG } from './config.js';
+import { makeTexture, iconImage, ICON_FOR_CLASS } from './blockart.js';
 
 const PALETTES = {
   normal: {
@@ -33,7 +34,9 @@ const PALETTES = {
       bg: '#6aa84f', water: '#3b6fd8', waterLine: '#2f5bb8', park: '#5e9e3c', wood: '#3d6b25',
       grass: '#73b04f', sand: '#dccf98', residential: '#7aa65a', industrial: '#8b8b8b', commercial: '#9c8b6e',
       hospital: '#c9c3b5', school: '#b5a27a', cemetery: '#5f7f4a', pitch: '#7fbf5a', aeroway: '#8f8f8f',
-      building: '#a0814f', buildingOutline: '#5e4a2b', extrusion: '#b08a52',
+      building: '#8f8f8f', buildingOutline: '#5e4a2b', extrusion: '#b08a52',
+      wallplank: '#b08a52', wallbrick: '#9c4a3a', wallstone: '#8c8c8c', wallquartz: '#e6e1d6',
+      rooftile: '#7a3b2e', roofslab: '#9d9d9d',
       motorway: '#6e6e6e', motorwayCase: '#3e3e3e', trunk: '#787878', trunkCase: '#444444',
       primary: '#8a8a8a', primaryCase: '#4c4c4c', secondary: '#9a9a9a', secondaryCase: '#555555',
       minor: '#a89f91', minorCase: '#6b6357', service: '#b3a994', path: '#9b7348', rail: '#5b4a36',
@@ -44,7 +47,9 @@ const PALETTES = {
       bg: '#1f3319', water: '#13224a', waterLine: '#0f1b3d', park: '#1d3214', wood: '#13240c',
       grass: '#22391a', sand: '#4a4532', residential: '#22351c', industrial: '#2f2f33', commercial: '#33302a',
       hospital: '#3c3a37', school: '#3a3426', cemetery: '#1f2c19', pitch: '#253d1c', aeroway: '#2d2d31',
-      building: '#3b2f1d', buildingOutline: '#1c160d', extrusion: '#4a3a22',
+      building: '#3a3a3e', buildingOutline: '#1c160d', extrusion: '#4a3a22',
+      wallplank: '#4d3c24', wallbrick: '#45231c', wallstone: '#3d3d40', wallquartz: '#5c5a55',
+      rooftile: '#3a1e18', roofslab: '#444448',
       motorway: '#3a3a3d', motorwayCase: '#1b1b1d', trunk: '#3f3f42', trunkCase: '#1d1d1f',
       primary: '#454548', primaryCase: '#202022', secondary: '#4c4c50', secondaryCase: '#232325',
       minor: '#4a463f', minorCase: '#28251f', service: '#4f4a42', path: '#4a3722', rail: '#2a2219',
@@ -60,85 +65,30 @@ export function palette(look, theme) {
 
 // ---------- Pixel textures for the block look ----------
 
-function mulberry32(seed) {
-  return function () {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-// Kinds: noise (grass, dirt...), planks, bricks, water, cobble.
-const TEXTURE_KINDS = {
-  bg: 'noise', grass: 'noise', park: 'noise', wood: 'leaves', sand: 'noise', residential: 'noise',
-  industrial: 'cobble', commercial: 'planks', hospital: 'bricks', school: 'planks', cemetery: 'noise',
-  pitch: 'noise', aeroway: 'cobble', water: 'water', building: 'planks', extrusion: 'bricks',
-  road: 'cobble',
-};
-
-const SCALE = 2; // each texel is drawn as SCALE x SCALE pixels
-
-export function makeTexture(name, baseHex) {
-  const kind = TEXTURE_KINDS[name] || 'noise';
-  const N = 16;
-  const size = N * SCALE;
-  const data = new Uint8Array(size * size * 4);
-  const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
-  const [r0, g0, b0] = hexToRgb(baseHex);
-  const shade = (x, y) => {
-    let f = 1 + (rand() - 0.5) * 0.28;
-    if (kind === 'planks') {
-      if (y % 4 === 3) f *= 0.72;                         // plank seams
-      if ((y >> 2) % 2 === 0 ? x === 5 : x === 12) f *= 0.8;
-    } else if (kind === 'bricks') {
-      if (y % 4 === 3) f = 0.68;
-      const off = (y >> 2) % 2 === 0 ? 0 : 4;
-      if ((x + off) % 8 === 7) f = 0.68;
-    } else if (kind === 'cobble') {
-      f = 1 + (rand() - 0.5) * 0.45;
-      if ((x * 7 + y * 13) % 11 === 0) f *= 0.7;
-    } else if (kind === 'water') {
-      f = 1 + Math.sin((x + y * 0.5) * 0.9) * 0.06 + (rand() - 0.5) * 0.1;
-    } else if (kind === 'leaves') {
-      f = rand() < 0.18 ? 0.65 : 1 + (rand() - 0.5) * 0.35;
-    }
-    return f;
-  };
-  for (let ty = 0; ty < N; ty++) {
-    for (let tx = 0; tx < N; tx++) {
-      const f = shade(tx, ty);
-      const r = Math.max(0, Math.min(255, r0 * f));
-      const g = Math.max(0, Math.min(255, g0 * f));
-      const b = Math.max(0, Math.min(255, b0 * f));
-      for (let sy = 0; sy < SCALE; sy++) {
-        for (let sx = 0; sx < SCALE; sx++) {
-          const i = ((ty * SCALE + sy) * size + (tx * SCALE + sx)) * 4;
-          data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
-        }
-      }
-    }
-  }
-  return { width: size, height: size, data };
-}
-
 // Image ids look like "tex-<name>-<hex without #>" so they can be rebuilt on demand.
 export function textureId(name, hex) {
   return `tex-${name}-${hex.slice(1)}`;
 }
 
+// Returns { image, pixelRatio } for a texture or block icon id, or null.
 export function imageFromId(id) {
   const m = /^tex-([a-z]+)-([0-9a-f]{6})$/i.exec(id);
-  if (!m) return null;
-  return makeTexture(m[1], '#' + m[2]);
+  if (m) return makeTexture(m[1], '#' + m[2]);
+  if (id.startsWith('mc-')) return iconImage(id);
+  return null;
 }
 
-// ---------- Style ----------
+// Every image id a style needs (textures and icons), for adding up front.
+export function imageIds(style) {
+  const out = new Set();
+  const walk = (v) => {
+    if (typeof v === 'string') { if (/^(tex|mc)-/.test(v)) out.add(v); }
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  style.layers.forEach((l) => { walk(l.paint); walk(l.layout); });
+  return [...out];
+}
 
 const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name']];
 
@@ -252,28 +202,61 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     {
       id: 'building', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13,
       paint: block
-        ? { 'fill-pattern': textureId('building', p.building) }
+        ? { 'fill-pattern': textureId('roofslab', p.roofslab) }
         : { 'fill-color': p.building, 'fill-outline-color': p.buildingOutline, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 1] },
     },
   ];
 
-  if (buildings3d) {
+  if (buildings3d && !block) {
     layers.push({
       id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14,
       filter: ['!=', ['get', 'hide_3d'], true],
       paint: {
-        ...(block
-          ? { 'fill-extrusion-pattern': textureId('extrusion', p.extrusion) }
-          : { 'fill-extrusion-color': p.extrusion }),
-        // Block look snaps heights to whole 3 m "blocks".
-        'fill-extrusion-height': block
-          ? ['*', 3, ['ceil', ['/', ['coalesce', ['get', 'render_height'], 6], 3]]]
-          : ['coalesce', ['get', 'render_height'], 6],
+        'fill-extrusion-color': p.extrusion,
+        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, block ? 1 : 0.85],
-        'fill-extrusion-vertical-gradient': !block,
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.85],
+        'fill-extrusion-vertical-gradient': true,
       },
     });
+  }
+  if (buildings3d && block) {
+    // Block buildings: walls with windows in a material that depends on the
+    // building (timber houses, brick, stone, glass towers), heights snapped to
+    // whole 3 m blocks, and a roof cap on top.
+    const h = ['coalesce', ['get', 'render_height'], 6];
+    const top = ['*', 3, ['max', 1, ['ceil', ['/', h, 3]]]];
+    const base = ['*', 3, ['floor', ['/', ['coalesce', ['get', 'render_min_height'], 0], 3]]];
+    const vary = ['%', ['+', ['round', h], ['coalesce', ['to-number', ['id']], 0]], 3];
+    const wall = ['case',
+      ['>', h, 30], textureId('wallquartz', p.wallquartz),
+      ['>', h, 14], ['match', vary, 0, textureId('wallbrick', p.wallbrick), textureId('wallstone', p.wallstone)],
+      ['match', vary, 0, textureId('wallbrick', p.wallbrick), 1, textureId('wallstone', p.wallstone), textureId('wallplank', p.wallplank)]];
+    const roof = ['case', ['<=', h, 14], textureId('rooftile', p.rooftile), textureId('roofslab', p.roofslab)];
+    layers.push(
+      {
+        id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14,
+        filter: ['!=', ['get', 'hide_3d'], true],
+        paint: {
+          'fill-extrusion-pattern': wall,
+          'fill-extrusion-height': top,
+          'fill-extrusion-base': base,
+          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
+          'fill-extrusion-vertical-gradient': false,
+        },
+      },
+      {
+        id: 'building-roof', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14,
+        filter: ['!=', ['get', 'hide_3d'], true],
+        paint: {
+          'fill-extrusion-pattern': roof,
+          'fill-extrusion-height': ['+', top, 0.8],
+          'fill-extrusion-base': top,
+          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
+          'fill-extrusion-vertical-gradient': false,
+        },
+      },
+    );
   }
 
   layers.push(
@@ -313,8 +296,8 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       id: 'poi', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 14,
       filter: ['all', ['has', 'name'], ['<=', ['get', 'rank'], ['interpolate', ['linear'], ['zoom'], 14, 8, 16, 20, 18, 60]]],
       layout: {
-        'icon-image': ['coalesce', ['image', ['get', 'subclass']], ['image', ['get', 'class']], ['image', 'wb-dot']],
-        'icon-size': block ? 1.1 : 0.9,
+        'icon-image': block ? ICON_FOR_CLASS : ['coalesce', ['image', ['get', 'subclass']], ['image', ['get', 'class']], ['image', 'wb-dot']],
+        'icon-size': block ? 1 : 0.9,
         'text-field': NAME, 'text-font': fontR, 'text-size': 11,
         'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true,
       },

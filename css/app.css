@@ -39,7 +39,6 @@ body.block {
   --accent: #5a8f29;
   --accent-fg: #ffffff;
   --radius: 0px;
-  --font: "Courier New", ui-monospace, Menlo, monospace;
   --shadow: none;
 }
 body.block.night {
@@ -64,7 +63,6 @@ button, input { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 
 #map { position: absolute; inset: 0; }
-body.block #map canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 .panel {
   background: var(--bg);

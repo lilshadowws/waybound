@@ -8,7 +8,7 @@ It looks like a normal maps app, and one tap switches it to a **block look** ins
 
 | Your ask | Status |
 | --- | --- |
-| 1. Normal map with a toggle to a Minecraft-style look | ✅ "Normal / Block" button. The block look uses generated pixel textures, blocky roads and buildings snapped to 3 m blocks, rendered at half resolution with hard pixel edges. |
+| 1. Normal map with a toggle to a Minecraft-style look | ✅ "Normal / Block" button. The block look uses pixel-art textures (grass, water, leaves), pixel-art place icons, and buildings stacked in 3 m blocks with windows, roofs and materials that vary by building: timber and brick houses with tiled roofs, stone blocks, glass towers. Windows light up at night. Text stays smooth and everything is drawn at full screen resolution. |
 | 2. Navigate your city and look up places | ✅ Search for places, addresses and categories (biased to where you are), tap labels on the map, or long-press anywhere to drop a pin. |
 | 3. Use it in the car, ideally via CarPlay | ✅ Driving mode on the phone: heading-up 3D camera, turn arrows, spoken directions, automatic re-routing, screen stays on. ⏳ **CarPlay is not possible for a web app** (see below). |
 | 4. Day and night theme | ✅ Auto (switches at sunset and sunrise for your location), Day, or Night. Map and UI both change. |
@@ -65,6 +65,8 @@ The `firebaseConfig` values are not secret; Firebase expects them in web pages. 
 **Privacy** (enforced by the rules, not just the app): your location is readable only by accepted friends and by people in your current party, and only while "Share my location" is on. Turning sharing off deletes your last position.
 
 If you set up Firebase before speed trap reports existed, paste the rules file again and click **Publish** so reports are allowed.
+
+**Waze's speed traps** can't be added: Waze only shares its data with approved partners (mainly road authorities) through the Waze for Cities programme, and reading it any other way breaks Waze's terms. Waybound instead combines its own community reports with OpenStreetMap's fixed cameras.
 
 **Speed camera warnings and the law**: in Germany and Switzerland drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are banned. Check the rules where you drive; alerts can be turned off under More → Settings.
 
