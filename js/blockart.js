@@ -279,36 +279,55 @@ function painter(kind, base, rand) {
     return glass(x, y);
   };
   switch (kind) {
-    case 'wallplank': // timber house: planks, log corners, window
-      return (x, y) => win(x, y, 4, 11, 3, 10) || tone((y % 4 === 3 ? 0.72 : 1) * ((y >> 2) % 2 ? (x === 12 ? 0.8 : 1) : (x === 3 ? 0.8 : 1)) * noise(0.18));
-    case 'wallbrick':
+    // Walls: one window per texture tile with plenty of wall around it, so
+    // windows sit well apart like on real facades.
+    case 'wallplank': // timber house: planks, log corners, one small window
+      return (x, y) => win(x, y, 8, 15, 4, 11)
+        || (x === 0 || x === 23 ? tone(0.68) : null)
+        || tone((y % 4 === 3 ? 0.72 : 1) * ((x + (y >> 2) * 7) % 12 === 0 ? 0.82 : 1) * noise(0.16));
+    case 'wallbrick': // brick house: window with a stone sill
       return (x, y) => {
-        const w = win(x, y, 4, 11, 3, 11);
+        const w = win(x, y, 10, 17, 4, 12);
         if (w) return w;
-        if (y % 4 === 3) return [200, 190, 175];
-        const off = (y >> 2) % 2 ? 4 : 0;
-        if ((x + off) % 8 === 7) return [200, 190, 175];
-        return tone(noise(0.22));
+        if (y === 13 && x >= 9 && x <= 18) return [205, 198, 186];
+        if (y % 3 === 2) return [196, 186, 170];
+        const off = Math.floor(y / 3) % 2 ? 3 : 0;
+        if ((x + off) % 6 === 5) return [196, 186, 170];
+        return tone(noise(0.2));
       };
-    case 'wallstone': // stone bricks, two windows
+    case 'wallstone': // apartment block: stone bricks, framed window, floor band
       return (x, y) => {
-        const w = win(x, y, 2, 6, 3, 10) || win(x, y, 9, 13, 3, 10);
+        const w = win(x, y, 8, 15, 4, 12);
         if (w) return w;
-        if (y % 8 === 7 || ((y >> 3) % 2 ? x % 8 === 3 : x % 8 === 7)) return tone(0.7);
-        return tone(noise(0.16));
+        if (y === 15) return tone(0.72);
+        if (y % 5 === 4 || ((Math.floor(y / 5)) % 2 ? x % 8 === 3 : x % 8 === 7)) return tone(0.78);
+        return tone(noise(0.14));
       };
-    case 'wallquartz': // tower: light stone, tall glass
+    case 'wallhall': // big low halls: concrete panels with a high strip window
       return (x, y) => {
-        if (x >= 2 && x <= 13 && y >= 2 && y <= 13) {
-          if (x === 7 || x === 8 || y === 7) return tone(0.8);
+        if (y >= 3 && y <= 6 && x >= 3 && x <= 28) return (x === 3 || x === 28 || y === 3 || y === 6) ? tone(0.6) : glass(x, y);
+        if (x % 16 === 0) return tone(0.75);
+        return tone((y % 8 === 7 ? 0.9 : 1) * noise(0.08));
+      };
+    case 'wallquartz': // tower: glass between solid floor bands and pillars
+      return (x, y) => {
+        if (y >= 3 && y <= 12 && x >= 3 && x <= 20) {
+          if (x === 11 || x === 12) return tone(0.78);
           return glass(x, y);
         }
-        return tone(noise(0.08));
+        return tone(noise(0.06) * (y === 14 ? 0.85 : 1));
       };
     case 'rooftile': // dark roof tiles in rows
       return (x, y) => tone((y % 4 === 0 ? 0.7 : 1) * ((x + (y >> 2) * 3) % 6 === 0 ? 0.85 : 1) * noise(0.16));
-    case 'roofslab': // flat roof slab with seams
-      return (x, y) => tone((x === 0 || y === 0 ? 0.82 : 1) * noise(0.08));
+    case 'roofslab': // flat roof: gravel with seams
+      return (x, y) => tone((x === 0 || y === 0 ? 0.82 : 1) * noise(0.14) * (rand() < 0.06 ? 0.85 : 1));
+    case 'roofedge': // roof trim and parapet
+      return (x, y) => tone((y % 4 === 0 ? 1.15 : 1) * (x % 8 === 0 ? 0.85 : 1) * noise(0.08));
+    case 'roofbox': // rooftop block: stair or lift housing with a vent
+      return (x, y) => {
+        if (x >= 5 && x <= 10 && y >= 5 && y <= 10) return tone((x + y) % 2 ? 0.55 : 0.7);
+        return tone((x === 0 || y === 0 ? 0.85 : 1) * noise(0.06));
+      };
     case 'planks':
       return (x, y) => tone((y % 4 === 3 ? 0.72 : 1) * ((y >> 2) % 2 === 0 ? (x === 5 ? 0.8 : 1) : (x === 12 ? 0.8 : 1)) * noise(0.28));
     case 'bricks':
@@ -333,24 +352,29 @@ const TEXTURE_KINDS = {
   industrial: 'cobble', commercial: 'planks', hospital: 'bricks', school: 'planks', cemetery: 'noise',
   pitch: 'noise', aeroway: 'cobble', water: 'water', building: 'roofslab', extrusion: 'bricks', road: 'cobble',
   wallplank: 'wallplank', wallbrick: 'wallbrick', wallstone: 'wallstone', wallquartz: 'wallquartz',
-  rooftile: 'rooftile', roofslab: 'roofslab',
+  rooftile: 'rooftile', roofslab: 'roofslab', wallhall: 'wallhall', roofedge: 'roofedge', roofbox: 'roofbox',
+};
+
+// Texture size in texels (width, height); everything else is 16 x 16.
+const TEXTURE_SIZE = {
+  wallplank: [24, 16], wallbrick: [28, 18], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
 };
 
 // Each texel is 2 CSS px, drawn at full device resolution.
 export function makeTexture(name, baseHex) {
-  const N = 16;
+  const [NW, NH] = TEXTURE_SIZE[name] || [16, 16];
   const dpr = DPR();
   const k = 2 * dpr;
-  const size = N * k;
-  const data = new Uint8ClampedArray(size * size * 4);
+  const W = NW * k, H = NH * k;
+  const data = new Uint8ClampedArray(W * H * 4);
   const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
   const paint = painter(TEXTURE_KINDS[name] || 'noise', baseHex, rand);
-  for (let ty = 0; ty < N; ty++) for (let tx = 0; tx < N; tx++) {
+  for (let ty = 0; ty < NH; ty++) for (let tx = 0; tx < NW; tx++) {
     const [r, g, b] = paint(tx, ty);
     for (let sy = 0; sy < k; sy++) for (let sx = 0; sx < k; sx++) {
-      const i = ((ty * k + sy) * size + (tx * k + sx)) * 4;
+      const i = ((ty * k + sy) * W + (tx * k + sx)) * 4;
       data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
     }
   }
-  return { image: { width: size, height: size, data }, pixelRatio: dpr };
+  return { image: { width: W, height: H, data }, pixelRatio: dpr };
 }

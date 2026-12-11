@@ -36,7 +36,7 @@ const PALETTES = {
       hospital: '#c9c3b5', school: '#b5a27a', cemetery: '#5f7f4a', pitch: '#7fbf5a', aeroway: '#8f8f8f',
       building: '#8f8f8f', buildingOutline: '#5e4a2b', extrusion: '#b08a52',
       wallplank: '#b08a52', wallbrick: '#9c4a3a', wallstone: '#8c8c8c', wallquartz: '#e6e1d6',
-      rooftile: '#7a3b2e', roofslab: '#9d9d9d',
+      rooftile: '#7a3b2e', roofslab: '#9d9d9d', wallhall: '#a7a49c', roofedge: '#5b5b5b', roofbox: '#b9b6ae',
       motorway: '#6e6e6e', motorwayCase: '#3e3e3e', trunk: '#787878', trunkCase: '#444444',
       primary: '#8a8a8a', primaryCase: '#4c4c4c', secondary: '#9a9a9a', secondaryCase: '#555555',
       minor: '#a89f91', minorCase: '#6b6357', service: '#b3a994', path: '#9b7348', rail: '#5b4a36',
@@ -49,7 +49,7 @@ const PALETTES = {
       hospital: '#3c3a37', school: '#3a3426', cemetery: '#1f2c19', pitch: '#253d1c', aeroway: '#2d2d31',
       building: '#3a3a3e', buildingOutline: '#1c160d', extrusion: '#4a3a22',
       wallplank: '#4d3c24', wallbrick: '#45231c', wallstone: '#3d3d40', wallquartz: '#5c5a55',
-      rooftile: '#3a1e18', roofslab: '#444448',
+      rooftile: '#3a1e18', roofslab: '#444448', wallhall: '#424140', roofedge: '#2a2a2c', roofbox: '#4e4d4a',
       motorway: '#3a3a3d', motorwayCase: '#1b1b1d', trunk: '#3f3f42', trunkCase: '#1d1d1f',
       primary: '#454548', primaryCase: '#202022', secondary: '#4c4c50', secondaryCase: '#232325',
       minor: '#4a463f', minorCase: '#28251f', service: '#4f4a42', path: '#4a3722', rail: '#2a2219',
@@ -221,42 +221,24 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     });
   }
   if (buildings3d && block) {
-    // Block buildings: walls with windows in a material that depends on the
-    // building (timber houses, brick, stone, glass towers), heights snapped to
-    // whole 3 m blocks, and a roof cap on top.
-    const h = ['coalesce', ['get', 'render_height'], 6];
-    const top = ['*', 3, ['max', 1, ['ceil', ['/', h, 3]]]];
-    const base = ['*', 3, ['floor', ['/', ['coalesce', ['get', 'render_min_height'], 0], 3]]];
-    const vary = ['%', ['+', ['round', h], ['coalesce', ['to-number', ['id']], 0]], 3];
-    const wall = ['case',
-      ['>', h, 30], textureId('wallquartz', p.wallquartz),
-      ['>', h, 14], ['match', vary, 0, textureId('wallbrick', p.wallbrick), textureId('wallstone', p.wallstone)],
-      ['match', vary, 0, textureId('wallbrick', p.wallbrick), 1, textureId('wallstone', p.wallstone), textureId('wallplank', p.wallplank)]];
-    const roof = ['case', ['<=', h, 14], textureId('rooftile', p.rooftile), textureId('roofslab', p.roofslab)];
-    layers.push(
-      {
-        id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14,
-        filter: ['!=', ['get', 'hide_3d'], true],
-        paint: {
-          'fill-extrusion-pattern': wall,
-          'fill-extrusion-height': top,
-          'fill-extrusion-base': base,
-          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
-          'fill-extrusion-vertical-gradient': false,
-        },
+    // Block buildings come from the 'wb-blocks' source, which js/blocks.js
+    // fills from the tile buildings: each building gets walls picked by its
+    // height and footprint size, and a roof shaped to its size (stepped roofs
+    // on houses, flat roofs with a rooftop block on bigger buildings).
+    const tex = (k) => textureId(k, p[k]);
+    layers.push({
+      id: 'building-3d', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 14,
+      paint: {
+        'fill-extrusion-pattern': ['match', ['get', 't'],
+          'plank', tex('wallplank'), 'brick', tex('wallbrick'), 'stone', tex('wallstone'),
+          'hall', tex('wallhall'), 'quartz', tex('wallquartz'), 'tile', tex('rooftile'),
+          'edge', tex('roofedge'), 'box', tex('roofbox'), tex('roofslab')],
+        'fill-extrusion-height': ['get', 'top'],
+        'fill-extrusion-base': ['get', 'base'],
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
+        'fill-extrusion-vertical-gradient': false,
       },
-      {
-        id: 'building-roof', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14,
-        filter: ['!=', ['get', 'hide_3d'], true],
-        paint: {
-          'fill-extrusion-pattern': roof,
-          'fill-extrusion-height': ['+', top, 0.8],
-          'fill-extrusion-base': top,
-          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
-          'fill-extrusion-vertical-gradient': false,
-        },
-      },
-    );
+    });
   }
 
   layers.push(
@@ -333,6 +315,7 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
         type: 'vector', url: CONFIG.tiles,
         attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>',
       },
+      ...(block && buildings3d ? { 'wb-blocks': { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 } } : {}),
     },
     sky: theme === 'night'
       ? { 'sky-color': '#0b1020', 'horizon-color': '#1b2440', 'fog-color': '#0b1020', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.8 }
