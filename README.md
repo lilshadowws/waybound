@@ -2,7 +2,7 @@
 
 Maps and navigation where friends' ways are bound together. *Way* + *bound*: you and your friends see each other live, set one destination as a party, and everyone's route leads there.
 
-It opens in a **block look** inspired by blocky voxel games (grass, water and plank textures, buildings stacked in whole blocks, pixel-sharp rendering), and the top-right button opens a menu to switch to a normal maps look or satellite imagery.
+It opens in a **block look** inspired by blocky voxel games (grass, water and plank textures, buildings stacked in whole blocks, pixel-sharp rendering), and the top-right button opens a grouped style menu: **Classic** (Block, Normal, Satellite) and **Game worlds** (six original, game-inspired looks: Los Santos, Ashen Kingdom, Neon City, Wild West, Kart Circuit and Brick Town). Each look has its own palette, building style and place icons, and follows day/night.
 
 ## What it does
 
@@ -34,11 +34,14 @@ These free community services are fine for personal use and testing. If Waybound
 
 ```
 index.html            app shell
-css/app.css           UI, day/night and block styling
+css/app.css           UI, day/night, look menu and per-look chrome colours
 js/app.js             map, search, routing UI, navigation, speed, theme, friends UI
 js/style.js           map style for normal/block × day/night, pixel textures
 js/blocks.js          3D buildings for both looks: splits tile buildings, picks walls, builds roofs
-js/badges.js          normal-look place badges
+js/badges.js          place badges per look (discs, radar blips, diamonds, hexagons, stamps, item boxes, bricks)
+js/palettes.js        colours of the Classic looks
+js/themes.js          the six game-inspired looks: palettes, walls, labels, menu groups
+js/previews.js        the little scene drawn on each menu tile
 js/routing.js         all transport modes, turn instructions
 js/search.js          place search
 js/social.js          sign-in, friends, live locations, parties (Firebase)
@@ -75,6 +78,19 @@ If you set up Firebase before speed trap reports existed, paste the rules file a
 **Free plan limits** (Spark): 100 people connected at the same time, 1 GB stored, 10 GB downloaded per month. Google sign-in is free. Waybound sends a location update at most every 4 seconds while moving (about 150 bytes), so a group of friends stays far below these limits. Unlike some free plans, Firebase does not pause a project when it is idle.
 
 **Sign in with Apple** (optional) needs a paid Apple Developer account (99 USD per year): create a Services ID and key in Apple's developer portal, enable **Apple** in Firebase Authentication with those values, then set `apple: true` in `js/config.js`.
+
+## Game-inspired looks
+
+The themes are original art in the mood of each game; they use no logos, characters or assets from the games, and the menu names are descriptive. Textures and icons are drawn in the browser the first time a look is used, so the first load stays light. Previews: see `docs/previews/`.
+
+| Look | Mood |
+|---|---|
+| Los Santos | sunset-bright city with sand, teal water, flat-colour buildings and radar-style blips |
+| Ashen Kingdom | ash and ember palette, weathered stone walls, gold diamond markers |
+| Neon City | dark streets with neon outlines, lit windows and glowing hexagon markers |
+| Wild West | parchment map, timber and adobe, ink-stamp markers |
+| Kart Circuit | saturated toy-track colours, kerbs on roads, item-box markers |
+| Brick Town | studded plastic bricks everywhere, brick-shaped markers |
 
 ## Satellite imagery
 
