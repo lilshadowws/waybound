@@ -190,7 +190,9 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     const hexOf = (k) => (block ? p[BLOCK_TEX[k]] : p.houses[k]);
     const textured = block || !!(T && T.walls);
     const looks = ['match', ['get', 't']];
-    for (const k of Object.keys(BLOCK_TEX)) {
+    // A look may add kinds of its own (colour variety, chimneys, chequered trim).
+    const kinds = !block && T && T.walls ? Object.keys(T.walls) : Object.keys(BLOCK_TEX);
+    for (const k of kinds) {
       if (k === 'slab') continue;
       looks.push(k, textured ? textureId(texOf(k), hexOf(k)) : hexOf(k));
     }

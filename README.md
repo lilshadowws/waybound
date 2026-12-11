@@ -89,11 +89,11 @@ The themes are original art in the mood of each game; they use no logos, charact
 | Look | Mood |
 |---|---|
 | Los Santos | sunset-bright city with sand, teal water, flat-colour buildings and radar-style blips |
-| Ashen Kingdom | ash and ember palette, weathered stone walls, gold diamond markers |
+| Ashen Kingdom | ash and ember palette; ruined fortress buildings: dark ashlar stone, battlements, corner turrets, slate spires, hovels and broken roofless walls; gold diamond markers |
 | Neon City | dark streets with neon outlines, lit windows and glowing hexagon markers |
-| Wild West | parchment map, timber and adobe, ink-stamp markers |
-| Kart Circuit | saturated toy-track colours, kerbs on roads, item-box markers |
-| Brick Town | studded plastic bricks everywhere, brick-shaped markers |
+| Wild West | parchment map; a low frontier town: clapboard, false-front stores with porches, barns and adobe, ink-stamp markers |
+| Kart Circuit | saturated toy-track colours, kerbs on roads; colourful houses with round mushroom-style caps, striped cone towers, chequered grandstand tops, item-box markers |
+| Brick Town | studded plastic bricks everywhere; many brick colours, chimneys, ribbed slope roofs and stud-covered flat roofs, brick-shaped markers |
 
 ## Satellite imagery
 

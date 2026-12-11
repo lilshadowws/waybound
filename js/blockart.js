@@ -492,6 +492,7 @@ function painter(kind, base, rand, opts = {}) {
   const [r0, g0, b0] = hex(base);
   const night = Math.max(r0, g0, b0) < 120; // night palettes are dark: light the windows
   const tone = (f) => [r0 * f, g0 * f, b0 * f];
+  const WH = night ? [175, 175, 184] : [255, 255, 255]; // white that dims at night
   const noise = (amt) => 1 + (rand() - 0.5) * amt;
   const glass = (x, y) => {
     if (opts.glass === 'amber') return (x + y) % 4 === 0 ? [240, 176, 84] : [200, 122, 44]; // candlelit, day and night
@@ -582,6 +583,180 @@ function painter(kind, base, rand, opts = {}) {
         if (y % 4 === 0) return tone(1.12);
         return tone(1);
       };
+    // ---- Ashen Kingdom: weathered gothic stone ----
+    case 'gothic': {
+      const st = opts.style || 'house';
+      const lit = (x, y, x0, x1, y0, y1) => (x === x0 || x === x1 || y === y0 ? tone(0.5) : glass(x, y));
+      // ashlar: rows of irregular blocks, dark mortar, a little moss
+      const stone = (x, y, rows = 4, w = 6) => {
+        const row = Math.floor(y / rows), off = (row * 5) % w;
+        if (y % rows === rows - 1) return tone(0.6);
+        if ((x + off) % w === w - 1) return tone(0.66);
+        if ((x * 5 + row * 3) % 19 === 0) return [r0 * 0.8, g0 * 0.98, b0 * 0.72];
+        return tone(((x * 3 + row * 7) % 5 === 0 ? 0.9 : 1) * noise(0.24));
+      };
+      if (st === 'hovel') { // half-timbered hut on a stone foundation
+        return (x, y) => {
+          if (y >= 11) return stone(x, y, 4, 5);
+          if (x >= 15 && x <= 18 && y >= 2 && y <= 7) return lit(x, y, 15, 18, 2, 7);
+          const brace = y >= 1 && y <= 8 && x <= 10 && Math.round((8 - y) * 1.25) + 1 === x;
+          if (x === 0 || x === 11 || x === 12 || x === 23 || y === 0 || y === 9 || brace) return tone(0.55);
+          return tone(1.32 * noise(0.2));
+        };
+      }
+      if (st === 'house') { // masonry with a narrow pointed window
+        return (x, y) => {
+          if (x >= 10 && x <= 13 && y >= 4 && y <= 12) return lit(x, y, 10, 13, 4, 12);
+          if ((x === 11 || x === 12) && y === 3) return tone(0.5);
+          if (y === 13 && x >= 9 && x <= 14) return tone(1.2);
+          return stone(x, y);
+        };
+      }
+      if (st === 'tower') { // buttresses, two lancet windows, a string course
+        return (x, y) => {
+          if (x % 12 === 0) return tone(1.18);
+          if (x % 12 === 11) return tone(0.7);
+          for (const x0 of [3, 7]) {
+            if (x >= x0 && x <= x0 + 1 && y >= 4 && y <= 11) return glass(x, y);
+            if (x >= x0 - 1 && x <= x0 + 2 && (y === 3 || y === 12 || (y >= 4 && y <= 11 && (x === x0 - 1 || x === x0 + 2)))) return tone(0.5);
+          }
+          if (y === 14 || y === 15) return tone(y === 14 ? 1.15 : 0.7);
+          return stone(x, y, 4, 7);
+        };
+      }
+      if (st === 'keep') { // huge blocks, one arrow slit, battered foot
+        return (x, y) => {
+          if (x === 11 && y >= 3 && y <= 10) return tone(0.25);
+          if ((x === 10 || x === 12) && y >= 2 && y <= 11) return tone(0.55);
+          if (y >= 14) return tone(0.72 * noise(0.2));
+          return stone(x, y, 5, 9);
+        };
+      }
+      // spire: tall pointed windows with a cross mullion, pilasters
+      return (x, y) => {
+        if (x % 8 === 0) return tone(1.15);
+        if (x % 8 === 7) return tone(0.68);
+        if (x % 8 >= 2 && x % 8 <= 5) {
+          const inX = x % 8;
+          if (y >= 3 && y <= 13) {
+            if (inX === 2 || inX === 5) return tone(0.5);
+            if (y === 8) return tone(0.55);
+            return glass(x, y);
+          }
+          if (y === 2 && (inX === 3 || inX === 4)) return tone(0.5);
+        }
+        return stone(x, y, 4, 8);
+      };
+    }
+
+    // ---- Wild West ----
+    case 'westclap': // clapboard house: horizontal boards, shuttered window
+      return (x, y) => {
+        if (x >= 9 && x <= 14 && y >= 4 && y <= 11) {
+          return (x === 9 || x === 14 || y === 4 || y === 11 || x === 11 || y === 7) ? tone(1.55) : glass(x, y);
+        }
+        if ((x === 7 || x === 8 || x === 15 || x === 16) && y >= 4 && y <= 11) return tone(0.55);
+        if (y === 12 && x >= 8 && x <= 15) return tone(1.4);
+        if (y % 3 === 2) return tone(0.74);
+        if (x === 0 || x === 23) return tone(0.82);
+        return tone(noise(0.2) * ((x + Math.floor(y / 3) * 5) % 9 === 0 ? 0.92 : 1) * ((x * 13 + y * 7) % 31 === 0 ? 0.8 : 1));
+      };
+    case 'weststore': // store front: painted sign band, tall two-pane windows
+      return (x, y) => {
+        if (y <= 2) {
+          if (y === 1 && x >= 3 && x <= 20 && x % 3 !== 2) return tone(0.5);
+          return tone(y === 2 ? 0.8 : 1.28);
+        }
+        for (const x0 of [4, 14]) {
+          if (x >= x0 && x <= x0 + 5 && y >= 5 && y <= 13) {
+            return (x === x0 || x === x0 + 5 || y === 5 || y === 13 || y === 8 || x === x0 + 2 || x === x0 + 3) ? tone(1.5) : glass(x, y);
+          }
+        }
+        if (y === 14) return tone(0.65);
+        if (y % 4 === 3 || ((Math.floor(y / 4)) % 2 ? x % 8 === 3 : x % 8 === 7)) return tone(0.78);
+        return tone(noise(0.18));
+      };
+    case 'westbarn': // barn: vertical boards, big braced doors
+      return (x, y) => {
+        if (x >= 10 && x <= 21 && y >= 3) {
+          const edge = x === 10 || x === 21 || x === 15 || x === 16 || y === 3;
+          const diag = y >= 4 && ((Math.round(4 + (x - 11) * 1.1) === y && x <= 15) || (Math.round(4 + (20 - x) * 1.1) === y && x >= 16));
+          if (edge || diag) return tone(1.5);
+          return tone(0.72 * noise(0.14));
+        }
+        if (x % 4 === 3) return tone(0.7);
+        return tone(noise(0.22));
+      };
+    case 'westadobe': // adobe: smooth stucco, round beam ends, arched window
+      return (x, y) => {
+        if (x >= 8 && x <= 13 && y >= 6 && y <= 13) return (x === 8 || x === 13) ? tone(0.5) : glass(x, y);
+        if (y === 5 && x >= 9 && x <= 12) return tone(0.5);
+        if (y === 4 && x >= 10 && x <= 11) return tone(0.5);
+        if (y === 14 && x >= 7 && x <= 14) return tone(1.25);
+        if (y === 1 && x % 6 < 2) return tone(0.45);
+        return tone(noise(0.2) * ((x * 5 + y * 11) % 23 === 0 ? 0.88 : 1));
+      };
+
+    // ---- Kart Circuit ----
+    case 'kartwall': {
+      const st = opts.style || 'house';
+      if (st === 'house') { // chunky house: round window, flower box, trim
+        return (x, y) => {
+          const d = Math.hypot(x - 9.5, y - 6);
+          if (d < 3.4) return glass(x, y);
+          if (d < 4.6) return WH;
+          if (y === 11) return (x >= 5 && x <= 14) ? (x % 3 === 0 ? [255, 120, 170] : [60, 170, 70]) : tone(1);
+          if (y <= 1) return tone(1.3);
+          if (y >= 13) return tone(0.72);
+          return tone(1);
+        };
+      }
+      if (st === 'castle') { // pale stone, a hanging banner, a blue band
+        return (x, y) => {
+          if (x >= 8 && x <= 11 && y >= 3 && y <= 11) return (y === 11 && (x === 8 || x === 11)) ? WH : (x === 8 || x === 11 ? [170, 40, 30] : [226, 64, 48]);
+          if (y === 14 || y === 15) return [60, 90, 230];
+          if (y % 4 === 3 || (Math.floor(y / 4) % 2 ? x % 6 === 2 : x % 6 === 5)) return tone(0.82);
+          return tone(noise(0.1));
+        };
+      }
+      if (st === 'stand') { // grandstand: chequered top, bold stripes
+        return (x, y) => {
+          if (y <= 3) return ((x >> 1) + (y >> 1)) % 2 ? [20, 20, 24] : WH;
+          if (y === 15) return tone(0.7);
+          if (x % 4 < 2) return (y >= 8 && y <= 10 && x % 4 === 1) ? [30, 30, 50] : tone(1);
+          return tone(0.8);
+        };
+      }
+      // glass tower: big panes, white mullions
+      return (x, y) => {
+        if (x % 5 === 0 || y === 0 || y === 14 || y === 15) return WH;
+        return glass(x, y);
+      };
+    }
+    case 'kartcap': // mushroom cap: bright with white spots
+      return (x, y) => {
+        for (const [sx, sy, r] of [[4, 4, 2.8], [12, 10, 3.4], [14, 1, 1.8]]) {
+          if (Math.hypot(x - sx, y - sy) < r) return WH;
+        }
+        return tone(noise(0.05));
+      };
+    case 'kartstripe': // candy-striped cone
+      return (x, y) => ((y >> 1) % 2 ? WH : tone(1));
+    case 'kartcheck': // chequered flag trim
+      return (x, y) => (((x >> 2) + (y >> 2)) % 2 ? [20, 20, 24] : WH);
+
+    // ---- Brick Town ----
+    case 'legoplain': // plain bricks (chimneys)
+      return (x, y) => {
+        const row = Math.floor(y / 4), off = row % 2 ? 4 : 0;
+        if (y % 4 === 3) return tone(0.72);
+        if ((x + off) % 8 === 7) return tone(0.78);
+        if (y % 4 === 0) return tone(1.12);
+        return tone(1);
+      };
+    case 'legoslope': // slope bricks: smooth ribs
+      return (x, y) => tone(y % 4 === 0 ? 1.18 : y % 4 === 3 ? 0.8 : 1);
+
     case 'studs': { // baseplate studs, one per 8 x 8 texels
       return (x, y) => {
         const dx = (x % 8) - 3.5, dy = (y % 8) - 3.5, d = Math.hypot(dx, dy);
@@ -633,25 +808,35 @@ const TEXTURE_KINDS = {
   pitch: 'noise', aeroway: 'cobble', water: 'water', building: 'roofslab', extrusion: 'bricks', road: 'cobble',
   wallplank: 'wallplank', wallbrick: 'wallbrick', wallstone: 'wallstone', wallquartz: 'wallquartz',
   rooftile: 'rooftile', roofslab: 'roofslab', wallhall: 'wallhall', roofedge: 'roofedge', roofbox: 'roofbox', roofslate: 'rooftile',
-  // Game-inspired looks (see themes.js): same painters, other colours and glass.
-  ashplank: 'wallplank', ashbrick: 'wallbrick', ashstone: 'wallstone', ashhall: 'wallhall', ashquartz: 'wallquartz',
-  westplank: 'wallplank', westbrick: 'wallbrick', weststone: 'wallbrick', westhall: 'wallplank', westquartz: 'wallstone',
+  // Game-inspired looks (see themes.js).
+  ashhovel: 'gothic', ashhouse: 'gothic', ashtower: 'gothic', ashkeep: 'gothic', ashspire: 'gothic',
+  westclap: 'westclap', westclapb: 'westclap', westclapc: 'westclap', westclapd: 'westclap',
+  weststore: 'weststore', weststoreb: 'weststore', westbarn: 'westbarn', westadobe: 'westadobe',
   neonplank: 'wallneon', neonbrick: 'wallneon', neonstone: 'wallneon', neonhall: 'wallneon', neonquartz: 'wallneon',
-  kartplank: 'wallkart', kartbrick: 'wallkart', kartstone: 'wallkart', karthall: 'wallkart', kartquartz: 'wallkart',
-  legoplank: 'legowall', legobrick: 'legowall', legostone: 'legowall', legohall: 'legowall', legoquartz: 'legowall',
-  legoslope: 'rooftile', legoslopeb: 'rooftile', legoedge: 'roofedge', legoplate: 'roofstuds', legobox: 'roofstuds',
+  kartfront: 'kartwall', kartfrontb: 'kartwall', kartfrontc: 'kartwall', kartfrontd: 'kartwall',
+  kartcastle: 'kartwall', kartcastleb: 'kartwall', kartstand: 'kartwall', kartglass: 'kartwall',
+  kartcap: 'kartcap', kartcapb: 'kartcap', kartcapc: 'kartcap', kartcone: 'kartstripe', kartcheck: 'kartcheck',
+  legoplank: 'legowall', legoplankb: 'legowall', legoplankc: 'legowall', legoplankd: 'legowall',
+  legobrick: 'legowall', legobrickb: 'legowall', legobrickc: 'legowall', legohall: 'legowall',
+  legostone: 'legowall', legostoneb: 'legowall', legoquartz: 'legowall', legochim: 'legoplain',
+  legoslope: 'legoslope', legoslopeb: 'legoslope', legoslopec: 'legoslope', legoslopes: 'legoslope', legoedge: 'roofedge', legoplate: 'roofstuds', legobox: 'roofstuds',
   studbg: 'studs', studwater: 'studs', studpark: 'studs', studwood: 'studs', studgrass: 'studs',
 };
 // Window glass by texture: lit amber (ruins), dusty (old town). Default is day/night glass.
 const TEXTURE_OPTS = {
-  ashplank: { glass: 'amber' }, ashbrick: { glass: 'amber' }, ashstone: { glass: 'amber' }, ashhall: { glass: 'amber' }, ashquartz: { glass: 'amber' },
-  westplank: { glass: 'dusty' }, westbrick: { glass: 'dusty' }, weststone: { glass: 'dusty' }, westhall: { glass: 'dusty' }, westquartz: { glass: 'dusty' },
+  ashhovel: { glass: 'amber', style: 'hovel' }, ashhouse: { glass: 'amber', style: 'house' }, ashtower: { glass: 'amber', style: 'tower' },
+  ashkeep: { glass: 'amber', style: 'keep' }, ashspire: { glass: 'amber', style: 'spire' },
+  westclap: { glass: 'dusty' }, westclapb: { glass: 'dusty' }, westclapc: { glass: 'dusty' }, westclapd: { glass: 'dusty' },
+  weststore: { glass: 'dusty' }, weststoreb: { glass: 'dusty' }, westbarn: { glass: 'dusty' }, westadobe: { glass: 'dusty' },
+  kartfront: { style: 'house' }, kartfrontb: { style: 'house' }, kartfrontc: { style: 'house' }, kartfrontd: { style: 'house' },
+  kartcastle: { style: 'castle' }, kartcastleb: { style: 'castle' }, kartstand: { style: 'stand' }, kartglass: { style: 'glass' },
 };
 
 // Texture size in texels (width, height) by painter; everything else is 16 x 16.
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
   wallneon: [24, 16], wallkart: [20, 16], legowall: [24, 16],
+  gothic: [24, 16], westclap: [24, 16], weststore: [24, 16], westbarn: [32, 16], westadobe: [24, 16], kartwall: [20, 16],
 };
 
 // Building textures come in one version per zoom level so that a window

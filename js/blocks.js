@@ -120,6 +120,66 @@ export function wallKind(top, area) {
   return 'brick';
 }
 
+// ---- per-look character ------------------------------------------------------
+// The game looks go beyond colours: each has its own building kinds (colour
+// variety), roof shapes and extra pieces (battlements, false fronts, mushroom
+// domes, chimneys). Variety is picked from a hash of the building's position,
+// so it stays the same every time you look.
+
+function hash01(x, y, salt = 0) {
+  const v = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+}
+function rngOf(seed) {
+  let s = (Math.floor(seed * 1e9) % 2147483646) + 1;
+  return () => { s = (s * 48271) % 2147483647; return s / 2147483647; };
+}
+const pick = (arr, h) => arr[Math.min(arr.length - 1, Math.floor(h * arr.length))];
+
+// Wall kind by size (and a hash for colour variety) per look; others use wallKind.
+const KIND_OF = {
+  west(top, area, h) {
+    if (top > 16) return 'stone';
+    if (area >= 1500) return 'hall';
+    if (top > 8.5 || area >= 300) return h < 0.5 ? 'brick' : 'brickb';
+    return pick(['plank', 'plankb', 'plankc', 'plankd'], h);
+  },
+  kart(top, area, h) {
+    if (top > 36) return 'quartz';
+    if (top > 16) return h < 0.5 ? 'stone' : 'stoneb';
+    if (area >= 1500) return 'hall';
+    return pick(['plank', 'plankb', 'brick', 'brickb'], h);
+  },
+  lego(top, area, h) {
+    if (top > 36) return 'quartz';
+    if (top > 16) return h < 0.5 ? 'stone' : 'stoneb';
+    if (area >= 1500) return 'hall';
+    if (area < 220 && top <= 9) return pick(['plank', 'plankb', 'plankc', 'plankd'], h);
+    return pick(['brick', 'brickb', 'brickc'], h);
+  },
+};
+
+// Roof material by size and a hash, per look.
+const ROOF_OF = {
+  lego: (top, h) => (top > 15 ? 'slate' : pick(['tile', 'tileb', 'tilec'], h)),
+  kart: (top, h) => (top > 15 ? 'slate' : pick(['tile', 'tileb', 'tilec'], h)),
+};
+
+// ---- small geometry helpers (metres) ----
+const ccwRing = (m) => (ringArea(m) > 0 ? m : m.slice().reverse());
+
+// Edges of an open ring running counter-clockwise: inward normal (nx, ny).
+function edgeList(m) {
+  const out = [];
+  for (let i = 0; i < m.length; i++) {
+    const a = m[i], b = m[(i + 1) % m.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    if (len < 0.6) continue;
+    out.push({ a, b, len, ux: dx / len, uy: dy / len, nx: -dy / len, ny: dx / len });
+  }
+  return out;
+}
+
 // Roof and height rules per look.
 //   inset, rise, eaves, maxSteps  stepped roofs: how far each ring moves in,
 //                                 how high each step is, the eaves trim, and
@@ -127,15 +187,177 @@ export function wallKind(top, area) {
 //   pitchedMax                    tallest building (m) that gets a pitched roof
 //   snap                          heights in whole 3 m blocks
 //   slab, box, parapet            flat roofs: cap, rooftop housing, rim trim
+// Frontier towns are low: heights are scaled for looks listed here.
+const HEIGHT_SCALE = { west: 0.5 };
+
 const SHAPE = {
   block: { inset: 1.4, rise: 1.1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2.6, pitchedMax: 30, snap: true },
   normal: { inset: 0.6, rise: 0.4, eaves: 0.3, maxSteps: 10, slab: 0.3, box: 2.4, pitchedMax: 30 },
   la: { inset: 1.0, rise: 0.3, eaves: 0.3, maxSteps: 4, slab: 0.3, box: 2.6, pitchedMax: 12 }, // low roofs, flat towers
-  souls: { inset: 0.8, rise: 1.0, eaves: 0.4, maxSteps: 9, slab: 0.4, box: 2.6, pitchedMax: 40 }, // steep gothic roofs
+  souls: { inset: 0.7, rise: 1.2, eaves: 0.4, maxSteps: 10, slab: 0.4, box: 2.6, pitchedMax: 9 }, // steep gabled roofs on huts; everything bigger is a keep or tower with battlements, turrets and spires
   cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
-  west: { inset: 0.9, rise: 0.3, eaves: 0.4, maxSteps: 3, slab: 0.3, box: 1.6, pitchedMax: 14 }, // shallow shingle roofs
-  kart: { inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 24 }, // chunky hip roofs
-  lego: { inset: 1.4, rise: 1.0, eaves: 0.4, maxSteps: 5, slab: 0.4, box: 1.2, pitchedMax: 24, snap: true }, // stepped slope bricks
+  west: { inset: 0.9, rise: 0.3, eaves: 0.5, maxSteps: 3, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
+  kart: { inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 20, parapet: 1.0, parapetKind: 'check' }, // mushroom domes, cone towers, chequered grandstands
+  lego: { inset: 1.4, rise: 1.0, eaves: 0.4, maxSteps: 5, slab: 0.4, box: 1.2, pitchedMax: 24, snap: true }, // stepped slope bricks, chimneys
+};
+
+// ---- look-specific pieces ---------------------------------------------------
+// Each decorator gets a context and adds pieces; it returns true when it also
+// made the roof (so the default roof is skipped).
+
+function quadOn(e, s0, s1, d0, d1) {
+  const P = (s, d) => [e.a[0] + e.ux * s + e.nx * d, e.a[1] + e.uy * s + e.ny * d];
+  return [P(s0, d0), P(s1, d0), P(s1, d1), P(s0, d1)];
+}
+const longest = (edges) => edges.reduce((b, x) => (x.len > b.len ? x : b), edges[0]);
+
+// Little blocks along every edge: battlements, or broken wall tops.
+function teeth(ctx, o) {
+  let n = 0;
+  for (const e of ctx.edges) {
+    const cnt = Math.floor(e.len / o.period);
+    for (let k = 0; k < cnt && n < (o.max || 90); k++) {
+      if (ctx.rng() < o.skip) continue;
+      const s0 = (k + 0.5) * (e.len / cnt) - o.len / 2;
+      const hh = o.hmin + ctx.rng() * (o.hmax - o.hmin);
+      ctx.add(o.kind || 'edge', o.base, o.base + hh, [ctx.toLL(close(quadOn(e, s0, s0 + o.len, 0, o.thick)))]);
+      n++;
+    }
+  }
+}
+
+// Stack of shrinking copies of the outline: a cone or dome.
+function cone(ctx, c, z0, s0, steps, dz, kind, round = false) {
+  for (let i = 0; i < steps; i++) {
+    const s = round ? s0 * Math.sqrt(1 - (i / steps) ** 2) : s0 * (1 - i / steps);
+    ctx.add(kind, z0 + i * dz, z0 + (i + 1) * dz, [ctx.toLL(close(scaleRing(ctx.om, c, s)))]);
+  }
+}
+
+// How round a footprint is: far corner distance over the nearest edge distance
+// from the centre (1 for a circle, about 1.4 for a square, large for long strips).
+function roundness(om, c) {
+  let far = 0, near = Infinity;
+  for (const p of om) far = Math.max(far, Math.hypot(p[0] - c[0], p[1] - c[1]));
+  for (let i = 0; i < om.length; i++) {
+    const a = om[i], b = om[(i + 1) % om.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    near = Math.min(near, Math.abs((c[0] - a[0]) * dy - (c[1] - a[1]) * dx) / l);
+  }
+  return { far, ratio: far / Math.max(near, 0.5) };
+}
+
+// Round dome or cone: stacked 16-gons of shrinking radius.
+function disc(ctx, c, R, z0, steps, dz, kind, round) {
+  for (let i = 0; i < steps; i++) {
+    const r = R * (round ? Math.sqrt(1 - (i / steps) ** 2) : 1 - i / steps);
+    const ring = [];
+    for (let k = 0; k < 16; k++) ring.push([c[0] + Math.cos((k / 16) * 2 * Math.PI) * r, c[1] + Math.sin((k / 16) * 2 * Math.PI) * r]);
+    ctx.add(kind, z0 + i * dz, z0 + (i + 1) * dz, [ctx.toLL(close(ring))]);
+  }
+}
+
+const DECOR = {
+  // Ashen Kingdom: roofless ruins, crenellated keeps with corner turrets,
+  // towers with spires; houses keep their steep gabled roofs.
+  souls(ctx) {
+    const { add, om, toLL, top, area, c, S, wall, h1, simple } = ctx;
+    const house = wall === 'plank';
+    if (h1 < 0.16 && top <= 24 && wall !== 'hall') { // a ruin: no roof, broken wall tops
+      teeth(ctx, { period: 2.2, len: 1.3, thick: 0.9, base: top, hmin: 0.3, hmax: 2.8, skip: 0.4, kind: 'stone', max: 60 });
+      return true;
+    }
+    if (house) return false;
+    const zr = top + S.slab;
+    add('slab', top, zr, ctx.poly);
+    teeth(ctx, { period: 3.6, len: 2.1, thick: 1.1, base: zr, hmin: 1.9, hmax: 1.9, skip: 0.12 });
+    if (wall === 'hall' || area >= 500) { // corner turrets with pointed caps
+      const n = om.length, found = [];
+      for (let i = 0; i < n; i++) {
+        const a = om[(i + n - 1) % n], v = om[i], b = om[(i + 1) % n];
+        const d1 = [v[0] - a[0], v[1] - a[1]], d2 = [b[0] - v[0], b[1] - v[1]];
+        const l1 = Math.hypot(...d1), l2 = Math.hypot(...d2);
+        if (l1 < 1 || l2 < 1) continue;
+        const turn = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
+        if (turn < 0.9) continue; // only sharp convex corners
+        const nx = -d1[1] / l1 - d2[1] / l2, ny = d1[0] / l1 + d2[0] / l2, nl = Math.hypot(nx, ny) || 1;
+        found.push([turn, [v[0] + (nx / nl) * 1.6, v[1] + (ny / nl) * 1.6]]);
+      }
+      found.sort((x, y) => y[0] - x[0]);
+      for (const [, p] of found.slice(0, 6)) {
+        const sq = (h) => toLL(close([[p[0] - h, p[1] - h], [p[0] + h, p[1] - h], [p[0] + h, p[1] + h], [p[0] - h, p[1] + h]]));
+        add('stone', zr, zr + 6.5, [sq(1.7)]);
+        add('slate', zr + 6.5, zr + 8.0, [sq(2.2)]);
+        add('slate', zr + 8.0, zr + 9.5, [sq(1.6)]);
+        add('slate', zr + 9.5, zr + 11.0, [sq(1.0)]);
+        add('slate', zr + 11.0, zr + 12.5, [sq(0.45)]);
+      }
+    }
+    if (simple && c && wall !== 'hall' && fits(om, c, [0.55])) { // a spire in the middle
+      const tall = wall === 'quartz';
+      cone(ctx, c, zr, tall ? 0.45 : 0.55, tall ? 10 : 7, tall ? 1.7 : 1.5, 'slate');
+    }
+    return true;
+  },
+
+  // Wild West: a false front board (taller in the middle) and a porch roof on
+  // the longest side of small and medium buildings.
+  west(ctx) {
+    const { add, toLL, top, area, wall, edges, simple } = ctx;
+    if (!/^(plank|brick)/.test(wall) || area < 40 || area > 2500 || top < 3 || !edges.length) return false;
+    const e = longest(edges);
+    const L = e.len;
+    if (L < 5) return false;
+    add(wall, top, top + 2.2, [toLL(close(quadOn(e, 0, L, -0.06, 0.5)))]);
+    add(wall, top + 2.2, top + 3.4, [toLL(close(quadOn(e, L * 0.3, L * 0.7, -0.06, 0.5)))]);
+    if (top >= 3.6) {
+      add('edge', 2.9, 3.2, [toLL(close(quadOn(e, 0.2, L - 0.2, -0.1, -2.2)))]);
+      for (const s of [0.5, L - 0.5]) add('edge', 0, 3, [toLL(close(quadOn(e, s - 0.15, s + 0.15, -2.0, -1.7)))]);
+    }
+    return false;
+  },
+
+  // Kart Circuit: mushroom caps on houses, striped cones on towers.
+  kart(ctx) {
+    const { add, poly, om, top, area, c, wall, h2, simple } = ctx;
+    if (!simple || !c) return false;
+    if (/^(plank|brick)/.test(wall) && top <= 16) {
+      if (!fits(om, c, [0.5])) return false;
+      add('edge', top, top + 0.5, poly);
+      const R = Math.min(3.6, Math.max(2.2, Math.sqrt(area) * 0.22));
+      const rd = roundness(om, c);
+      // Squarish buildings get a round cap that overhangs like a mushroom's; long ones a scaled dome.
+      if (rd.ratio < 1.9) disc(ctx, c, rd.far * 0.92, top + 0.5, 5, R / 5, ROOF_OF.kart(top, h2), true);
+      else cone(ctx, c, top + 0.5, 1.12, 5, R / 5, ROOF_OF.kart(top, h2), true);
+      return true;
+    }
+    if (/^(stone|quartz)/.test(wall)) {
+      if (!fits(om, c, [0.9])) return false;
+      add('edge', top, top + 0.6, poly);
+      const tall = wall === 'quartz';
+      const rd = roundness(om, c);
+      if (rd.ratio < 1.9) disc(ctx, c, rd.far * 1.08, top + 0.6, tall ? 9 : 7, tall ? 1.7 : 1.4, 'slate', false);
+      else cone(ctx, c, top + 0.6, 1.0, tall ? 9 : 7, tall ? 1.7 : 1.4, 'slate');
+      return true;
+    }
+    return false;
+  },
+
+  // Brick Town: a chimney built from bricks on many of the houses.
+  lego(ctx) {
+    const { add, om, toLL, top, area, c, S, wall, h2, edges, simple } = ctx;
+    if (!simple || !c || top > 24 || !/^(plank|brick)/.test(wall) || h2 > 0.7 || !edges.length) return false;
+    const e = longest(edges);
+    const mid = [e.a[0] + e.ux * e.len / 2, e.a[1] + e.uy * e.len / 2];
+    const p = [c[0] + (mid[0] - c[0]) * 0.5, c[1] + (mid[1] - c[1]) * 0.5];
+    if (!inside(p, om)) return false;
+    const per = ringPerimeter(close(om));
+    const steps = Math.min(S.maxSteps, Math.floor(((2 * area) / per) / S.inset));
+    const roofH = S.eaves + S.rise * (Math.max(1, steps) + 1);
+    const ring = toLL(close([[p[0] - 0.8, p[1] - 0.8], [p[0] + 0.8, p[1] - 0.8], [p[0] + 0.8, p[1] + 0.8], [p[0] - 0.8, p[1] + 0.8]]));
+    add('chim', top, top + roofH * 0.65 + 2.4, [ring]);
+    return false;
+  },
 };
 
 // Builds the block features for one polygon (rings in lon/lat).
@@ -154,8 +376,9 @@ export function blockFeatures(poly, props, look = 'block') {
   for (let i = 1; i < poly.length; i++) area -= Math.abs(ringArea(toM(poly[i])));
   if (area < 4) return [];
 
-  const h = Number(props.render_height ?? 6) || 6;
-  const minH = Number(props.render_min_height ?? 0) || 0;
+  const hs = HEIGHT_SCALE[look] || 1;
+  const h = (Number(props.render_height ?? 6) || 6) * hs;
+  const minH = (Number(props.render_min_height ?? 0) || 0) * hs;
   // Block-style looks: heights snap to whole 3 m blocks.
   const top = S.snap ? BLOCK * Math.max(1, Math.ceil(h / BLOCK)) : Math.max(3, h);
   let base = S.snap ? BLOCK * Math.floor(minH / BLOCK) : minH;
@@ -165,7 +388,8 @@ export function blockFeatures(poly, props, look = 'block') {
   const add = (t, b, tp, coords) => out.push({
     type: 'Feature', properties: { t, base: b, top: tp }, geometry: { type: 'Polygon', coordinates: coords },
   });
-  add(wallKind(top, area), base, top, poly);
+  const h1 = hash01(outer[0][0], outer[0][1], 1), h2 = hash01(outer[0][0], outer[0][1], 2);
+  add((KIND_OF[look] || wallKind)(top, area, h1), base, top, poly);
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of outer) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
@@ -177,7 +401,16 @@ export function blockFeatures(poly, props, look = 'block') {
   // set further in and one step higher, up to the ridge. Courtyard blocks
   // work too: their courtyard edges step inward into the building as well.
   const wall = out[0].properties.t;
-  if (!clipped && top <= S.pitchedMax && wall !== 'hall' && poly.length <= 30) {
+  // Look-specific pieces and roofs (battlements, false fronts, domes, ...).
+  const dec = DECOR[look];
+  if (dec && !clipped && outer.length <= 60) {
+    const m = ccwRing(openRing(om));
+    if (m.length >= 3) {
+      const done = dec({ add, poly, om: m, toLL, top, area, c, S, wall, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m) });
+      if (done) return out;
+    }
+  }
+  if (!clipped && top <= S.pitchedMax && (wall !== 'hall' || S.hallRoof) && poly.length <= 30) {
     const rings = poly.map((r, i) => {
       const m = openRing(toM(r));
       const ccw = ringArea(m) > 0;
@@ -187,7 +420,7 @@ export function blockFeatures(poly, props, look = 'block') {
     const half = (2 * area) / closedM.reduce((s, r) => s + ringPerimeter(r), 0);
     const maxSteps = Math.min(S.maxSteps, Math.floor(half / S.inset));
     if (rings.every((r) => r.length >= 3) && maxSteps >= 1) {
-      const roofT = top > 15 ? 'slate' : 'tile';
+      const roofT = ROOF_OF[look] ? ROOF_OF[look](top, h2) : top > 15 ? 'slate' : 'tile';
       const dh = S.rise;
       add('edge', top, top + S.eaves, poly); // eaves
       let z = top + S.eaves;
@@ -210,7 +443,7 @@ export function blockFeatures(poly, props, look = 'block') {
     // A rim around the roof edge (neon trim): outline ring with the inside cut out.
     const m = openRing(om);
     const rim = offsetRing(ringArea(m) > 0 ? m : m.slice().reverse(), 0.9, [close(m)]);
-    if (rim) add('edge', top + S.slab, top + S.slab + S.parapet, [outer, toLL(close(rim))]);
+    if (rim) add(S.parapetKind || 'edge', top + S.slab, top + S.slab + S.parapet, [outer, toLL(close(rim))]);
   }
   if (c && area >= 300 && fits(om, c, [0.2])) {
     const s = Math.min(0.3, Math.sqrt(60 / area)); // about 60 m² of housing
