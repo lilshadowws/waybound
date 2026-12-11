@@ -1,7 +1,7 @@
 // Builds the MapLibre style for every combination of look (normal / block) and
 // theme (day / night). Data: OpenMapTiles schema served by OpenFreeMap.
 import { CONFIG } from './config.js';
-import { makeTexture, iconImage, ICON_FOR_CLASS } from './blockart.js';
+import { makeTexture, iconImage, ICON_FOR_CLASS, iconKeyExpr, TEXTURE_LEVELS } from './blockart.js';
 
 const PALETTES = {
   normal: {
@@ -15,6 +15,7 @@ const PALETTES = {
       minor: '#ffffff', minorCase: '#d9d2c7', service: '#ffffff', path: '#b9a58f', rail: '#a3a3a3',
       boundary: '#9e8fb3', label: '#3a3a3a', labelHalo: '#ffffff', roadLabel: '#555555',
       poi: '#5b6b7a', waterLabel: '#3f78a8', placeLabel: '#222222',
+      houses: { plank: '#efe3d0', brick: '#e9dccb', hall: '#d5d9dd', stone: '#e2ddd5', quartz: '#bfd3e6', tile: '#c47a5c', slate: '#8893a1', edge: '#cdbfae', slab: '#d4d0c8', box: '#c4c0b8' },
     },
     night: {
       bg: '#1a1d24', water: '#0e2539', waterLine: '#123150', park: '#1b2a21', wood: '#1d3125',
@@ -26,6 +27,7 @@ const PALETTES = {
       minor: '#3a3f4a', minorCase: '#22262e', service: '#343944', path: '#5c5446', rail: '#4f5560',
       boundary: '#6c5f80', label: '#d9dde5', labelHalo: '#12151b', roadLabel: '#b4bac5',
       poi: '#9aa6b4', waterLabel: '#6aa1cf', placeLabel: '#eef1f6',
+      houses: { plank: '#3d3933', brick: '#3a3632', hall: '#30343a', stone: '#36383d', quartz: '#2f3d4d', tile: '#5e3d32', slate: '#3c434e', edge: '#2c2f36', slab: '#2e3138', box: '#3a3d44' },
     },
   },
   // Block look: colours of the pixel textures, inspired by blocky voxel games.
@@ -65,15 +67,16 @@ export function palette(look, theme) {
 
 // ---------- Pixel textures for the block look ----------
 
-// Image ids look like "tex-<name>-<hex without #>" so they can be rebuilt on demand.
-export function textureId(name, hex) {
-  return `tex-${name}-${hex.slice(1)}`;
+// Image ids look like "tex-<name>-<hex without #>[-z<level>]" so they can be
+// rebuilt on demand.
+export function textureId(name, hex, level = 0) {
+  return `tex-${name}-${hex.slice(1)}${level ? '-z' + level : ''}`;
 }
 
 // Returns { image, pixelRatio } for a texture or block icon id, or null.
 export function imageFromId(id) {
-  const m = /^tex-([a-z]+)-([0-9a-f]{6})$/i.exec(id);
-  if (m) return makeTexture(m[1], '#' + m[2]);
+  const m = /^tex-([a-z]+)-([0-9a-f]{6})(?:-z(\d+))?$/i.exec(id);
+  if (m) return makeTexture(m[1], '#' + m[2], m[3] ? Number(m[3]) : 0);
   if (id.startsWith('mc-')) return iconImage(id);
   return null;
 }
@@ -91,6 +94,12 @@ export function imageIds(style) {
 }
 
 const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name']];
+
+// Copy of an expression with every texture id switched to its zoom-level version.
+function levelled(expr, level) {
+  if (typeof expr === 'string') return expr.startsWith('tex-') ? `${expr}-z${level}` : expr;
+  return Array.isArray(expr) ? expr.map((e) => levelled(e, level)) : expr;
+}
 
 export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true } = {}) {
   const p = PALETTES[look][theme];
@@ -207,37 +216,31 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     },
   ];
 
-  if (buildings3d && !block) {
-    layers.push({
-      id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14,
-      filter: ['!=', ['get', 'hide_3d'], true],
-      paint: {
-        'fill-extrusion-color': p.extrusion,
-        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
-        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.85],
-        'fill-extrusion-vertical-gradient': true,
-      },
-    });
-  }
-  if (buildings3d && block) {
-    // Block buildings come from the 'wb-blocks' source, which js/blocks.js
-    // fills from the tile buildings: each building gets walls picked by its
-    // height and footprint size, and a roof shaped to its size (stepped tiled
-    // roofs on houses and blocks of flats, flat roofs with a rooftop housing on
-    // towers and halls).
-    const tex = (k) => textureId(k, p[k]);
+  if (buildings3d) {
+    // 3D buildings come from the 'wb-blocks' source, which js/blocks.js fills
+    // from the tile buildings: each building gets walls picked by its height
+    // and footprint size, and a roof shaped to its size (stepped roofs on
+    // houses and blocks of flats, flat roofs with a rooftop housing on towers
+    // and halls). Block look: pixel textures. Normal look: plain colours.
+    const KINDS = { plank: 'wallplank', brick: 'wallbrick', stone: 'wallstone', hall: 'wallhall', quartz: 'wallquartz', tile: 'rooftile', slate: 'roofslate', edge: 'roofedge', box: 'roofbox', slab: 'roofslab' };
+    const looks = ['match', ['get', 't']];
+    for (const [k, tex] of Object.entries(KINDS)) {
+      if (k === 'slab') continue;
+      looks.push(k, block ? textureId(tex, p[tex]) : p.houses[k]);
+    }
+    looks.push(block ? textureId('roofslab', p.roofslab) : p.houses.slab);
+    // Zoom must be the outermost input, so the per-zoom texture versions wrap
+    // the whole match.
+    const pattern = ['step', ['zoom'], levelled(looks, TEXTURE_LEVELS[0])];
+    for (const z of TEXTURE_LEVELS.slice(1)) pattern.push(z, levelled(looks, z));
     layers.push({
       id: 'building-3d', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 14,
       paint: {
-        'fill-extrusion-pattern': ['match', ['get', 't'],
-          'plank', tex('wallplank'), 'brick', tex('wallbrick'), 'stone', tex('wallstone'),
-          'hall', tex('wallhall'), 'quartz', tex('wallquartz'), 'tile', tex('rooftile'), 'slate', tex('roofslate'),
-          'edge', tex('roofedge'), 'box', tex('roofbox'), tex('roofslab')],
+        ...(block ? { 'fill-extrusion-pattern': pattern } : { 'fill-extrusion-color': looks }),
         'fill-extrusion-height': ['get', 'top'],
         'fill-extrusion-base': ['get', 'base'],
-        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
-        'fill-extrusion-vertical-gradient': false,
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, block ? 1 : 0.92],
+        'fill-extrusion-vertical-gradient': !block,
       },
     });
   }
@@ -279,8 +282,10 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       id: 'poi', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 14,
       filter: ['all', ['has', 'name'], ['<=', ['get', 'rank'], ['interpolate', ['linear'], ['zoom'], 14, 8, 16, 20, 18, 60]]],
       layout: {
-        'icon-image': block ? ICON_FOR_CLASS : ['coalesce', ['image', ['get', 'subclass']], ['image', ['get', 'class']], ['image', 'wb-dot']],
-        'icon-size': block ? 1 : 0.9,
+        // Normal look: round badges coloured by kind of place (js/badges.js
+        // draws them); block look: pixel-art icons.
+        'icon-image': block ? ICON_FOR_CLASS : ['concat', iconKeyExpr('nb-'), '|', ['get', 'class'], '|', ['coalesce', ['get', 'subclass'], '']],
+        'icon-size': 1,
         'text-field': NAME, 'text-font': fontR, 'text-size': 11,
         'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true,
       },
@@ -316,7 +321,7 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
         type: 'vector', url: CONFIG.tiles,
         attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>',
       },
-      ...(block && buildings3d ? { 'wb-blocks': { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 } } : {}),
+      ...(buildings3d ? { 'wb-blocks': { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 } } : {}),
     },
     sky: theme === 'night'
       ? { 'sky-color': '#0b1020', 'horizon-color': '#1b2440', 'fog-color': '#0b1020', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.8 }

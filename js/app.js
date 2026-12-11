@@ -10,6 +10,7 @@ import * as social from './social.js';
 import * as hazards from './hazards.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
+import { loadSprite, badgeImage } from './badges.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -21,7 +22,7 @@ const store = {
 // State
 // ---------------------------------------------------------------------------
 const S = {
-  look: store.get('look', 'normal'),        // 'normal' | 'block'
+  look: store.get('look', 'block'),         // 'normal' | 'block'
   themeMode: store.get('themeMode', 'auto'), // 'auto' | 'day' | 'night'
   theme: 'day',                              // effective theme
   buildings3d: store.get('buildings3d', true),
@@ -64,12 +65,14 @@ const map = new maplibregl.Map({
   dragRotate: true,
   pitchWithRotate: true,
 });
-createBlocks(map);
+createBlocks(map, () => S.look);
+loadSprite(CONFIG.sprite, map);
+if (new URLSearchParams(location.search).has('debug')) window.wbMap = map; // for testing in a browser console
 map.addControl(new maplibregl.ScaleControl({ unit: S.imperial ? 'imperial' : 'metric' }), 'bottom-right');
 
 map.on('styleimagemissing', (e) => {
   if (map.hasImage(e.id)) return;
-  const img = imageFromId(e.id);
+  const img = imageFromId(e.id) || badgeImage(e.id);
   if (img) map.addImage(e.id, img.image, { pixelRatio: img.pixelRatio });
 });
 
@@ -140,6 +143,7 @@ updateFabs();
 $('btn-look').onclick = () => {
   S.look = S.look === 'block' ? 'normal' : 'block';
   store.set('look', S.look);
+  store.set('lookHintSeen', true);
   applyStyle();
   toast(S.look === 'block' ? 'Block look on' : 'Normal look');
 };
@@ -204,6 +208,13 @@ function toast(msg, action, ms = 3200) {
   t.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), action ? ms * 2 : ms);
+}
+
+// Until the look button has been used once, say where it is at each start.
+if (!store.get('lookHintSeen', false)) {
+  map.once('load', () => setTimeout(() => {
+    if (!store.get('lookHintSeen', false)) toast('You can change the map\'s appearance with the button at the top right.', null, 6000);
+  }, 3500));
 }
 
 // ---------------------------------------------------------------------------
