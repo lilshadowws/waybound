@@ -302,6 +302,26 @@ body.block .me-marker .halo { display: none; }
 .friend-marker.stale { opacity: 0.55; }
 body.block .friend-marker .name { border-radius: 0; background: rgba(0,0,0,.6); color: #fff; }
 
+/* ---------- Drive mode ---------- */
+.drive-pill {
+  display: none; position: absolute; z-index: 4; left: calc(100px + var(--safe-left));
+  bottom: calc(24px + var(--safe-bottom)); align-items: center; gap: 8px; padding: 5px 6px 5px 12px;
+  font-weight: 700; font-size: 13px; white-space: nowrap;
+}
+body.driving:not(.navigating) .drive-pill { display: flex; }
+.road-alert {
+  position: absolute; z-index: 20; left: 50%; transform: translateX(-50%); pointer-events: none;
+  bottom: calc(190px + var(--safe-bottom)); max-width: calc(100vw - 32px);
+  background: #f59e0b; color: #1a1300; padding: 12px 18px; border-radius: 12px; font-size: 17px; font-weight: 800;
+  box-shadow: 0 4px 16px rgba(0,0,0,.35); text-align: center;
+}
+body.block .road-alert { border-radius: 0; border: 3px solid #000; }
+.road-alert.hidden { display: none; }
+/* Friends and settings stay reachable while navigating when the screen is tall enough. */
+@media (min-height: 700px) {
+  body.navigating .fabs #btn-friends, body.navigating .fabs #btn-settings { display: flex; }
+}
+
 /* ---------- Toast ---------- */
 .toast {
   position: absolute; z-index: 10; left: 50%; transform: translateX(-50%);
