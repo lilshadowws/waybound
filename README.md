@@ -15,6 +15,7 @@ It looks like a normal maps app, and one tap switches it to a **block look** ins
 | 5. Show your speed | ✅ Speed bubble bottom-left. Tap it to switch km/h and mph. |
 | 6. Roads, buildings and places shown accurately | ✅ OpenStreetMap data: roads by class, building footprints with real heights in 3D, parks, water, land use, shops, restaurants and other places with icons, house numbers. |
 | 7. Shortest way to your destination by any transport | ✅ Car, public transport, bike and walking are calculated at the same time and listed fastest first. Public transport shows lines, times and changes. |
+| Speed trap alerts, like Waze | ✅ Tap **Report** to mark police, a mobile speed camera or a fixed camera where you are. Everyone on Waybound nearby sees it live. While driving you get a banner, a beep and a spoken warning about 30 seconds ahead (or anything on your route). After passing a report you're asked "Still there?". Reports expire 2 hours after the last confirmation, or sooner when people vote them gone. Fixed cameras mapped in OpenStreetMap are shown too. Both can be turned off in Settings. |
 | 8. Friends by username, see where they are, parties with a shared destination | ✅ Sign in with Google (Apple optional, email as backup), pick a username, add friends by username, see them live on the map with their trails, start a party at a destination, invite by code or link, and route everyone there. Needs a one-time Firebase setup (below). |
 
 ## Stack
@@ -24,6 +25,7 @@ It looks like a normal maps app, and one tap switches it to a **block look** ins
 - **Map data**: [OpenFreeMap](https://openfreemap.org/) vector tiles from [OpenStreetMap](https://www.openstreetmap.org/copyright). Free, no API key.
 - **Search**: [Photon](https://photon.komoot.io/) by komoot. Free, no key.
 - **Routing**: [OSRM](https://project-osrm.org/) servers run by FOSSGIS for car, bike and foot; [Transitous](https://transitous.org/) for public transport. Free, no key.
+- **Fixed speed cameras**: OpenStreetMap `highway=speed_camera` points via the [Overpass API](https://overpass-api.de/), cached for a week per area. Coverage depends on local mappers: good in much of Austria and Germany, patchy elsewhere.
 - **Friends and parties**: [Firebase](https://firebase.google.com/) Authentication (Google sign-in) and Realtime Database, on the free Spark plan. Firebase SDK bundled in `vendor/firebase/`.
 
 These free community services are fine for personal use and testing. If Waybound grows to many users, switch to paid or self-hosted equivalents; every URL lives in `js/config.js`.
@@ -61,6 +63,10 @@ One-time setup, about 10 minutes, free, no credit card:
 The `firebaseConfig` values are not secret; Firebase expects them in web pages. The rules decide who can read what.
 
 **Privacy** (enforced by the rules, not just the app): your location is readable only by accepted friends and by people in your current party, and only while "Share my location" is on. Turning sharing off deletes your last position.
+
+If you set up Firebase before speed trap reports existed, paste the rules file again and click **Publish** so reports are allowed.
+
+**Speed camera warnings and the law**: in Germany and Switzerland drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are banned. Check the rules where you drive; alerts can be turned off under More → Settings.
 
 **Free plan limits** (Spark): 100 people connected at the same time, 1 GB stored, 10 GB downloaded per month. Google sign-in is free. Waybound sends a location update at most every 4 seconds while moving (about 150 bytes), so a group of friends stays far below these limits. Unlike some free plans, Firebase does not pause a project when it is idle.
 

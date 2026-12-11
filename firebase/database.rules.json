@@ -53,6 +53,22 @@
         ".validate": "newData.isString() && (root.child('parties/' + newData.val()).exists() || newData.parent().parent().child('parties/' + newData.val()).exists())"
       }
     },
+    "reports": {
+      "$cell": {
+        ".read": "auth != null",
+        ".indexOn": ["t"],
+        "$id": {
+          ".write": "auth != null && ((!data.exists() && newData.child('by').val() === auth.uid) || (data.exists() && !newData.exists() && (data.child('by').val() === auth.uid || data.child('t').val() < now - 21600000)))",
+          ".validate": "$cell.matches(/^[0-9b-hjkmnp-z]{4}$/) && newData.hasChildren(['type', 'lat', 'lon', 't', 'by']) && newData.child('type').val().matches(/^(police|mobile|camera)$/) && newData.child('lat').isNumber() && newData.child('lon').isNumber() && newData.child('t').val() <= now",
+          "confirms": {
+            "$uid": { ".write": "auth != null && auth.uid === $uid && data.parent().parent().exists()", ".validate": "!newData.exists() || newData.val() <= now" }
+          },
+          "gone": {
+            "$uid": { ".write": "auth != null && auth.uid === $uid && data.parent().parent().exists()", ".validate": "!newData.exists() || newData.val() <= now" }
+          }
+        }
+      }
+    },
     "parties": {
       "$code": {
         ".read": "auth != null",

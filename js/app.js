@@ -7,6 +7,7 @@ import {
   distance, bearing, nearestOnLine, cumulative, fmtDistance, fmtDuration, fmtClock, fmtAgo, sunAltitude, escapeHtml,
 } from './geo.js';
 import * as social from './social.js';
+import * as hazards from './hazards.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -24,6 +25,8 @@ const S = {
   buildings3d: store.get('buildings3d', true),
   imperial: store.get('imperial', false),
   voice: store.get('voice', true),
+  alerts: store.get('alerts', true),      // speed trap alerts
+  osmCams: store.get('osmCams', true),    // fixed cameras from OpenStreetMap
   pos: null,          // last GeolocationPosition
   here: null,         // [lon, lat]
   course: null,       // degrees, from movement
@@ -104,6 +107,7 @@ map.on('style.load', () => {
   addTextures();
   addDot();
   addOverlays();
+  hazards.restoreLayers();
 });
 
 map.on('moveend', () => {
@@ -251,6 +255,7 @@ function onPosition(pos) {
   if (S.nav) navUpdate();
   else if (S.follow) map.easeTo({ center: here, duration: 800 });
   social.publishLocation(pos).catch(() => {});
+  hazards.check({ here, course: S.course, speed: S.speed, nav: S.nav });
 }
 
 function renderSpeed() {
@@ -989,6 +994,7 @@ setInterval(sharePosition, 30000);
 social.onChange((st) => {
   renderFriendsOnMap(st);
   if (st.profile && st.sharing) sharePosition();
+  if (st.profile) hazards.watch(S.here); else hazards.stopWatching();
   if (S.panel === 'friends') {
     // Don't wipe what the person is typing.
     const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && $('sheet').contains(document.activeElement);
@@ -1012,6 +1018,9 @@ function renderSettings() {
     <div class="setting"><span>3D buildings</span><div class="seg"><button data-3d="1" class="${S.buildings3d ? 'on' : ''}">On</button><button data-3d="0" class="${S.buildings3d ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
     <div class="setting"><span>Voice guidance</span><div class="seg"><button data-voice="1" class="${S.voice ? 'on' : ''}">On</button><button data-voice="0" class="${S.voice ? '' : 'on'}">Off</button></div></div>
+    <div class="setting"><span>Speed trap alerts</span><div class="seg"><button data-alerts="1" class="${S.alerts ? 'on' : ''}">On</button><button data-alerts="0" class="${S.alerts ? '' : 'on'}">Off</button></div></div>
+    <div class="setting"><span>Fixed cameras from OpenStreetMap</span><div class="seg"><button data-osm="1" class="${S.osmCams ? 'on' : ''}">On</button><button data-osm="0" class="${S.osmCams ? '' : 'on'}">Off</button></div></div>
+    <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and turn alerts off where they are banned.</p>
     <h3>In the car</h3>
     <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
     <h3>About</h3>
@@ -1021,6 +1030,8 @@ function renderSettings() {
   document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });
+  document.querySelectorAll('[data-alerts]').forEach((b) => { b.onclick = () => { S.alerts = b.dataset.alerts === '1'; store.set('alerts', S.alerts); if (!S.alerts) hzClear(); renderSettings(); }; });
+  document.querySelectorAll('[data-osm]').forEach((b) => { b.onclick = () => { S.osmCams = b.dataset.osm === '1'; store.set('osmCams', S.osmCams); hazards.loadOsm(S.here); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
 }
@@ -1038,3 +1049,102 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 // Handy for debugging in the console.
 window.waybound = { map, S, social };
+
+// ---------------------------------------------------------------------------
+// Speed trap alerts and reports
+// ---------------------------------------------------------------------------
+let audioCtx = null;
+function unlockAudio() {
+  // iOS only allows sound after a tap, so create the audio context on the first one.
+  if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+document.addEventListener('touchend', unlockAudio, { passive: true });
+document.addEventListener('click', unlockAudio);
+
+function beep() {
+  if (!audioCtx) return;
+  const t0 = audioCtx.currentTime;
+  [0, 0.22].forEach((dt, i) => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'square'; o.frequency.value = i ? 1180 : 880;
+    g.gain.setValueAtTime(0.0001, t0 + dt);
+    g.gain.exponentialRampToValueAtTime(0.25, t0 + dt + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.18);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(t0 + dt); o.stop(t0 + dt + 0.2);
+  });
+}
+
+let hzVoteTimer = null;
+function hzBanner(h, d) {
+  const t = hazards.TYPES[h.type];
+  const el = $('hz-banner');
+  clearTimeout(hzVoteTimer);
+  el.className = `hz-banner panel hz-${h.type}`;
+  const extra = h.maxspeed ? ` · limit ${escapeHtml(h.maxspeed)}` : '';
+  el.innerHTML = `<span class="hz-icon">${t.icon}</span><div><b>${escapeHtml(t.label)}</b><div>${fmtDistance(d, S.imperial)} ahead${extra}</div></div>`;
+}
+
+function hzClear(askAbout) {
+  const el = $('hz-banner');
+  clearTimeout(hzVoteTimer);
+  if (!askAbout || !social.state.profile) { el.className = 'hz-banner panel hidden'; return; }
+  const t = hazards.TYPES[askAbout.type];
+  el.className = `hz-banner panel hz-${askAbout.type}`;
+  el.innerHTML = `<span class="hz-icon">${t.icon}</span><div><b>${escapeHtml(t.label)}</b><div>Still there?</div></div>
+    <button class="btn small" id="hz-yes">👍 Yes</button><button class="btn small" id="hz-no">👎 Gone</button>`;
+  const done = (yes) => { hazards.vote(askAbout, yes).catch(() => {}); el.className = 'hz-banner panel hidden'; toast('Thanks!'); };
+  $('hz-yes').onclick = () => done(true);
+  $('hz-no').onclick = () => done(false);
+  hzVoteTimer = setTimeout(() => { el.className = 'hz-banner panel hidden'; }, 15000);
+}
+
+function hzDetails(h) {
+  const t = hazards.TYPES[h.type];
+  const mine = h.by && h.by === social.state.user?.id;
+  const reporter = h.by ? social.profileOf(h.by)?.username : null;
+  const when = h.source === 'osm'
+    ? 'From OpenStreetMap' + (h.maxspeed ? ` · limit ${escapeHtml(h.maxspeed)}` : '')
+    : `Reported ${fmtAgo(Date.now() - h.t)}${reporter ? ' by ' + escapeHtml(reporter) : ''} · ${Object.keys(h.confirms || {}).length} confirmed`;
+  openSheet('hazard', `
+    <h2>${t.icon} ${escapeHtml(t.label)}</h2>
+    <div class="sub">${when}</div>
+    ${h.source === 'user' && social.state.profile ? `<div class="row">
+      ${mine ? '<button class="btn danger" id="hz-del">Remove my report</button>' : '<button class="btn" id="hz-d-yes">👍 Still there</button><button class="btn" id="hz-d-no">👎 Gone</button>'}
+    </div>` : ''}`);
+  if ($('hz-del')) $('hz-del').onclick = () => hazards.remove(h).then(() => { toast('Report removed'); closeSheet(); }).catch((e) => toast(e.message));
+  if ($('hz-d-yes')) $('hz-d-yes').onclick = () => hazards.vote(h, true).then(() => { toast('Thanks!'); closeSheet(); });
+  if ($('hz-d-no')) $('hz-d-no').onclick = () => hazards.vote(h, false).then(() => { toast('Thanks!'); closeSheet(); });
+}
+
+function openReport() {
+  if (!social.configured() || !social.state.profile) {
+    toast('Sign in under Friends to report speed traps', { label: 'Sign in', run: () => openFriends() });
+    return;
+  }
+  openSheet('report', `
+    <h2>Report here</h2>
+    <div class="sub">Everyone on Waybound nearby gets a warning. Reports disappear after 2 hours unless others confirm them.</div>
+    <div class="report-grid">
+      ${Object.entries(hazards.TYPES).map(([k, t]) => `<button class="btn report-btn" data-report="${k}"><span>${t.icon}</span>${escapeHtml(t.label)}</button>`).join('')}
+    </div>`);
+  document.querySelectorAll('[data-report]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await hazards.report(b.dataset.report, S.here, S.speed > 2 ? S.course : null);
+        toast(`${hazards.TYPES[b.dataset.report].label} reported. Thanks!`);
+        closeSheet();
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+$('btn-report').onclick = () => (S.panel === 'report' ? closeSheet() : openReport());
+
+hazards.setup(map, {
+  ui: { banner: hzBanner, clear: hzClear, beep, speak: (text) => speak(text), details: hzDetails },
+  enabled: () => S.alerts,
+  osmEnabled: () => S.osmCams && S.alerts,
+});

@@ -33,6 +33,9 @@ export const CONFIG = {
   // Transitous: community public transport routing (MOTIS).
   transit: 'https://api.transitous.org/api/',
 
+  // Overpass API: fixed speed cameras mapped in OpenStreetMap.
+  overpass: 'https://overpass-api.de/api/interpreter',
+
   // Where the map starts before your location is known.
   start: { center: [10.0, 51.0], zoom: 5 },
 };
