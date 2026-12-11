@@ -62,7 +62,7 @@ const PALETTES = {
 };
 
 export function palette(look, theme) {
-  return PALETTES[look][theme];
+  return PALETTES[look === 'block' ? 'block' : 'normal'][theme];
 }
 
 // ---------- Pixel textures for the block look ----------
@@ -102,6 +102,7 @@ function levelled(expr, level) {
 }
 
 export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true } = {}) {
+  if (look === 'satellite') return satelliteStyle(theme);
   const p = PALETTES[look][theme];
   const block = look === 'block';
   const fontR = ['Noto Sans Regular'];
@@ -330,5 +331,44 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       ? { anchor: 'viewport', color: '#9fb0d0', intensity: 0.3 }
       : { anchor: 'viewport', color: '#ffffff', intensity: 0.4 },
     layers,
+  };
+}
+
+// Satellite look: aerial imagery with the normal look's roads (see-through),
+// labels and place badges on top. No 3D buildings: the imagery shows them.
+function satelliteStyle(theme) {
+  const base = buildStyle({ look: 'normal', theme: 'day', buildings3d: false });
+  const keep = (l) => l.type === 'symbol' || /^(road-|rail|path|tunnel|boundary)/.test(l.id);
+  const layers = base.layers.filter(keep).map((l) => {
+    const c = JSON.parse(JSON.stringify(l));
+    if (c.type === 'line') {
+      c.paint['line-opacity'] = /-case$/.test(c.id) ? 0.35 : 0.55;
+      if (c.id.startsWith('road-minor') || c.id.startsWith('road-service') || c.id === 'path') c.minzoom = Math.max(c.minzoom || 0, 15);
+    }
+    if (c.type === 'symbol') {
+      c.paint = { ...c.paint, 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.85)', 'text-halo-width': 1.6, 'text-halo-blur': 0.3 };
+      if (c.id === 'road-label') c.paint['text-color'] = '#fff6d0';
+    }
+    return c;
+  });
+  const sat = CONFIG.satellite;
+  const url = sat.tiles + (sat.apiKey ? `?token=${encodeURIComponent(sat.apiKey)}` : '');
+  return {
+    ...base,
+    name: `waybound-satellite-${theme}`,
+    sources: {
+      ...base.sources,
+      sat: { type: 'raster', tiles: [url], tileSize: 256, maxzoom: 19, attribution: sat.attribution },
+    },
+    layers: [
+      { id: 'background', type: 'background', paint: { 'background-color': '#0b0f14' } },
+      {
+        id: 'satellite', type: 'raster', source: 'sat',
+        paint: theme === 'night'
+          ? { 'raster-brightness-max': 0.55, 'raster-saturation': -0.3, 'raster-fade-duration': 150 }
+          : { 'raster-fade-duration': 150 },
+      },
+      ...layers,
+    ],
   };
 }

@@ -22,7 +22,7 @@ const store = {
 // State
 // ---------------------------------------------------------------------------
 const S = {
-  look: store.get('look', 'block'),         // 'normal' | 'block'
+  look: store.get('look', 'block'),         // 'block' | 'normal' | 'satellite'
   themeMode: store.get('themeMode', 'auto'), // 'auto' | 'day' | 'night'
   theme: 'day',                              // effective theme
   buildings3d: store.get('buildings3d', true),
@@ -128,9 +128,11 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshThe
 
 function updateFabs() {
   const look = $('btn-look');
-  look.classList.toggle('on', S.look === 'block');
-  look.querySelector('.fab-label').textContent = S.look === 'block' ? 'Block' : 'Normal';
-  look.querySelector('.fab-icon').textContent = S.look === 'block' ? '▦' : '🗺';
+  const LOOKS = { block: ['▦', 'Block'], normal: ['🗺', 'Normal'], satellite: ['🛰', 'Satellite'] };
+  const [icon, label] = LOOKS[S.look] || LOOKS.block;
+  look.querySelector('.fab-label').textContent = label;
+  look.querySelector('.fab-icon').textContent = icon;
+  document.querySelectorAll('#look-menu [data-look]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.look === S.look)));
   const th = $('btn-theme');
   th.querySelector('.fab-icon').textContent = S.themeMode === 'auto' ? '◐' : S.themeMode === 'day' ? '☀' : '☾';
   th.querySelector('.fab-label').textContent = S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night';
@@ -140,13 +142,28 @@ document.body.classList.toggle('night', S.theme === 'night');
 document.body.classList.toggle('block', S.look === 'block');
 updateFabs();
 
-$('btn-look').onclick = () => {
-  S.look = S.look === 'block' ? 'normal' : 'block';
-  store.set('look', S.look);
+// Map style menu: Block, Normal, Satellite.
+function setLookMenu(open) {
+  $('look-menu').classList.toggle('hidden', !open);
+  $('btn-look').setAttribute('aria-expanded', String(open));
+}
+$('btn-look').onclick = (e) => {
+  e.stopPropagation();
   store.set('lookHintSeen', true);
-  applyStyle();
-  toast(S.look === 'block' ? 'Block look on' : 'Normal look');
+  setLookMenu($('look-menu').classList.contains('hidden'));
 };
+$('look-menu').onclick = (e) => {
+  e.stopPropagation();
+  const b = e.target.closest('[data-look]');
+  if (!b) return;
+  setLookMenu(false);
+  if (b.dataset.look === S.look) return;
+  S.look = b.dataset.look;
+  store.set('look', S.look);
+  applyStyle();
+};
+document.addEventListener('click', () => setLookMenu(false));
+map.on('movestart', () => setLookMenu(false));
 $('btn-theme').onclick = () => {
   S.themeMode = { auto: 'day', day: 'night', night: 'auto' }[S.themeMode];
   store.set('themeMode', S.themeMode);
@@ -1021,7 +1038,7 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 function renderSettings() {
   openSheet('settings', `
     <h2>Settings</h2>
-    <div class="setting"><span>Look</span><div class="seg"><button data-look="normal" class="${S.look === 'normal' ? 'on' : ''}">Normal</button><button data-look="block" class="${S.look === 'block' ? 'on' : ''}">Block</button></div></div>
+    <div class="setting"><span>Look</span><div class="seg"><button data-look="normal" class="${S.look === 'normal' ? 'on' : ''}">Normal</button><button data-look="block" class="${S.look === 'block' ? 'on' : ''}">Block</button><button data-look="satellite" class="${S.look === 'satellite' ? 'on' : ''}">Satellite</button></div></div>
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
     <div class="setting"><span>3D buildings</span><div class="seg"><button data-3d="1" class="${S.buildings3d ? 'on' : ''}">On</button><button data-3d="0" class="${S.buildings3d ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
@@ -1034,7 +1051,7 @@ function renderSettings() {
     <h3>About</h3>
     <p class="note">Map data © OpenStreetMap contributors, tiles by OpenFreeMap, search by Photon, routes by OSRM (FOSSGIS) and Transitous. Long-press the map to drop a pin. Tap the speed to switch units.</p>
     ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}`);
-  document.querySelectorAll('[data-look]').forEach((b) => { b.onclick = () => { S.look = b.dataset.look; store.set('look', S.look); applyStyle(); renderSettings(); }; });
+  document.querySelectorAll('#sheet [data-look]').forEach((b) => { b.onclick = () => { S.look = b.dataset.look; store.set('look', S.look); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });

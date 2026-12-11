@@ -19,6 +19,14 @@ export const CONFIG = {
   tiles: 'https://tiles.openfreemap.org/planet',
   glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
   sprite: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm',
+  // Satellite imagery: Esri World Imagery. Works without a key; to stay within
+  // Esri's terms for a public app, create a free ArcGIS Location Platform
+  // account and put its API key here (sent as ?token=).
+  satellite: {
+    tiles: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    apiKey: '',
+    attribution: 'Powered by <a href="https://www.esri.com" target="_blank">Esri</a> | Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+  },
 
   // Photon (komoot): place and address search over OpenStreetMap data.
   geocoder: 'https://photon.komoot.io/api/',

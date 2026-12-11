@@ -117,6 +117,16 @@ body.block.night .panel, body.block.night .fab, body.block.night .btn {
 .fab:active { transform: scale(0.96); }
 .fab.on { background: var(--accent); color: var(--accent-fg); }
 .fab-icon { font-size: 20px; line-height: 1; }
+.look-menu {
+  position: absolute; top: 0; right: 68px; display: flex; flex-direction: column; padding: 6px; gap: 2px; min-width: 150px;
+}
+.look-menu button {
+  display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--fg);
+  font: inherit; font-weight: 600; text-align: left; padding: 9px 10px; border-radius: 8px; cursor: pointer;
+}
+.look-menu button:hover { background: var(--bg-2); }
+.look-menu button[aria-checked="true"] { background: var(--accent); color: var(--accent-fg); }
+.look-menu .lm-icon { width: 22px; text-align: center; font-size: 18px; }
 .fab-label { font-size: 10px; font-weight: 600; letter-spacing: 0.02em; }
 .badge {
   position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
