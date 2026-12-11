@@ -1,0 +1,149 @@
+// Routing for every transport mode, compared side by side.
+//  - car, bike, foot: FOSSGIS OSRM servers (turn-by-turn steps)
+//  - transit: Transitous (MOTIS), public transport with walking legs
+import { CONFIG } from './config.js';
+import { decodePolyline } from './geo.js';
+
+export const MODES = {
+  car: { label: 'Car', icon: '🚗' },
+  transit: { label: 'Transit', icon: '🚆' },
+  bike: { label: 'Bike', icon: '🚲' },
+  foot: { label: 'Walk', icon: '🚶' },
+};
+
+async function osrm(mode, from, to, signal) {
+  const coords = `${from[0]},${from[1]};${to[0]},${to[1]}`;
+  const url = `${CONFIG.osrm[mode]}${coords}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`${MODES[mode].label} routing failed (${res.status})`);
+  const json = await res.json();
+  if (json.code !== 'Ok' || !json.routes.length) throw new Error(`No ${MODES[mode].label.toLowerCase()} route`);
+  return json.routes.map((r, i) => ({
+    mode,
+    alternative: i,
+    duration: r.duration,
+    distance: r.distance,
+    geometry: r.geometry.coordinates,
+    steps: r.legs.flatMap((l) => l.steps),
+    summary: r.legs.map((l) => l.summary).filter(Boolean).join(', '),
+  }));
+}
+
+function transitLegLabel(leg) {
+  if (leg.mode === 'WALK') return 'Walk';
+  if (leg.mode === 'BIKE') return 'Bike';
+  if (leg.mode === 'CAR') return 'Drive';
+  return leg.displayName || leg.routeShortName || leg.tripShortName || leg.mode.toLowerCase();
+}
+
+async function transit(from, to, signal) {
+  const params = new URLSearchParams({
+    fromPlace: `${from[1]},${from[0]}`,
+    toPlace: `${to[1]},${to[0]}`,
+    time: new Date().toISOString(),
+    numItineraries: '4',
+  });
+  let res = await fetch(`${CONFIG.transit}v6/plan?${params}`, { signal });
+  if (res.status === 404) res = await fetch(`${CONFIG.transit}v5/plan?${params}`, { signal });
+  if (!res.ok) throw new Error(`Transit routing failed (${res.status})`);
+  const json = await res.json();
+  const its = (json.itineraries || []).filter((it) => it.legs.some((l) => !['WALK', 'BIKE', 'CAR'].includes(l.mode)));
+  if (!its.length) throw new Error('No public transport connection found');
+  return its.map((it, i) => {
+    const legs = it.legs.map((l) => ({
+      mode: l.mode,
+      label: transitLegLabel(l),
+      headsign: l.headsign || '',
+      from: l.from?.name || '',
+      to: l.to?.name || '',
+      start: new Date(l.startTime),
+      end: new Date(l.endTime),
+      duration: l.duration,
+      distance: l.distance || 0,
+      color: l.routeColor ? `#${l.routeColor}` : null,
+      textColor: l.routeTextColor ? `#${l.routeTextColor}` : null,
+      geometry: l.legGeometry ? decodePolyline(l.legGeometry.points, l.legGeometry.precision ?? 7) : [],
+    }));
+    const geometry = legs.flatMap((l) => l.geometry);
+    return {
+      mode: 'transit',
+      alternative: i,
+      duration: it.duration,
+      distance: legs.reduce((s, l) => s + l.distance, 0),
+      start: new Date(it.startTime),
+      end: new Date(it.endTime),
+      transfers: it.transfers,
+      geometry,
+      legs,
+      steps: [],
+      summary: legs.filter((l) => l.mode !== 'WALK').map((l) => l.label).join(' → '),
+    };
+  });
+}
+
+let controller = null;
+
+// Ask every mode at once. Calls onResult(mode, routes|null, error|null) as each
+// mode answers, so the list fills in progressively.
+export function planAll(from, to, modes, onResult) {
+  if (controller) controller.abort();
+  controller = new AbortController();
+  const { signal } = controller;
+  return Promise.all(modes.map(async (mode) => {
+    try {
+      const routes = mode === 'transit' ? await transit(from, to, signal) : await osrm(mode, from, to, signal);
+      if (!signal.aborted) onResult(mode, routes, null);
+    } catch (err) {
+      if (!signal.aborted && err.name !== 'AbortError') onResult(mode, null, err);
+    }
+  }));
+}
+
+export function planOne(mode, from, to) {
+  return mode === 'transit' ? transit(from, to) : osrm(mode, from, to);
+}
+
+// ---------- Turn instructions from OSRM steps ----------
+
+const ARROWS = {
+  'uturn': '⮌', 'sharp right': '↱', 'right': '↱', 'slight right': '↗', 'straight': '↑',
+  'slight left': '↖', 'left': '↰', 'sharp left': '↰',
+};
+
+export function stepArrow(step) {
+  const t = step.maneuver.type;
+  if (t === 'arrive') return '⚑';
+  if (t === 'depart') return '↑';
+  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn' || t === 'exit roundabout' || t === 'exit rotary') return '⟳';
+  return ARROWS[step.maneuver.modifier] || '↑';
+}
+
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
+
+export function stepText(step) {
+  const m = step.maneuver;
+  const name = step.name || step.ref || '';
+  const onto = name ? ` onto ${name}` : '';
+  const mod = m.modifier || 'straight';
+  switch (m.type) {
+    case 'depart': return name ? `Head out on ${name}` : 'Head out';
+    case 'arrive': return 'You have arrived';
+    case 'roundabout':
+    case 'rotary':
+      return m.exit ? `At the roundabout take the ${ORD[m.exit] || m.exit + 'th'} exit${onto}` : `Enter the roundabout${onto}`;
+    case 'exit roundabout':
+    case 'exit rotary': return `Exit the roundabout${onto}`;
+    case 'merge': return `Merge${onto}`;
+    case 'on ramp': return `Take the ramp${onto}`;
+    case 'off ramp': return `Take the exit${onto}`;
+    case 'fork': return `Keep ${mod.includes('left') ? 'left' : 'right'} at the fork${onto}`;
+    case 'end of road': return `At the end of the road turn ${mod}${onto}`;
+    case 'continue':
+    case 'new name':
+      return mod === 'straight' ? `Continue${name ? ' on ' + name : ''}` : `Keep ${mod}${onto}`;
+    default:
+      if (mod === 'straight') return `Go straight${onto}`;
+      if (mod === 'uturn') return 'Make a U-turn';
+      return `Turn ${mod}${onto}`;
+  }
+}
