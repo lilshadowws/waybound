@@ -76,6 +76,10 @@ If you set up Firebase before speed trap reports existed, paste the rules file a
 
 **Sign in with Apple** (optional) needs a paid Apple Developer account (99 USD per year): create a Services ID and key in Apple's developer portal, enable **Apple** in Firebase Authentication with those values, then set `apple: true` in `js/config.js`.
 
+## Satellite imagery
+
+The satellite style uses Esri World Imagery and shows the required credit ("Powered by Esri" plus the imagery sources) in the map's attribution. The tiles load without a key. Esri's terms expect an ArcGIS account for apps, though, so for a public app create a free ArcGIS Location Platform account and put its API key in `CONFIG.satellite.apiKey` in `js/config.js`.
+
 ## CarPlay
 
 Apple CarPlay only runs native iOS apps, and navigation apps need a CarPlay entitlement that Apple grants on request. A web app cannot appear on the CarPlay screen. The plan:
