@@ -1,179 +1,287 @@
-// Friends, live locations and parties on Supabase.
-// Loaded only when a Supabase URL and anon key are configured.
+// Friends, live locations and parties on Firebase (Google sign-in + Realtime Database).
+// Loaded only when a Firebase config is present (js/config.js or pasted in the app).
+//
+// Database layout (privacy rules in firebase/database.rules.json):
+//   users/{uid}               { username, color }
+//   usernames/{lowercase}     uid
+//   friendRequests/{to}/{from}, outgoing/{from}/{to}   timestamp
+//   friends/{uid}/{other}     true
+//   locations/{uid}           { lat, lon, heading, speed, accuracy, t }
+//   memberOf/{uid}            party code
+//   parties/{code}            { name, owner, created, dest: { name, lat, lon }, members: { uid: true } }
 import { CONFIG } from './config.js';
 
 const listeners = new Set();
 export const state = {
   ready: false,
-  user: null,        // auth user
+  user: null,        // { id, email, name }
+  needsUsername: false,
   profile: null,     // { id, username, color }
-  friends: [],       // [{ id, username, color }]
-  incoming: [],      // friend requests to me
-  outgoing: [],      // my pending requests
-  locations: new Map(), // user_id -> { lat, lon, heading, speed, updated_at }
+  friends: [],
+  incoming: [],
+  outgoing: [],
+  locations: new Map(), // uid -> { lat, lon, heading, speed, updated_at }
   party: null,       // { id, code, name, owner, dest_name, dest_lat, dest_lon }
-  members: [],       // [{ id, username, color }]
-  friendParties: [], // parties owned by friends that I could join
+  members: [],
+  friendParties: [],
   sharing: localStorage.getItem('wb.share') !== 'off',
 };
 
-let sb = null;
-let channel = null;
-let pollTimer = null;
+let fb = null; // { app, auth, db, A (auth module), D (database module) }
 const profileCache = new Map();
+const subs = new Map(); // key -> unsubscribe
+const friendParty = new Map(); // friend uid -> code
+const partyCache = new Map(); // code -> party
+let friendIds = new Set();
 
 export function configured() {
-  return Boolean(CONFIG.supabaseUrl && CONFIG.supabaseAnonKey);
+  const c = CONFIG.firebase;
+  return Boolean(c && c.apiKey && c.databaseURL);
 }
 
-function emit() { listeners.forEach((fn) => fn(state)); }
+let emitQueued = false;
+function emit() {
+  if (emitQueued) return;
+  emitQueued = true;
+  queueMicrotask(() => { emitQueued = false; listeners.forEach((fn) => fn(state)); });
+}
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export function profileOf(id) { return profileCache.get(id) || null; }
 
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('Could not load ' + src));
-    document.head.appendChild(s);
-  });
+function listen(key, path, cb) {
+  if (subs.has(key)) return;
+  const unsub = fb.D.onValue(fb.D.ref(fb.db, path), (snap) => cb(snap.val()), (err) => console.warn(path, err.message));
+  subs.set(key, unsub);
 }
+function unlisten(key) { const u = subs.get(key); if (u) { u(); subs.delete(key); } }
+function unlistenPrefix(prefix) { for (const k of [...subs.keys()]) if (k.startsWith(prefix)) unlisten(k); }
+
+const r = (path) => fb.D.ref(fb.db, path);
 
 export async function init() {
   if (!configured()) return false;
-  if (!window.supabase) await loadScript('vendor/supabase.js');
-  sb = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, {
-    auth: { persistSession: true, autoRefreshToken: true },
+  const [appMod, A, D] = await Promise.all([
+    import('../vendor/firebase/firebase-app.js'),
+    import('../vendor/firebase/firebase-auth.js'),
+    import('../vendor/firebase/firebase-database.js'),
+  ]);
+  const app = appMod.initializeApp(CONFIG.firebase);
+  const auth = A.getAuth(app);
+  await A.setPersistence(auth, A.browserLocalPersistence).catch(() => {});
+  fb = { app, auth, db: D.getDatabase(app), A, D };
+  // Local testing against the Firebase emulators: localStorage['wb.emulator'] = '1'.
+  if (localStorage.getItem('wb.emulator')) {
+    A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    D.connectDatabaseEmulator(fb.db, '127.0.0.1', 9000);
+  }
+  // Finish a redirect sign-in, if one is in progress.
+  A.getRedirectResult(auth).catch((err) => console.warn('Sign-in redirect:', err.message));
+  A.onAuthStateChanged(auth, (u) => {
+    stopAll();
+    state.user = u ? { id: u.uid, email: u.email, name: u.displayName } : null;
+    state.ready = true;
+    if (u) startUser(); else emit();
   });
-  const { data } = await sb.auth.getSession();
-  state.user = data.session?.user || null;
-  sb.auth.onAuthStateChange((_event, session) => {
-    const was = state.user?.id;
-    state.user = session?.user || null;
-    if (state.user?.id !== was) start();
-  });
-  state.ready = true;
-  await start();
   return true;
 }
 
-async function start() {
-  stop();
-  state.profile = null; state.friends = []; state.incoming = []; state.outgoing = [];
-  state.locations.clear(); state.party = null; state.members = []; state.friendParties = [];
-  if (!state.user) { emit(); return; }
-  await refresh();
-  channel = sb.channel('waybound')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'locations' }, (payload) => {
-      if (payload.eventType === 'DELETE') state.locations.delete(payload.old.user_id);
-      else state.locations.set(payload.new.user_id, payload.new);
-      emit();
-    })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => refresh())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'parties' }, () => refresh())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'party_members' }, () => refresh())
-    .subscribe();
-  // Realtime can drop on mobile networks; a slow poll keeps things honest.
-  pollTimer = setInterval(() => { if (!document.hidden) refresh(); }, 20000);
+function stopAll() {
+  for (const k of [...subs.keys()]) unlisten(k);
+  Object.assign(state, {
+    needsUsername: false, profile: null, friends: [], incoming: [], outgoing: [], party: null, members: [], friendParties: [],
+  });
+  state.locations.clear(); friendParty.clear(); partyCache.clear(); friendIds = new Set();
 }
 
-function stop() {
-  if (channel) { sb.removeChannel(channel); channel = null; }
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-}
-
-async function profiles(ids) {
-  const missing = ids.filter((id) => !profileCache.has(id));
-  if (missing.length) {
-    const { data } = await sb.from('profiles').select('id, username, color').in('id', missing);
-    (data || []).forEach((p) => profileCache.set(p.id, p));
-  }
-  return ids.map((id) => profileCache.get(id)).filter(Boolean);
-}
-
-export function profileOf(id) { return profileCache.get(id) || null; }
-
-let refreshing = null;
-export function refresh() {
-  if (refreshing) return refreshing;
-  refreshing = doRefresh().finally(() => { refreshing = null; });
-  return refreshing;
-}
-
-async function doRefresh() {
-  if (!state.user) return;
+function startUser() {
   const me = state.user.id;
-  const [{ data: prof }, { data: fr }, { data: locs }, { data: myMember }] = await Promise.all([
-    sb.from('profiles').select('id, username, color').eq('id', me).maybeSingle(),
-    sb.from('friendships').select('requester, addressee, status'),
-    sb.from('locations').select('*'),
-    sb.from('party_members').select('party_id').eq('user_id', me).maybeSingle(),
-  ]);
-  state.profile = prof || null;
-  if (prof) profileCache.set(prof.id, prof);
-  const rows = fr || [];
-  const accepted = rows.filter((r) => r.status === 'accepted').map((r) => (r.requester === me ? r.addressee : r.requester));
-  const incoming = rows.filter((r) => r.status === 'pending' && r.addressee === me).map((r) => r.requester);
-  const outgoing = rows.filter((r) => r.status === 'pending' && r.requester === me).map((r) => r.addressee);
-  await profiles([...accepted, ...incoming, ...outgoing]);
-  state.friends = accepted.map((id) => profileCache.get(id)).filter(Boolean).sort((a, b) => a.username.localeCompare(b.username));
-  state.incoming = incoming.map((id) => profileCache.get(id)).filter(Boolean);
-  state.outgoing = outgoing.map((id) => profileCache.get(id)).filter(Boolean);
-  state.locations.clear();
-  (locs || []).forEach((l) => state.locations.set(l.user_id, l));
+  listen('me', `users/${me}`, (p) => {
+    if (p) { state.profile = { id: me, ...p }; profileCache.set(me, state.profile); state.needsUsername = false; }
+    else { state.profile = null; state.needsUsername = true; }
+    emit();
+  });
+  listen('myloc', `locations/${me}`, (l) => { setLoc(me, l); });
+  listen('friends', `friends/${me}`, (v) => {
+    const ids = new Set(Object.keys(v || {}));
+    for (const id of friendIds) if (!ids.has(id)) { unlistenPrefix(`f:${id}:`); state.locations.delete(id); friendParty.delete(id); }
+    friendIds = ids;
+    for (const id of ids) watchPerson(id, true);
+    rebuildFriends();
+  });
+  listen('incoming', `friendRequests/${me}`, async (v) => {
+    const ids = Object.keys(v || {});
+    await Promise.all(ids.map(loadProfile));
+    state.incoming = ids.map(profileOf).filter(Boolean);
+    emit();
+  });
+  listen('outgoing', `outgoing/${me}`, async (v) => {
+    const ids = Object.keys(v || {});
+    await Promise.all(ids.map(loadProfile));
+    state.outgoing = ids.map(profileOf).filter(Boolean);
+    emit();
+  });
+  listen('memberOf', `memberOf/${me}`, (code) => {
+    unlistenPrefix('party:');
+    if (!code) { state.party = null; state.members = []; rebuildMembers(); emit(); return; }
+    listen(`party:${code}`, `parties/${code}`, (p) => {
+      if (!p) { state.party = null; state.members = []; fb.D.remove(r(`memberOf/${me}`)).catch(() => {}); emit(); return; }
+      state.party = toParty(code, p);
+      const ids = Object.keys(p.members || {});
+      state.memberIds = ids;
+      for (const id of ids) if (id !== me) watchPerson(id, false, `party:${code}:`);
+      rebuildMembers();
+    });
+  });
+}
 
-  const { data: parties } = await sb.from('parties').select('*');
-  const myPartyId = myMember?.party_id || null;
-  state.party = (parties || []).find((p) => p.id === myPartyId) || null;
-  state.friendParties = (parties || []).filter((p) => p.id !== myPartyId && p.owner !== me);
-  if (state.party) {
-    const { data: mem } = await sb.from('party_members').select('user_id').eq('party_id', state.party.id);
-    state.members = await profiles((mem || []).map((m) => m.user_id));
-  } else {
-    state.members = [];
+function toParty(code, p) {
+  return {
+    id: code, code, name: p.name, owner: p.owner,
+    dest_name: p.dest?.name ?? null, dest_lat: p.dest?.lat ?? null, dest_lon: p.dest?.lon ?? null,
+    members: p.members || {},
+  };
+}
+
+function setLoc(id, l) {
+  if (l && Number.isFinite(l.lat)) {
+    state.locations.set(id, { user_id: id, lat: l.lat, lon: l.lon, heading: l.heading ?? null, speed: l.speed ?? null, updated_at: new Date(l.t).toISOString() });
+  } else state.locations.delete(id);
+  emit();
+}
+
+async function loadProfile(id) {
+  if (profileCache.has(id)) return profileCache.get(id);
+  const snap = await fb.D.get(r(`users/${id}`));
+  if (snap.exists()) profileCache.set(id, { id, ...snap.val() });
+  return profileCache.get(id) || null;
+}
+
+// Watch a person's profile and location; for friends also which party they are in.
+function watchPerson(id, isFriend, prefix = `f:${id}:`) {
+  const p = isFriend ? `f:${id}:` : prefix + id + ':';
+  listen(p + 'profile', `users/${id}`, (v) => { if (v) profileCache.set(id, { id, ...v }); rebuildFriends(); rebuildMembers(); });
+  listen(p + 'loc', `locations/${id}`, (l) => setLoc(id, l));
+  if (isFriend) {
+    listen(p + 'party', `memberOf/${id}`, (code) => {
+      unlisten(p + 'partydata');
+      if (code) {
+        friendParty.set(id, code);
+        listen(p + 'partydata', `parties/${code}`, (pd) => { if (pd) partyCache.set(code, toParty(code, pd)); else partyCache.delete(code); rebuildFriendParties(); });
+      } else { friendParty.delete(id); rebuildFriendParties(); }
+    });
   }
-  await profiles(state.friendParties.map((p) => p.owner));
+}
+
+function rebuildFriends() {
+  state.friends = [...friendIds].map(profileOf).filter(Boolean).sort((a, b) => a.username.localeCompare(b.username));
+  rebuildFriendParties();
+  emit();
+}
+function rebuildMembers() {
+  state.members = (state.party ? Object.keys(state.party.members) : []).map(profileOf).filter(Boolean);
+  rebuildFriendParties();
+  emit();
+}
+function rebuildFriendParties() {
+  const mine = state.party?.code;
+  const seen = new Map();
+  for (const code of friendParty.values()) {
+    const p = partyCache.get(code);
+    if (p && code !== mine) seen.set(code, p);
+  }
+  state.friendParties = [...seen.values()];
   emit();
 }
 
 // ---------- Account ----------
 
-export async function signUp(email, password, username) {
-  username = username.trim();
-  if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) throw new Error('Username: 3 to 20 letters, numbers or _');
-  const { data: free, error: e1 } = await sb.rpc('username_available', { name: username });
-  if (e1) throw e1;
-  if (!free) throw new Error('That username is taken');
-  const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username } } });
-  if (error) throw error;
-  return { needsConfirm: !data.session };
+export function canUseApple() { return Boolean(CONFIG.firebase?.apple); }
+
+export async function signInWith(providerName) {
+  const { A, auth } = fb;
+  const provider = providerName === 'apple' ? new A.OAuthProvider('apple.com') : new A.GoogleAuthProvider();
+  if (providerName === 'apple') { provider.addScope('email'); provider.addScope('name'); }
+  try {
+    await A.signInWithPopup(auth, provider);
+  } catch (err) {
+    if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(err.code)) {
+      await A.signInWithRedirect(auth, provider);
+    } else if (err.code !== 'auth/popup-closed-by-user') {
+      throw friendly(err);
+    }
+  }
 }
 
-export async function signIn(email, password) {
-  const { error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) throw error;
+export async function emailSignIn(email, password, create) {
+  const { A, auth } = fb;
+  try {
+    if (create) await A.createUserWithEmailAndPassword(auth, email, password);
+    else await A.signInWithEmailAndPassword(auth, email, password);
+  } catch (err) { throw friendly(err); }
+}
+
+function friendly(err) {
+  const map = {
+    'auth/unauthorized-domain': 'This website is not yet allowed in Firebase. Add it under Authentication > Settings > Authorized domains.',
+    'auth/operation-not-allowed': 'This sign-in method is not turned on in Firebase yet.',
+    'auth/invalid-credential': 'Wrong email or password.',
+    'auth/email-already-in-use': 'That email already has an account. Sign in instead.',
+    'auth/weak-password': 'Use at least 6 characters for the password.',
+    'PERMISSION_DENIED': 'Not allowed. Check that the database rules from the README are published.',
+  };
+  return new Error(map[err.code] || err.message.replace(/^Firebase: /, ''));
+}
+
+export async function chooseUsername(name) {
+  name = name.trim();
+  if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) throw new Error('Username: 3 to 20 letters, numbers or _');
+  const me = state.user.id;
+  const lower = name.toLowerCase();
+  const taken = await fb.D.get(r(`usernames/${lower}`));
+  if (taken.exists() && taken.val() !== me) throw new Error('That username is taken');
+  const colors = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899'];
+  try {
+    await fb.D.update(r('/'), {
+      [`usernames/${lower}`]: me,
+      [`users/${me}`]: { username: name, color: colors[Math.floor(Math.random() * colors.length)] },
+    });
+  } catch (err) {
+    throw err.message.includes('PERMISSION') ? new Error('That username is taken') : err;
+  }
 }
 
 export async function signOut() {
   await clearLocation();
-  await sb.auth.signOut();
+  await fb.A.signOut(fb.auth);
 }
 
 // ---------- Friends ----------
 
 export async function addFriend(username) {
-  const { data, error } = await sb.rpc('add_friend', { name: username.trim() });
-  if (error) throw error;
-  await refresh();
-  return data;
+  const me = state.user.id;
+  const uid = (await fb.D.get(r(`usernames/${username.trim().toLowerCase()}`))).val();
+  if (!uid) throw new Error(`No user called ${username}`);
+  if (uid === me) throw new Error('That is you');
+  if (friendIds.has(uid)) return 'already';
+  // They already asked me: accept instead.
+  if (state.incoming.some((p) => p.id === uid)) { await respond(uid, true); return 'accepted'; }
+  await fb.D.update(r('/'), {
+    [`friendRequests/${uid}/${me}`]: Date.now(),
+    [`outgoing/${me}/${uid}`]: Date.now(),
+  });
+  return 'requested';
 }
+
 export async function respond(id, accept) {
-  const { error } = await sb.rpc('respond_friend', { other: id, accept });
-  if (error) throw error;
-  await refresh();
+  const me = state.user.id;
+  const up = { [`friendRequests/${me}/${id}`]: null, [`outgoing/${id}/${me}`]: null };
+  if (accept) { up[`friends/${me}/${id}`] = true; up[`friends/${id}/${me}`] = true; }
+  await fb.D.update(r('/'), up);
 }
+
 export async function removeFriend(id) {
-  const { error } = await sb.rpc('remove_friend', { other: id });
-  if (error) throw error;
-  await refresh();
+  const me = state.user.id;
+  await fb.D.update(r('/'), { [`friends/${me}/${id}`]: null, [`friends/${id}/${me}`]: null });
 }
 
 // ---------- Location sharing ----------
@@ -181,23 +289,23 @@ export async function removeFriend(id) {
 let lastSent = { t: 0, lat: 0, lon: 0 };
 
 export async function publishLocation(pos) {
-  if (!sb || !state.user || !state.sharing) return;
+  if (!fb || !state.user || !state.profile || !state.sharing) return;
   const { latitude: lat, longitude: lon, heading, speed, accuracy } = pos.coords;
   const now = Date.now();
   const moved = Math.hypot((lat - lastSent.lat) * 111000, (lon - lastSent.lon) * 111000 * Math.cos(lat * Math.PI / 180));
   if (now - lastSent.t < 4000 || (moved < 10 && now - lastSent.t < 30000)) return;
   lastSent = { t: now, lat, lon };
-  await sb.from('locations').upsert({
-    user_id: state.user.id, lat, lon,
-    heading: Number.isFinite(heading) ? heading : null,
-    speed: Number.isFinite(speed) ? speed : null,
-    accuracy, updated_at: new Date().toISOString(),
+  await fb.D.set(r(`locations/${state.user.id}`), {
+    lat, lon, t: now,
+    heading: Number.isFinite(heading) ? Math.round(heading) : null,
+    speed: Number.isFinite(speed) ? Math.round(speed * 10) / 10 : null,
+    accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
   });
 }
 
 async function clearLocation() {
-  if (!sb || !state.user) return;
-  await sb.from('locations').delete().eq('user_id', state.user.id);
+  if (!fb || !state.user) return;
+  await fb.D.remove(r(`locations/${state.user.id}`)).catch(() => {});
   lastSent = { t: 0, lat: 0, lon: 0 };
 }
 
@@ -210,27 +318,49 @@ export async function setSharing(on) {
 
 // ---------- Parties ----------
 
+function newCode() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return [...bytes].map((b) => abc[b % abc.length]).join('');
+}
+
 export async function createParty(name, dest) {
-  const { data, error } = await sb.rpc('create_party', {
-    p_name: name, p_dest_name: dest?.title || null, p_lat: dest?.coord[1] ?? null, p_lon: dest?.coord[0] ?? null,
-  });
-  if (error) throw error;
-  await refresh();
-  return data;
+  const me = state.user.id;
+  if (state.party) await leaveParty();
+  const code = newCode();
+  const party = { name, owner: me, created: Date.now(), members: { [me]: true } };
+  if (dest) party.dest = { name: dest.title, lat: dest.coord[1], lon: dest.coord[0] };
+  await fb.D.set(r(`parties/${code}`), party);
+  await fb.D.set(r(`memberOf/${me}`), code);
+  return { code, name };
 }
+
 export async function joinParty(code) {
-  const { data, error } = await sb.rpc('join_party', { p_code: code });
-  if (error) throw error;
-  await refresh();
-  return data;
+  const me = state.user.id;
+  code = code.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Party codes have 6 letters or numbers');
+  const snap = await fb.D.get(r(`parties/${code}`));
+  if (!snap.exists()) throw new Error(`No party with code ${code}`);
+  if (state.party && state.party.code !== code) await leaveParty();
+  await fb.D.set(r(`parties/${code}/members/${me}`), true);
+  await fb.D.set(r(`memberOf/${me}`), code);
+  const p = toParty(code, snap.val());
+  return p;
 }
+
 export async function leaveParty() {
-  const { error } = await sb.rpc('leave_party');
-  if (error) throw error;
-  await refresh();
+  const me = state.user.id;
+  const p = state.party;
+  if (!p) return;
+  const others = Object.keys(p.members).filter((id) => id !== me);
+  await fb.D.remove(r(`memberOf/${me}`));
+  if (!others.length) await fb.D.remove(r(`parties/${p.code}`)).catch(() => {});
+  else await fb.D.remove(r(`parties/${p.code}/members/${me}`));
 }
+
 export async function setPartyDestination(dest) {
-  const { error } = await sb.rpc('set_party_destination', { p_dest_name: dest.title, p_lat: dest.coord[1], p_lon: dest.coord[0] });
-  if (error) throw error;
-  await refresh();
+  if (!state.party) return;
+  await fb.D.set(r(`parties/${state.party.code}/dest`), { name: dest.title, lat: dest.coord[1], lon: dest.coord[0] });
 }
+
+export async function refresh() { /* live listeners keep everything current */ }

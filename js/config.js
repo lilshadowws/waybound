@@ -1,13 +1,19 @@
 // Waybound configuration.
 //
 // Every map, search and routing service below is free and needs no API key.
-// Friends and parties need a Supabase project: paste its URL and "anon" public key
-// below (see README, "Set up friends and parties"). The anon key is meant to be
-// public; access is protected by the row level security rules in supabase/schema.sql.
+// Friends and parties need a free Firebase project: paste its web app config
+// below (see README, "Set up friends and parties"). These values are meant to be
+// public; access is protected by the rules in firebase/database.rules.json.
 
 export const CONFIG = {
-  supabaseUrl: '',      // e.g. 'https://abcdefghijklmnop.supabase.co'
-  supabaseAnonKey: '',  // the long "anon public" key from Project Settings > API
+  firebase: {
+    apiKey: '',
+    authDomain: '',
+    databaseURL: '',   // e.g. 'https://waybound-1234-default-rtdb.europe-west1.firebasedatabase.app'
+    projectId: '',
+    appId: '',
+    apple: false,      // set to true once "Sign in with Apple" is set up (needs an Apple developer account)
+  },
 
   // OpenFreeMap: OpenStreetMap vector tiles, fonts and icons.
   tiles: 'https://tiles.openfreemap.org/planet',
@@ -31,12 +37,17 @@ export const CONFIG = {
   start: { center: [10.0, 51.0], zoom: 5 },
 };
 
-// Allow overriding the Supabase values without editing this file, e.g. from the
-// settings panel (stored in localStorage on this device only).
+// A config pasted in the app (Friends panel) is stored on this device only and
+// used when the file above is empty.
 try {
-  const saved = JSON.parse(localStorage.getItem('wb.supabase') || 'null');
-  if (saved && saved.url && saved.key && !CONFIG.supabaseUrl) {
-    CONFIG.supabaseUrl = saved.url;
-    CONFIG.supabaseAnonKey = saved.key;
-  }
+  const saved = JSON.parse(localStorage.getItem('wb.firebase') || 'null');
+  if (saved && saved.apiKey && !CONFIG.firebase.apiKey) Object.assign(CONFIG.firebase, saved);
 } catch { /* ignore */ }
+
+// Turns the `const firebaseConfig = { ... }` snippet from the Firebase console
+// (or plain JSON) into an object.
+export function parseFirebaseConfig(text) {
+  const out = {};
+  for (const m of text.matchAll(/["']?(\w+)["']?\s*:\s*["']([^"']+)["']/g)) out[m[1]] = m[2];
+  return out;
+}

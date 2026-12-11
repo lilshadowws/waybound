@@ -1,5 +1,5 @@
 // Waybound: app glue. Map, search, routing, navigation, speed, theme, friends.
-import { CONFIG } from './config.js';
+import { CONFIG, parseFirebaseConfig } from './config.js';
 import { buildStyle, imageFromId, palette } from './style.js';
 import { search, reverse } from './search.js';
 import { MODES, planAll, planOne, stepArrow, stepText } from './routing.js';
@@ -369,7 +369,7 @@ function choosePlace(place, { fly = true } = {}) {
 function showPlaceSheet() {
   const p = S.place;
   const d = S.here ? fmtDistance(distance(S.here, p.coord), S.imperial) + ' away' : '';
-  const signedIn = social.state.user;
+  const signedIn = social.state.profile;
   const party = social.state.party;
   openSheet('place', `
     <h2>${escapeHtml(p.title)}</h2>
@@ -825,6 +825,8 @@ function openFriends() {
   if (!social.configured()) return renderSetup();
   if (!social.state.ready) { openSheet('friends', '<h2>Friends</h2><p class="sub">Connecting…</p>'); return; }
   if (!social.state.user) return renderAuth();
+  if (social.state.needsUsername) return renderUsername();
+  if (!social.state.profile) { openSheet('friends', '<h2>Friends</h2><p class="sub">Loading…</p>'); return; }
   renderFriendsPanel();
 }
 $('btn-friends').onclick = () => (S.panel === 'friends' ? closeSheet() : openFriends());
@@ -832,43 +834,67 @@ $('btn-friends').onclick = () => (S.panel === 'friends' ? closeSheet() : openFri
 function renderSetup() {
   openSheet('friends', `
     <h2>Friends and parties</h2>
-    <p class="note">Friends, live locations and parties need a free Supabase project. Follow "Set up friends and parties" in the README, then paste the two values here (they are saved on this device only) or put them in <code>js/config.js</code> for everyone.</p>
-    <label class="field">Project URL<input id="sb-url" placeholder="https://xxxx.supabase.co" inputmode="url"></label>
-    <label class="field">Anon public key<input id="sb-key" placeholder="eyJhbGciOi…"></label>
-    <div class="row"><button class="btn primary" id="sb-save">Save and connect</button></div>`);
-  $('sb-save').onclick = () => {
-    const url = $('sb-url').value.trim().replace(/\/$/, '');
-    const key = $('sb-key').value.trim();
-    if (!/^https:\/\/.+/.test(url) || key.length < 20) { toast('Check the URL and key'); return; }
-    localStorage.setItem('wb.supabase', JSON.stringify({ url, key }));
+    <p class="note">Friends, live locations and parties need a free Firebase project. Follow "Set up friends and parties" in the README, then paste the <code>firebaseConfig</code> snippet here (saved on this device only), or put it in <code>js/config.js</code> so it works for everyone.</p>
+    <label class="field">Firebase config<textarea id="fb-config" rows="7" placeholder="const firebaseConfig = {&#10;  apiKey: &quot;…&quot;,&#10;  authDomain: &quot;…&quot;,&#10;  databaseURL: &quot;…&quot;,&#10;  …&#10;};"></textarea></label>
+    <div class="row"><button class="btn primary" id="fb-save">Save and connect</button></div>`);
+  $('fb-save').onclick = () => {
+    const cfg = parseFirebaseConfig($('fb-config').value);
+    if (!cfg.apiKey || !cfg.databaseURL) { toast('The config needs at least apiKey and databaseURL'); return; }
+    localStorage.setItem('wb.firebase', JSON.stringify(cfg));
     location.reload();
   };
 }
 
-function renderAuth(mode = 'in', msg = '') {
+function renderAuth(msg = '', emailMode = false) {
+  const err = msg ? `<p class="error">${escapeHtml(msg)}</p>` : '';
+  if (emailMode) {
+    openSheet('friends', `
+      <h2>Sign in with email</h2>
+      <form id="auth-form">
+        <label class="field">Email<input id="au-email" type="email" autocomplete="email" required></label>
+        <label class="field">Password<input id="au-pass" type="password" autocomplete="current-password" required minlength="6"></label>
+        ${err}
+        <div class="row"><button class="btn primary" type="submit" id="au-in">Sign in</button>
+        <button class="btn" type="button" id="au-up">Create account</button>
+        <button class="btn" type="button" id="au-back">Back</button></div>
+      </form>`);
+    const go = async (create) => {
+      try { await social.emailSignIn($('au-email').value.trim(), $('au-pass').value, create); }
+      catch (e) { renderAuth(e.message, true); }
+    };
+    $('auth-form').onsubmit = (e) => { e.preventDefault(); go(false); };
+    $('au-up').onclick = () => { if ($('auth-form').reportValidity()) go(true); };
+    $('au-back').onclick = () => renderAuth();
+    return;
+  }
   openSheet('friends', `
-    <h2>${mode === 'in' ? 'Sign in' : 'Create account'}</h2>
-    <p class="note">Friends find you by your username. Your location is only shared with friends and party members, and only while sharing is on.</p>
-    <form id="auth-form">
-      ${mode === 'up' ? '<label class="field">Username<input id="au-name" autocomplete="username" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+"></label>' : ''}
-      <label class="field">Email<input id="au-email" type="email" autocomplete="email" required></label>
-      <label class="field">Password<input id="au-pass" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" required minlength="6"></label>
-      ${msg ? `<p class="${msg.startsWith('!') ? 'error' : 'note'}">${escapeHtml(msg.replace(/^!/, ''))}</p>` : ''}
-      <div class="row"><button class="btn primary" type="submit">${mode === 'in' ? 'Sign in' : 'Create account'}</button>
-      <button class="btn" type="button" id="au-switch">${mode === 'in' ? 'New here? Create account' : 'I have an account'}</button></div>
-    </form>`);
-  $('au-switch').onclick = () => renderAuth(mode === 'in' ? 'up' : 'in');
-  $('auth-form').onsubmit = async (e) => {
+    <h2>Join Waybound</h2>
+    <p class="note">Sign in, pick a username, and your friends can add you. Your location is only shared with friends and party members, and only while sharing is on.</p>
+    <div class="auth-buttons">
+      <button class="btn auth google" id="au-google"><span class="g-logo">G</span> Continue with Google</button>
+      ${social.canUseApple() ? '<button class="btn auth apple" id="au-apple"> Continue with Apple</button>' : ''}
+      <button class="btn auth" id="au-email-btn">✉ Use email and password</button>
+    </div>
+    ${err}`);
+  $('au-google').onclick = () => social.signInWith('google').catch((e) => renderAuth(e.message));
+  if ($('au-apple')) $('au-apple').onclick = () => social.signInWith('apple').catch((e) => renderAuth(e.message));
+  $('au-email-btn').onclick = () => renderAuth('', true);
+}
+
+function renderUsername(msg = '') {
+  const suggestion = (social.state.user?.name || social.state.user?.email || '').split(/[@\s]/)[0].replace(/[^A-Za-z0-9_]/g, '').slice(0, 20);
+  openSheet('friends', `
+    <h2>Pick a username</h2>
+    <p class="note">This is how friends find you. 3 to 20 letters, numbers or _.</p>
+    <form class="inline-form" id="un-form"><input id="un-name" value="${escapeHtml(suggestion)}" autocapitalize="none" autocomplete="off" maxlength="20" required><button class="btn primary" type="submit">Save</button></form>
+    ${msg ? `<p class="error">${escapeHtml(msg)}</p>` : ''}
+    <div class="row"><button class="btn small" id="un-out">Sign out</button></div>`);
+  $('un-form').onsubmit = async (e) => {
     e.preventDefault();
-    const email = $('au-email').value.trim(), pass = $('au-pass').value;
-    try {
-      if (mode === 'in') { await social.signIn(email, pass); }
-      else {
-        const { needsConfirm } = await social.signUp(email, pass, $('au-name').value);
-        if (needsConfirm) return renderAuth('in', 'Check your email to confirm the account, then sign in.');
-      }
-    } catch (err) { renderAuth(mode, '!' + (err.message || 'Something went wrong')); }
+    try { await social.chooseUsername($('un-name').value); toast('Welcome to Waybound'); }
+    catch (err) { renderUsername(err.message); }
   };
+  $('un-out').onclick = () => social.signOut();
 }
 
 function renderFriendsPanel() {
@@ -955,14 +981,20 @@ async function joinParty(code) {
   } catch (err) { toast(err.message); }
 }
 
+// Share the latest position as soon as we are signed in, and keep it fresh while
+// standing still (the device only reports new fixes when you move).
+function sharePosition() { if (S.pos) social.publishLocation(S.pos).catch(() => {}); }
+setInterval(sharePosition, 30000);
+
 social.onChange((st) => {
   renderFriendsOnMap(st);
+  if (st.profile && st.sharing) sharePosition();
   if (S.panel === 'friends') {
     // Don't wipe what the person is typing.
     const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && $('sheet').contains(document.activeElement);
     if (!typing) openFriends();
   }
-  if (st.user && pendingPartyCode) { const c = pendingPartyCode; pendingPartyCode = null; joinParty(c); }
+  if (st.profile && pendingPartyCode) { const c = pendingPartyCode; pendingPartyCode = null; joinParty(c); }
 });
 
 // ?party=CODE invite links
@@ -984,13 +1016,13 @@ function renderSettings() {
     <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
     <h3>About</h3>
     <p class="note">Map data © OpenStreetMap contributors, tiles by OpenFreeMap, search by Photon, routes by OSRM (FOSSGIS) and Transitous. Long-press the map to drop a pin. Tap the speed to switch units.</p>
-    ${social.configured() ? '<div class="row"><button class="btn small" id="sb-reset">Forget Supabase settings on this device</button></div>' : ''}`);
+    ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}`);
   document.querySelectorAll('[data-look]').forEach((b) => { b.onclick = () => { S.look = b.dataset.look; store.set('look', S.look); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
-  if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.supabase'); location.reload(); };
+  if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
 }
 $('btn-settings').onclick = () => (S.panel === 'settings' ? closeSheet() : renderSettings());
 
