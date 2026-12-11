@@ -330,13 +330,16 @@ function renderSpeed() {
 let limitKey = '', limitOver = false;
 function renderLimit(force) {
   const box = $('limit'), bar = $('limit-bar');
-  const lim = S.limitsOn ? S.limit : null;
-  const show = lim != null && S.pos && S.speed !== null;
-  document.body.classList.toggle('has-limit', !!show);
+  const lim = S.limitsOn && S.limit ? S.limit.kmh : null;
+  // Shown whenever it is on and we know where you are; dimmed with a dash while
+  // no limit is known for the road.
+  const show = S.limitsOn && !!S.pos;
+  document.body.classList.toggle('has-limit', show);
   box.classList.toggle('hidden', !show);
   if (!show) { limitOver = false; return; }
-  const kmh = S.speed * 3.6;
-  const frac = Math.min(1, (kmh / lim) * LIMIT_MARK);
+  const kmh = (S.speed || 0) * 3.6;
+  const frac = lim ? Math.min(1, (kmh / lim) * LIMIT_MARK) : 0;
+  box.classList.toggle('nodata', !lim);
   const h = bar.clientHeight;
   const key = `${S.look}|${h}|${Math.round(frac * 60)}`;
   if (force || key !== limitKey) {
@@ -344,8 +347,10 @@ function renderLimit(force) {
     const { w } = drawMeter(bar, S.look, frac);
     document.documentElement.style.setProperty('--lb-w', w + 'px');
   }
-  const num = S.imperial ? Math.round(lim * 0.621371) : Math.round(lim);
-  if ($('limit-num').textContent !== String(num)) $('limit-num').textContent = num;
+  const num = lim ? String(S.imperial ? Math.round(lim * 0.621371) : Math.round(lim)) : '–';
+  if ($('limit-num').textContent !== num) $('limit-num').textContent = num;
+  $('limit-num').classList.toggle('implied', !!(lim && S.limit.implied));
+  if (!lim) { limitOver = false; return; }
   if (!limitOver && kmh > lim + 2) { limitOver = true; flashLimit(); }
   else if (limitOver && kmh <= lim) limitOver = false;
 }
@@ -418,7 +423,7 @@ const DRIVE_ON_SPEED = 30 / 3.6;  // m/s, about 30 km/h, held for DRIVE_ON_FOR
 const DRIVE_ON_FOR = 6000;        // ms
 const DRIVE_OFF_SPEED = 8 / 3.6;  // below this for DRIVE_OFF_FOR the trip is over
 const DRIVE_OFF_FOR = 60000;      // ms; long enough for a red light
-let fastSince = 0, slowSince = 0, driveSuppressed = false;
+let fastSince = 0, slowSince = 0, driveSuppressed = false, drivePillTimer = 0;
 
 function driveWatch(now = Date.now()) {
   const v = S.speed;
@@ -452,13 +457,17 @@ function startDrive(auto) {
   if (S.drive) return;
   S.drive = true; S.driveFree = false; S.follow = true;
   document.body.classList.add('driving');
+  // The Exit pill shows for 5 seconds, then goes; drive mode can be switched off in More.
+  document.body.classList.remove('drive-pill-off');
+  clearTimeout(drivePillTimer);
+  drivePillTimer = setTimeout(() => document.body.classList.add('drive-pill-off'), 5000);
   $('btn-locate').classList.add('following');
   if (!S.nav) driveCamera();
   if (auto) {
     toast('Drive mode on: closer view in your direction of travel.', {
-      label: 'Turn off auto',
-      run: () => { S.autoDrive = false; store.set('autoDrive', false); endDrive(true); toast('Auto drive mode is off. You can turn it on in More.'); },
-    }, 3200);
+      label: 'Turn off',
+      run: () => { S.autoDrive = false; store.set('autoDrive', false); endDrive(true); toast('Drive mode is off. You can turn it on in More.'); },
+    }, 2500); // with an action the toast stays twice as long: 5 s
   }
 }
 
@@ -466,7 +475,8 @@ function endDrive(byUser) {
   if (!S.drive) return;
   S.drive = false; S.driveFree = false;
   if (byUser) driveSuppressed = true;
-  document.body.classList.remove('driving');
+  document.body.classList.remove('driving', 'drive-pill-off');
+  clearTimeout(drivePillTimer);
   if (!S.nav) {
     map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
     map.easeTo({ pitch: 0, bearing: 0, duration: 800 });
@@ -1214,12 +1224,14 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 function renderSettings() {
   openSheet('settings', `
     <h2>Settings</h2>
+    <h3>Driving</h3>
+    <div class="setting"><span>Drive mode</span><div class="seg"><button data-autodrive="1" class="${S.autoDrive ? 'on' : ''}">On</button><button data-autodrive="0" class="${S.autoDrive ? '' : 'on'}">Off</button></div></div>
+    <p class="note">On: drive mode starts by itself when you hold about 30 km/h and gives a close view in your direction of travel. Off: it never starts, and ends if it is running.</p>
+    <div class="setting"><span>Speed limit bar</span><div class="seg"><button data-limits="1" class="${S.limitsOn ? 'on' : ''}">On</button><button data-limits="0" class="${S.limitsOn ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Map style</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
     <div class="setting"><span>3D buildings</span><div class="seg"><button data-3d="1" class="${S.buildings3d ? 'on' : ''}">On</button><button data-3d="0" class="${S.buildings3d ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
-    <div class="setting"><span>Speed limit bar</span><div class="seg"><button data-limits="1" class="${S.limitsOn ? 'on' : ''}">On</button><button data-limits="0" class="${S.limitsOn ? '' : 'on'}">Off</button></div></div>
-    <div class="setting"><span>Auto drive mode (close view when you drive)</span><div class="seg"><button data-autodrive="1" class="${S.autoDrive ? 'on' : ''}">On</button><button data-autodrive="0" class="${S.autoDrive ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Voice guidance</span><div class="seg"><button data-voice="1" class="${S.voice ? 'on' : ''}">On</button><button data-voice="0" class="${S.voice ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Speed trap alerts</span><div class="seg"><button data-alerts="1" class="${S.alerts ? 'on' : ''}">On</button><button data-alerts="0" class="${S.alerts ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Fixed cameras from OpenStreetMap</span><div class="seg"><button data-osm="1" class="${S.osmCams ? 'on' : ''}">On</button><button data-osm="0" class="${S.osmCams ? '' : 'on'}">Off</button></div></div>

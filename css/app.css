@@ -191,6 +191,8 @@ body.navigating .limit-bar { height: 92px; }
   font: 800 11px/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums;
 }
 body.block .limit-num { border-radius: 0; border-color: #000; }
+.limit-num.implied { border-style: dashed; } /* the limit is the legal default, not a tagged one */
+.limit.nodata .limit-bar, .limit.nodata .limit-num { opacity: 0.55; }
 .limit.flashing .limit-bar { animation: lb-glow 1.2s linear 1; }
 .limit.flashing[data-flash="police"] .limit-bar { animation-name: lb-police; }
 .limit.flashing[data-flash="glitch"] .limit-bar { animation-name: lb-glitch; }
@@ -345,7 +347,7 @@ body.block .friend-marker .name { border-radius: 0; background: rgba(0,0,0,.6); 
   bottom: calc(24px + var(--safe-bottom)); align-items: center; gap: 8px; padding: 5px 6px 5px 12px;
   font-weight: 700; font-size: 13px; white-space: nowrap;
 }
-body.driving:not(.navigating) .drive-pill { display: flex; }
+body.driving:not(.navigating):not(.drive-pill-off) .drive-pill { display: flex; }
 body.has-limit .drive-pill { left: calc(100px + var(--lb-w, 22px) + 8px + var(--safe-left)); }
 .road-alert {
   position: absolute; z-index: 20; left: 50%; transform: translateX(-50%); pointer-events: none;
