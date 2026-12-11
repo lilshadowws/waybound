@@ -31,9 +31,14 @@
   </header>
 
   <nav class="fabs" aria-label="Map controls">
-    <button id="btn-look" class="fab" title="Switch between normal and block look" aria-label="Toggle block look">
+    <button id="btn-look" class="fab" title="Map style" aria-label="Map style" aria-haspopup="menu" aria-expanded="false">
       <span class="fab-icon">▦</span><span class="fab-label">Block</span>
     </button>
+    <div id="look-menu" class="look-menu panel hidden" role="menu" aria-label="Map style">
+      <button role="menuitemradio" data-look="block"><span class="lm-icon">▦</span><span>Block</span></button>
+      <button role="menuitemradio" data-look="normal"><span class="lm-icon">🗺</span><span>Normal</span></button>
+      <button role="menuitemradio" data-look="satellite"><span class="lm-icon">🛰</span><span>Satellite</span></button>
+    </div>
     <button id="btn-theme" class="fab" title="Day / night theme" aria-label="Day or night theme">
       <span class="fab-icon">◐</span><span class="fab-label">Auto</span>
     </button>
