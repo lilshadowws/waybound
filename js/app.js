@@ -148,6 +148,7 @@ updateFabs();
 // Map style menu: Block, Normal, Satellite.
 function setLookMenu(open) {
   $('look-menu').classList.toggle('hidden', !open);
+  $('btn-look').parentElement.classList.toggle('menu-open', open);
   $('btn-look').setAttribute('aria-expanded', String(open));
 }
 $('btn-look').onclick = (e) => {
