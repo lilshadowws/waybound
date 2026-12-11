@@ -1,0 +1,1008 @@
+// Waybound: app glue. Map, search, routing, navigation, speed, theme, friends.
+import { CONFIG } from './config.js';
+import { buildStyle, imageFromId, palette } from './style.js';
+import { search, reverse } from './search.js';
+import { MODES, planAll, planOne, stepArrow, stepText } from './routing.js';
+import {
+  distance, bearing, nearestOnLine, cumulative, fmtDistance, fmtDuration, fmtClock, fmtAgo, sunAltitude, escapeHtml,
+} from './geo.js';
+import * as social from './social.js';
+
+const $ = (id) => document.getElementById(id);
+const store = {
+  get: (k, d) => { try { const v = localStorage.getItem('wb.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => localStorage.setItem('wb.' + k, JSON.stringify(v)),
+};
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+const S = {
+  look: store.get('look', 'normal'),        // 'normal' | 'block'
+  themeMode: store.get('themeMode', 'auto'), // 'auto' | 'day' | 'night'
+  theme: 'day',                              // effective theme
+  buildings3d: store.get('buildings3d', true),
+  imperial: store.get('imperial', false),
+  voice: store.get('voice', true),
+  pos: null,          // last GeolocationPosition
+  here: null,         // [lon, lat]
+  course: null,       // degrees, from movement
+  speed: null,        // m/s
+  follow: false,
+  place: null,        // selected place { title, subtitle, coord }
+  results: {},        // mode -> routes | Error | 'loading'
+  selected: null,     // { mode, alternative }
+  nav: null,          // active navigation
+  trails: new Map(),  // friend id -> [[lon, lat], ...]
+  panel: null,        // which sheet is open
+};
+
+// ---------------------------------------------------------------------------
+// Map
+// ---------------------------------------------------------------------------
+function effectiveTheme() {
+  if (S.themeMode !== 'auto') return S.themeMode;
+  if (S.here) return sunAltitude(new Date(), S.here[1], S.here[0]) < -4 ? 'night' : 'day';
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day';
+}
+S.theme = effectiveTheme();
+
+const lastView = store.get('view', null);
+const map = new maplibregl.Map({
+  container: 'map',
+  style: buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }),
+  center: lastView?.center || CONFIG.start.center,
+  zoom: lastView?.zoom ?? CONFIG.start.zoom,
+  pitch: 0,
+  maxPitch: 70,
+  attributionControl: { compact: true },
+  pixelRatio: S.look === 'block' ? blockPixelRatio() : undefined,
+  dragRotate: true,
+  pitchWithRotate: true,
+});
+map.addControl(new maplibregl.ScaleControl({ unit: S.imperial ? 'imperial' : 'metric' }), 'bottom-right');
+
+function blockPixelRatio() {
+  // Render at half resolution and let CSS upscale with hard pixel edges.
+  return Math.max(0.5, Math.min(1, (window.devicePixelRatio || 1) / 3));
+}
+
+map.on('styleimagemissing', (e) => {
+  if (map.hasImage(e.id)) return;
+  const img = imageFromId(e.id);
+  if (img) map.addImage(e.id, img, { pixelRatio: 1 });
+});
+
+function addDot() {
+  if (map.hasImage('wb-dot')) return;
+  const size = 14, data = new Uint8Array(size * size * 4);
+  const p = palette(S.look, S.theme);
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(p.poi.slice(i, i + 2), 16));
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const d = S.look === 'block' ? Math.max(Math.abs(x - 6.5), Math.abs(y - 6.5)) : Math.hypot(x - 6.5, y - 6.5);
+    const i = (y * size + x) * 4;
+    if (d < 4.5) { data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255; }
+    else if (d < 6.5) { data[i] = 255; data[i + 1] = 255; data[i + 2] = 255; data[i + 3] = 230; }
+  }
+  map.addImage('wb-dot', { width: size, height: size, data }, { pixelRatio: 2 });
+}
+
+function addTextures() {
+  // Pixel textures for the block look are generated here, not downloaded.
+  for (const layer of map.getStyle().layers) {
+    for (const key of ['fill-pattern', 'fill-extrusion-pattern', 'background-pattern']) {
+      const id = layer.paint && layer.paint[key];
+      if (typeof id === 'string' && !map.hasImage(id)) {
+        const img = imageFromId(id);
+        if (img) map.addImage(id, img, { pixelRatio: 1 });
+      }
+    }
+  }
+}
+
+map.on('style.load', () => {
+  addTextures();
+  addDot();
+  addOverlays();
+});
+
+map.on('moveend', () => {
+  store.set('view', { center: map.getCenter().toArray(), zoom: map.getZoom() });
+});
+
+function applyStyle() {
+  document.body.classList.toggle('night', S.theme === 'night');
+  document.body.classList.toggle('block', S.look === 'block');
+  map.setPixelRatio(S.look === 'block' ? blockPixelRatio() : (window.devicePixelRatio || 1));
+  map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false });
+  updateFabs();
+  const meta = document.querySelectorAll('meta[name="theme-color"]');
+  meta.forEach((m) => m.setAttribute('content', S.theme === 'night' ? '#1a1d24' : '#f3f0ea'));
+}
+
+function refreshTheme() {
+  const t = effectiveTheme();
+  if (t !== S.theme) { S.theme = t; applyStyle(); }
+}
+setInterval(refreshTheme, 60000);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme);
+
+function updateFabs() {
+  const look = $('btn-look');
+  look.classList.toggle('on', S.look === 'block');
+  look.querySelector('.fab-label').textContent = S.look === 'block' ? 'Block' : 'Normal';
+  look.querySelector('.fab-icon').textContent = S.look === 'block' ? '▦' : '🗺';
+  const th = $('btn-theme');
+  th.querySelector('.fab-icon').textContent = S.themeMode === 'auto' ? '◐' : S.themeMode === 'day' ? '☀' : '☾';
+  th.querySelector('.fab-label').textContent = S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night';
+  $('speed-unit').textContent = S.imperial ? 'mph' : 'km/h';
+}
+document.body.classList.toggle('night', S.theme === 'night');
+document.body.classList.toggle('block', S.look === 'block');
+updateFabs();
+
+$('btn-look').onclick = () => {
+  S.look = S.look === 'block' ? 'normal' : 'block';
+  store.set('look', S.look);
+  applyStyle();
+  toast(S.look === 'block' ? 'Block look on' : 'Normal look');
+};
+$('btn-theme').onclick = () => {
+  S.themeMode = { auto: 'day', day: 'night', night: 'auto' }[S.themeMode];
+  store.set('themeMode', S.themeMode);
+  S.theme = effectiveTheme();
+  applyStyle();
+  toast(S.themeMode === 'auto' ? `Auto theme (follows sunset at your location): ${S.theme}` : `${S.themeMode === 'day' ? 'Day' : 'Night'} theme`);
+};
+
+// ---------------------------------------------------------------------------
+// Overlays (route, party, trails). Re-added after every style change.
+// ---------------------------------------------------------------------------
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const overlayData = { 'wb-alt': EMPTY, 'wb-route': EMPTY, 'wb-trails': EMPTY, 'wb-party': EMPTY };
+
+function addOverlays() {
+  for (const [id, data] of Object.entries(overlayData)) {
+    if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data });
+  }
+  const block = S.look === 'block';
+  const join = block ? { 'line-join': 'miter', 'line-cap': 'butt' } : { 'line-join': 'round', 'line-cap': 'round' };
+  const w = (base) => ['interpolate', ['linear'], ['zoom'], 10, base * 0.6, 16, base * 1.4, 20, base * 3];
+  const before = map.getLayer('road-label') ? 'road-label' : undefined;
+  const layers = [
+    { id: 'wb-trails', type: 'line', source: 'wb-trails', layout: join, paint: { 'line-color': ['get', 'color'], 'line-width': w(4), 'line-opacity': 0.75 } },
+    { id: 'wb-party', type: 'line', source: 'wb-party', layout: join, paint: { 'line-color': ['get', 'color'], 'line-width': w(3), 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.8 } },
+    { id: 'wb-alt', type: 'line', source: 'wb-alt', layout: join, paint: { 'line-color': '#8a94a6', 'line-width': w(6), 'line-opacity': 0.7 } },
+    { id: 'wb-route-case', type: 'line', source: 'wb-route', layout: join, paint: { 'line-color': block ? '#000000' : '#1e3a8a', 'line-width': w(9) } },
+    {
+      id: 'wb-route', type: 'line', source: 'wb-route', layout: join,
+      paint: {
+        'line-color': ['coalesce', ['get', 'color'], block ? '#4fd1ff' : '#3b82f6'],
+        'line-width': w(6),
+        'line-dasharray': ['case', ['==', ['get', 'walk'], true], ['literal', [0.6, 1]], ['literal', [1, 0]]],
+      },
+    },
+  ];
+  for (const l of layers) if (!map.getLayer(l.id)) map.addLayer(l, before);
+}
+
+function setOverlay(id, data) {
+  overlayData[id] = data;
+  const src = map.getSource(id);
+  if (src) src.setData(data);
+}
+
+// ---------------------------------------------------------------------------
+// Toast
+// ---------------------------------------------------------------------------
+let toastTimer = null;
+function toast(msg, action, ms = 3200) {
+  const t = $('toast');
+  t.innerHTML = `<span>${escapeHtml(msg)}</span>`;
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = () => { t.classList.add('hidden'); action.run(); };
+    t.appendChild(b);
+  }
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), action ? ms * 2 : ms);
+}
+
+// ---------------------------------------------------------------------------
+// Location, speed and the "me" marker
+// ---------------------------------------------------------------------------
+const meEl = document.createElement('div');
+meEl.className = 'me-marker';
+meEl.innerHTML = '<div class="halo"></div><div class="cone hidden"></div><div class="dot"></div>';
+const meMarker = new maplibregl.Marker({ element: meEl, rotationAlignment: 'map', pitchAlignment: 'map' });
+let meAdded = false;
+let prevFix = null;
+let firstFix = true;
+
+function onPosition(pos) {
+  const { longitude, latitude, speed, heading, accuracy } = pos.coords;
+  const here = [longitude, latitude];
+  // Speed: use the device value when it has one, else derive it from the last fix.
+  let v = Number.isFinite(speed) && speed >= 0 ? speed : null;
+  if (v === null && prevFix) {
+    const dt = (pos.timestamp - prevFix.t) / 1000;
+    if (dt > 0.5 && dt < 30) v = distance(prevFix.p, here) / dt;
+  }
+  if (prevFix && distance(prevFix.p, here) > Math.max(3, accuracy / 4)) S.course = bearing(prevFix.p, here);
+  if (Number.isFinite(heading) && v !== null && v > 1) S.course = heading;
+  prevFix = { p: here, t: pos.timestamp };
+  S.pos = pos; S.here = here;
+  S.speed = v === null ? null : (S.speed === null ? v : S.speed * 0.4 + v * 0.6);
+  renderSpeed();
+
+  meMarker.setLngLat(here);
+  if (!meAdded) { meMarker.addTo(map); meAdded = true; }
+  const cone = meEl.querySelector('.cone');
+  if (S.course !== null && S.speed > 0.8) { cone.classList.remove('hidden'); meMarker.setRotation(S.course); }
+  else cone.classList.add('hidden');
+
+  if (firstFix) {
+    firstFix = false;
+    refreshTheme();
+    if (!lastView || S.follow) { map.jumpTo({ center: here, zoom: 15 }); }
+  }
+  if (S.nav) navUpdate();
+  else if (S.follow) map.easeTo({ center: here, duration: 800 });
+  social.publishLocation(pos).catch(() => {});
+}
+
+function renderSpeed() {
+  const el = $('speed-val');
+  if (S.speed === null || !S.pos) { el.textContent = '--'; return; }
+  const v = S.speed * (S.imperial ? 2.236936 : 3.6);
+  el.textContent = v < 1 ? '0' : Math.round(v);
+}
+
+$('speed').onclick = () => {
+  S.imperial = !S.imperial;
+  store.set('imperial', S.imperial);
+  updateFabs(); renderSpeed();
+  if (S.nav) navUpdate();
+};
+
+let watchId = null;
+function startGeolocation() {
+  if (!('geolocation' in navigator)) { toast('Location is not available on this device'); return; }
+  if (watchId !== null) return;
+  watchId = navigator.geolocation.watchPosition(onPosition, (err) => {
+    if (err.code === err.PERMISSION_DENIED) {
+      toast('Location is blocked. Allow it in your browser settings to see your speed and route from here.');
+      watchId = null;
+    }
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+}
+
+$('btn-locate').onclick = () => {
+  startGeolocation();
+  S.follow = true;
+  $('btn-locate').classList.add('following');
+  if (S.here) map.flyTo({ center: S.here, zoom: Math.max(map.getZoom(), 15), duration: 900 });
+  else toast('Finding your location…');
+};
+map.on('dragstart', () => {
+  if (S.follow && !S.nav) { S.follow = false; $('btn-locate').classList.remove('following'); }
+  if (S.nav) S.nav.free = true;
+});
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+const KIND_ICON = {
+  city: '🏙', town: '🏘', village: '🏡', suburb: '🏘', street: '🛣', address: '🏠', restaurant: '🍽', cafe: '☕',
+  bar: '🍺', pub: '🍺', fast_food: '🍔', supermarket: '🛒', fuel: '⛽', parking: '🅿', hospital: '🏥', pharmacy: '💊',
+  school: '🏫', university: '🎓', park: '🌳', station: '🚉', bus_stop: '🚏', hotel: '🏨', museum: '🏛', cinema: '🎬',
+};
+let searchTimer = null;
+let lastResults = [];
+const q = $('q');
+
+q.addEventListener('input', () => {
+  $('q-clear').classList.toggle('hidden', !q.value);
+  clearTimeout(searchTimer);
+  if (q.value.trim().length < 2) { $('results').classList.add('hidden'); return; }
+  searchTimer = setTimeout(runSearch, 250);
+});
+q.addEventListener('focus', () => { if (lastResults.length && q.value) $('results').classList.remove('hidden'); });
+$('search-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (lastResults[0]) choosePlace(lastResults[0]); else runSearch();
+});
+$('q-clear').onclick = () => { q.value = ''; $('q-clear').classList.add('hidden'); $('results').classList.add('hidden'); q.focus(); };
+map.on('click', () => { $('results').classList.add('hidden'); q.blur(); });
+
+async function runSearch() {
+  const text = q.value.trim();
+  if (text.length < 2) return;
+  const near = S.here || map.getCenter().toArray();
+  const ul = $('results');
+  try {
+    lastResults = await search(text, near);
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    ul.innerHTML = `<li class="r-empty">Search is unavailable right now.</li>`;
+    ul.classList.remove('hidden');
+    return;
+  }
+  ul.innerHTML = lastResults.length ? '' : '<li class="r-empty">No places found</li>';
+  lastResults.forEach((r) => {
+    const li = document.createElement('li');
+    const d = S.here ? ` · ${fmtDistance(distance(S.here, r.coord), S.imperial)}` : '';
+    li.innerHTML = `<span class="r-icon">${KIND_ICON[r.kind?.replace(/ /g, '_')] || '📍'}</span>
+      <div><div class="r-title">${escapeHtml(r.title)}</div><div class="r-sub">${escapeHtml(r.subtitle)}${d}</div></div>`;
+    li.onclick = () => choosePlace(r);
+    ul.appendChild(li);
+  });
+  ul.classList.remove('hidden');
+}
+
+// ---------------------------------------------------------------------------
+// Places
+// ---------------------------------------------------------------------------
+const placeEl = document.createElement('div');
+placeEl.className = 'place-marker';
+placeEl.textContent = '📍';
+const placeMarker = new maplibregl.Marker({ element: placeEl, anchor: 'bottom' });
+
+function choosePlace(place, { fly = true } = {}) {
+  $('results').classList.add('hidden');
+  q.blur();
+  S.place = place;
+  placeMarker.setLngLat(place.coord).addTo(map);
+  if (fly) {
+    if (place.extent && place.kind !== 'address') {
+      const [w, n, e, s] = place.extent;
+      map.fitBounds([[w, s], [e, n]], { padding: 80, maxZoom: 17, duration: 900 });
+    } else {
+      map.flyTo({ center: place.coord, zoom: Math.max(map.getZoom(), 16), duration: 900 });
+    }
+  }
+  showPlaceSheet();
+}
+
+function showPlaceSheet() {
+  const p = S.place;
+  const d = S.here ? fmtDistance(distance(S.here, p.coord), S.imperial) + ' away' : '';
+  const signedIn = social.state.user;
+  const party = social.state.party;
+  openSheet('place', `
+    <h2>${escapeHtml(p.title)}</h2>
+    <div class="sub">${escapeHtml([p.kind, p.subtitle].filter(Boolean).join(' · '))}</div>
+    ${d ? `<div class="sub">${d}</div>` : ''}
+    <div class="row">
+      <button class="btn primary" id="pl-go">Directions</button>
+      ${signedIn ? `<button class="btn" id="pl-party">${party ? 'Set as party destination' : 'Start a party here'}</button>` : ''}
+      <button class="btn" id="pl-share">Share</button>
+    </div>`);
+  $('pl-go').onclick = () => directions();
+  if ($('pl-party')) $('pl-party').onclick = () => partyHere();
+  $('pl-share').onclick = () => {
+    const url = `https://www.openstreetmap.org/?mlat=${p.coord[1]}&mlon=${p.coord[0]}#map=17/${p.coord[1]}/${p.coord[0]}`;
+    if (navigator.share) navigator.share({ title: p.title, text: p.title, url }).catch(() => {});
+    else navigator.clipboard?.writeText(url).then(() => toast('Link copied'));
+  };
+}
+
+// Tap a labelled place on the map, or long-press anywhere.
+map.on('click', 'poi', (e) => {
+  const f = e.features[0];
+  const name = f.properties['name:latin'] || f.properties.name;
+  choosePlace({ title: name, subtitle: '', kind: (f.properties.subclass || f.properties.class || '').replace(/_/g, ' '), coord: f.geometry.coordinates }, { fly: false });
+});
+map.on('mouseenter', 'poi', () => { map.getCanvas().style.cursor = 'pointer'; });
+map.on('mouseleave', 'poi', () => { map.getCanvas().style.cursor = ''; });
+
+let pressTimer = null;
+async function pickPoint(lngLat) {
+  const coord = [lngLat.lng, lngLat.lat];
+  const base = { title: 'Dropped pin', subtitle: `${coord[1].toFixed(5)}, ${coord[0].toFixed(5)}`, kind: '', coord };
+  choosePlace(base, { fly: false });
+  try {
+    const r = await reverse(coord);
+    if (r && S.place === base) choosePlace({ ...r, coord }, { fly: false });
+  } catch { /* keep the pin */ }
+}
+map.on('contextmenu', (e) => pickPoint(e.lngLat));
+map.on('touchstart', (e) => {
+  if (e.originalEvent.touches.length !== 1) return;
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => pickPoint(e.lngLat), 600);
+});
+['touchend', 'touchmove', 'touchcancel', 'movestart'].forEach((ev) => map.on(ev, () => clearTimeout(pressTimer)));
+
+// ---------------------------------------------------------------------------
+// Sheet
+// ---------------------------------------------------------------------------
+function openSheet(kind, html) {
+  S.panel = kind;
+  $('sheet-body').innerHTML = html;
+  $('sheet').classList.remove('hidden');
+}
+function closeSheet() {
+  S.panel = null;
+  $('sheet').classList.add('hidden');
+}
+$('sheet-close').onclick = () => {
+  if (S.panel === 'routes' || S.panel === 'place') clearRoute();
+  if (S.panel === 'place' || S.panel === 'routes') placeMarker.remove();
+  closeSheet();
+};
+
+// ---------------------------------------------------------------------------
+// Directions: every mode at once, fastest first
+// ---------------------------------------------------------------------------
+const MODE_ORDER = ['car', 'transit', 'bike', 'foot'];
+
+function directions(dest = S.place) {
+  if (!dest) return;
+  S.place = dest;
+  let from = S.here;
+  if (!from) {
+    startGeolocation();
+    from = map.getCenter().toArray();
+    toast('Your location is not known yet, starting from the map centre');
+  }
+  S.results = {};
+  S.selected = null;
+  MODE_ORDER.forEach((m) => { S.results[m] = 'loading'; });
+  renderRoutes();
+  S.routeFrom = from;
+  S.userPicked = false;
+  S.drawnOnce = false;
+  planAll(from, dest.coord, MODE_ORDER, (mode, routes, err) => {
+    S.results[mode] = routes || err;
+    const fastest = fastestMode();
+    // Pick the fastest so far, unless the person already picked one.
+    if (!S.userPicked && fastest) S.selected = { mode: fastest, alternative: 0 };
+    renderRoutes();
+    drawSelected(!S.drawnOnce);
+  });
+}
+
+function fastestMode() {
+  let best = null;
+  for (const m of MODE_ORDER) {
+    const r = S.results[m];
+    if (Array.isArray(r) && r.length && (!best || r[0].duration < S.results[best][0].duration)) best = m;
+  }
+  return best;
+}
+
+function routeSub(r) {
+  if (r.mode === 'transit') {
+    const chips = r.legs.filter((l) => l.mode !== 'WALK').map((l) =>
+      `<span class="chip" style="${l.color ? `background:${l.color};color:${l.textColor || '#fff'}` : ''}">${escapeHtml(l.label)}</span>`).join('');
+    return `${fmtClock(r.start)} → ${fmtClock(r.end)} · ${r.transfers} change${r.transfers === 1 ? '' : 's'}<div class="chips">${chips}</div>`;
+  }
+  return `${fmtDistance(r.distance, S.imperial)}${r.summary ? ' · via ' + escapeHtml(r.summary) : ''}`;
+}
+
+function renderRoutes() {
+  const fastest = fastestMode();
+  const items = MODE_ORDER.map((m) => {
+    const res = S.results[m];
+    const icon = MODES[m].icon;
+    if (res === 'loading') return `<div class="route loading"><span class="m-icon">${icon}</span><div><div class="m-time">…</div><div class="m-sub">${MODES[m].label}: finding routes</div></div></div>`;
+    if (!Array.isArray(res)) return `<div class="route failed"><span class="m-icon">${icon}</span><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || 'Not available')}</div></div></div>`;
+    return res.slice(0, m === 'transit' ? 3 : 2).map((r, i) => {
+      const sel = S.selected && S.selected.mode === m && S.selected.alternative === i;
+      const tag = m === fastest && i === 0 ? '<span class="m-tag">Fastest</span>' : '';
+      return `<button class="route ${sel ? 'selected' : ''}" data-mode="${m}" data-alt="${i}">
+        <span class="m-icon">${icon}</span>
+        <div><div class="m-time">${fmtDuration(r.duration)}${i ? ' <small class="sub">alt.</small>' : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
+        ${tag}</button>`;
+    }).join('');
+  }).join('');
+  const sel = selectedRoute();
+  let legs = '';
+  if (sel && sel.mode === 'transit') {
+    legs = `<h3>Steps</h3><ul class="legs">${sel.legs.map((l) => `
+      <li style="border-color:${l.color || (l.mode === 'WALK' ? 'var(--muted)' : 'var(--accent)')}">
+        <b>${l.mode === 'WALK' ? '🚶 Walk' : escapeHtml(l.label)}${l.headsign ? ' → ' + escapeHtml(l.headsign) : ''}</b>
+        ${fmtClock(l.start)} ${escapeHtml(l.from)} → ${fmtClock(l.end)} ${escapeHtml(l.to)} (${fmtDuration(l.duration)})
+      </li>`).join('')}</ul>`;
+  }
+  openSheet('routes', `
+    <h2>To ${escapeHtml(S.place.title)}</h2>
+    <div class="sub">Fastest way first. Tap an option to see it on the map.</div>
+    <div class="routes">${items}</div>
+    ${legs}
+    <div class="row"><button class="btn primary" id="rt-start" ${sel ? '' : 'disabled'}>Start</button>
+      <button class="btn" id="rt-back">Back</button></div>`);
+  document.querySelectorAll('.route[data-mode]').forEach((b) => {
+    b.onclick = () => {
+      S.selected = { mode: b.dataset.mode, alternative: Number(b.dataset.alt) };
+      S.userPicked = true;
+      renderRoutes();
+      drawSelected(true);
+    };
+  });
+  $('rt-start').onclick = () => startNav();
+  $('rt-back').onclick = () => { clearRoute(); showPlaceSheet(); };
+}
+
+function selectedRoute() {
+  if (!S.selected) return null;
+  const r = S.results[S.selected.mode];
+  return Array.isArray(r) ? r[S.selected.alternative] : null;
+}
+
+function routeFeatures(r) {
+  if (r.mode === 'transit') {
+    return r.legs.filter((l) => l.geometry.length > 1).map((l) => ({
+      type: 'Feature', properties: { color: l.mode === 'WALK' ? '#6b7280' : (l.color || null), walk: l.mode === 'WALK' },
+      geometry: { type: 'LineString', coordinates: l.geometry },
+    }));
+  }
+  return [{ type: 'Feature', properties: { walk: r.mode === 'foot' }, geometry: { type: 'LineString', coordinates: r.geometry } }];
+}
+
+function drawSelected(fit) {
+  const r = selectedRoute();
+  if (!r) return;
+  setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(r) });
+  const alts = (S.results[r.mode] || []).filter((x, i) => i !== S.selected.alternative && r.mode !== 'transit');
+  setOverlay('wb-alt', { type: 'FeatureCollection', features: alts.map((a) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: a.geometry } })) });
+  if (fit && r.geometry.length) {
+    S.drawnOnce = true;
+    const b = new maplibregl.LngLatBounds(r.geometry[0], r.geometry[0]);
+    r.geometry.forEach((c) => b.extend(c));
+    const mobile = window.innerWidth < 760;
+    map.fitBounds(b, { padding: mobile ? { top: 80, bottom: window.innerHeight * 0.5, left: 40, right: 90 } : { top: 80, bottom: 60, left: 460, right: 90 }, maxZoom: 17, duration: 900 });
+  }
+}
+
+function clearRoute() {
+  setOverlay('wb-route', EMPTY);
+  setOverlay('wb-alt', EMPTY);
+  S.results = {}; S.selected = null;
+}
+
+// ---------------------------------------------------------------------------
+// Navigation (turn by turn for car, bike, walk; guided overview for transit)
+// ---------------------------------------------------------------------------
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { /* not allowed, fine */ }
+}
+document.addEventListener('visibilitychange', () => { if (S.nav && document.visibilityState === 'visible') keepAwake(true); });
+
+function prepareNav(route) {
+  const geometry = route.geometry;
+  const cum = cumulative(geometry);
+  const total = cum[cum.length - 1] || 1;
+  const stepSum = route.steps.reduce((s, st) => s + st.distance, 0) || 1;
+  const k = total / stepSum;
+  const starts = [];
+  let acc = 0;
+  route.steps.forEach((st) => { starts.push(acc); acc += st.distance * k; });
+  return { route, geometry, cum, total, starts, announced: new Set(), off: 0, rerouting: false, free: false };
+}
+
+function startNav() {
+  const route = selectedRoute();
+  if (!route) return;
+  startGeolocation();
+  S.nav = { ...prepareNav(route), mode: route.mode, dest: S.place };
+  S.follow = true;
+  document.body.classList.add('navigating');
+  $('nav-banner').classList.remove('hidden');
+  $('nav-footer').classList.remove('hidden');
+  $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
+  if (route.mode === 'transit') renderRoutes(); else closeSheet();
+  keepAwake(true);
+  if (route.mode !== 'transit' && S.voice) speak(stepText(route.steps[0]));
+  if (S.here) navUpdate();
+  else { $('nav-instr').textContent = 'Waiting for your location…'; $('nav-dist').textContent = ''; }
+}
+
+function endNav(msg) {
+  S.nav = null;
+  document.body.classList.remove('navigating');
+  $('nav-banner').classList.add('hidden');
+  $('nav-footer').classList.add('hidden');
+  keepAwake(false);
+  map.easeTo({ pitch: 0, bearing: 0, duration: 800 });
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+  if (msg) toast(msg);
+}
+$('nav-end').onclick = () => { endNav(); clearRoute(); placeMarker.remove(); closeSheet(); };
+$('nav-voice').onclick = () => {
+  S.voice = !S.voice; store.set('voice', S.voice);
+  $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
+  if (!S.voice) speechSynthesis?.cancel();
+};
+
+function speak(text) {
+  if (!S.voice || !('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en';
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+async function navUpdate() {
+  const n = S.nav;
+  if (!n || !S.here) return;
+  const near = nearestOnLine(n.geometry, n.cum, S.here);
+  const left = Math.max(0, n.total - near.along);
+  const frac = left / n.total;
+  const durLeft = n.route.mode === 'transit'
+    ? Math.max(0, (n.route.end - Date.now()) / 1000)
+    : n.route.duration * frac;
+
+  $('nav-left').textContent = fmtDistance(left, S.imperial);
+  $('nav-time').textContent = fmtDuration(durLeft);
+  $('nav-eta').textContent = fmtClock(new Date(Date.now() + durLeft * 1000));
+
+  if (left < 25 || distance(S.here, n.dest.coord) < 20) {
+    speak('You have arrived');
+    endNav(`You have arrived at ${n.dest.title}`);
+    return;
+  }
+
+  // Camera: heading-up, tilted, you near the bottom of the screen.
+  if (!n.free) {
+    const ahead = Math.min(n.geometry.length - 1, near.index + 1);
+    const routeBearing = bearing(S.here, n.geometry[ahead]);
+    const heading = S.speed > 2 && S.course !== null ? S.course : routeBearing;
+    map.setPadding({ top: window.innerHeight * 0.35, bottom: 0, left: 0, right: 0 });
+    map.easeTo({ center: S.here, bearing: heading, pitch: 55, zoom: S.speed > 20 ? 15.5 : 17, duration: 900 });
+  }
+
+  if (n.route.mode === 'transit') {
+    const now = Date.now();
+    const leg = n.route.legs.find((l) => l.end.getTime() > now) || n.route.legs[n.route.legs.length - 1];
+    $('nav-arrow').textContent = leg.mode === 'WALK' ? '🚶' : '🚆';
+    $('nav-dist').textContent = leg.mode === 'WALK' ? `Walk to ${leg.to}` : `${leg.label}${leg.headsign ? ' → ' + leg.headsign : ''}`;
+    $('nav-instr').textContent = leg.mode === 'WALK' ? `Arrive ${fmtClock(leg.end)}` : `Departs ${fmtClock(leg.start)} from ${leg.from}, get off at ${leg.to}`;
+    return;
+  }
+
+  // Off route? Ask for a new route after a few bad fixes.
+  const tolerance = Math.max(40, (S.pos?.coords.accuracy || 0) * 1.5);
+  n.off = near.dist > tolerance ? n.off + 1 : 0;
+  if (n.off >= 3 && !n.rerouting) {
+    n.rerouting = true;
+    $('nav-instr').textContent = 'Finding a new route…';
+    try {
+      const routes = await planOne(n.mode, S.here, n.dest.coord);
+      if (S.nav === n) {
+        S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest };
+        setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(routes[0]) });
+        setOverlay('wb-alt', EMPTY);
+        speak('Route updated');
+        navUpdate();
+      }
+    } catch {
+      n.rerouting = false; n.off = 0;
+    }
+    return;
+  }
+
+  // Next maneuver.
+  let i = 0;
+  while (i + 1 < n.starts.length && n.starts[i + 1] <= near.along) i++;
+  const next = n.route.steps[i + 1] || n.route.steps[i];
+  const toNext = Math.max(0, (n.starts[i + 1] ?? n.total) - near.along);
+  $('nav-arrow').textContent = stepArrow(next);
+  $('nav-dist').textContent = fmtDistance(toNext, S.imperial);
+  $('nav-instr').textContent = stepText(next);
+
+  const marks = n.mode === 'car' ? [800, 250, 40] : [150, 30];
+  for (const m of marks) {
+    const key = `${i + 1}:${m}`;
+    if (toNext <= m && !n.announced.has(key)) {
+      marks.filter((x) => x >= m).forEach((x) => n.announced.add(`${i + 1}:${x}`));
+      speak(m === marks[marks.length - 1] ? stepText(next) : `In ${fmtDistance(toNext, S.imperial)}, ${stepText(next)}`);
+      break;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Friends and parties
+// ---------------------------------------------------------------------------
+const friendMarkers = new Map(); // id -> { marker, el }
+let partyMarker = null;
+let lastPartyDest = null;
+
+function initials(name) { return (name || '?').slice(0, 2).toUpperCase(); }
+
+function renderFriendsOnMap(st) {
+  const me = st.user?.id;
+  const seen = new Set();
+  const visibleIds = new Set([...st.friends.map((f) => f.id), ...st.members.map((m) => m.id)]);
+  for (const [id, loc] of st.locations) {
+    if (id === me || !visibleIds.has(id)) continue;
+    const prof = social.profileOf(id);
+    if (!prof) continue;
+    seen.add(id);
+    const coord = [loc.lon, loc.lat];
+    let fm = friendMarkers.get(id);
+    if (!fm) {
+      const el = document.createElement('div');
+      el.className = 'friend-marker';
+      el.onclick = (e) => { e.stopPropagation(); showFriend(id); };
+      fm = { el, marker: new maplibregl.Marker({ element: el, anchor: 'top' }).setLngLat(coord).addTo(map) };
+      friendMarkers.set(id, fm);
+    }
+    const age = Date.now() - new Date(loc.updated_at).getTime();
+    fm.el.classList.toggle('stale', age > 10 * 60000);
+    fm.el.innerHTML = `<div class="avatar" style="background:${prof.color}">${escapeHtml(initials(prof.username))}</div><div class="name">${escapeHtml(prof.username)}</div>`;
+    fm.marker.setLngLat(coord);
+    // Trails: the way each friend has travelled while the app is open.
+    const trail = S.trails.get(id) || [];
+    const last = trail[trail.length - 1];
+    if (!last || distance(last, coord) > 5) { trail.push(coord); if (trail.length > 400) trail.shift(); }
+    S.trails.set(id, trail);
+  }
+  for (const [id, fm] of friendMarkers) if (!seen.has(id)) { fm.marker.remove(); friendMarkers.delete(id); }
+
+  setOverlay('wb-trails', {
+    type: 'FeatureCollection',
+    features: [...S.trails].filter(([id, t]) => seen.has(id) && t.length > 1).map(([id, t]) => ({
+      type: 'Feature', properties: { color: social.profileOf(id)?.color || '#888' }, geometry: { type: 'LineString', coordinates: t },
+    })),
+  });
+
+  // Party: destination flag and a dashed line from every member to it.
+  const p = st.party;
+  if (p && p.dest_lat != null) {
+    const dest = [p.dest_lon, p.dest_lat];
+    if (!partyMarker) {
+      const el = document.createElement('div');
+      el.className = 'place-marker';
+      el.textContent = '🚩';
+      el.onclick = (e) => { e.stopPropagation(); openFriends(); };
+      partyMarker = new maplibregl.Marker({ element: el, anchor: 'bottom-left' });
+    }
+    partyMarker.setLngLat(dest).addTo(map);
+    const feats = [];
+    for (const m of st.members) {
+      const loc = m.id === me ? (S.here ? { lon: S.here[0], lat: S.here[1] } : st.locations.get(m.id)) : st.locations.get(m.id);
+      if (loc) feats.push({ type: 'Feature', properties: { color: m.color }, geometry: { type: 'LineString', coordinates: [[loc.lon, loc.lat], dest] } });
+    }
+    setOverlay('wb-party', { type: 'FeatureCollection', features: feats });
+    const key = `${p.id}:${p.dest_lat}:${p.dest_lon}`;
+    if (lastPartyDest && lastPartyDest !== key && p.owner !== me && !S.nav) {
+      toast(`Party destination: ${p.dest_name || 'new place'}`, { label: 'Route', run: () => routeToParty() });
+    }
+    lastPartyDest = key;
+  } else {
+    partyMarker?.remove();
+    setOverlay('wb-party', EMPTY);
+    lastPartyDest = p ? `${p.id}:none` : null;
+  }
+
+  const badge = $('friends-badge');
+  badge.textContent = st.incoming.length;
+  badge.classList.toggle('hidden', !st.incoming.length);
+}
+
+function showFriend(id) {
+  const prof = social.profileOf(id);
+  const loc = social.state.locations.get(id);
+  if (!prof || !loc) return;
+  const coord = [loc.lon, loc.lat];
+  const age = Date.now() - new Date(loc.updated_at).getTime();
+  const sp = loc.speed != null ? `${Math.round(loc.speed * (S.imperial ? 2.236936 : 3.6))} ${S.imperial ? 'mph' : 'km/h'}` : '';
+  openSheet('friend', `
+    <h2>${escapeHtml(prof.username)}</h2>
+    <div class="sub">${fmtAgo(age)}${sp ? ' · ' + sp : ''}${S.here ? ' · ' + fmtDistance(distance(S.here, coord), S.imperial) + ' away' : ''}</div>
+    <div class="row"><button class="btn primary" id="fr-go">Go to ${escapeHtml(prof.username)}</button><button class="btn" id="fr-show">Show</button></div>`);
+  $('fr-go').onclick = () => { S.place = { title: prof.username, subtitle: 'Friend', kind: 'friend', coord }; directions(); };
+  $('fr-show').onclick = () => map.flyTo({ center: coord, zoom: 16 });
+}
+
+function routeToParty() {
+  const p = social.state.party;
+  if (!p || p.dest_lat == null) return;
+  S.place = { title: p.dest_name || 'Party destination', subtitle: p.name, kind: 'party', coord: [p.dest_lon, p.dest_lat] };
+  placeMarker.setLngLat(S.place.coord).addTo(map);
+  directions();
+}
+
+async function partyHere() {
+  const st = social.state;
+  try {
+    if (st.party) { await social.setPartyDestination(S.place); toast('Party destination updated'); }
+    else { await social.createParty(`${st.profile?.username || 'My'}'s party`, S.place); toast('Party started. Invite friends from the Friends panel.'); }
+    openFriends();
+  } catch (err) { toast(err.message); }
+}
+
+function openFriends() {
+  if (!social.configured()) return renderSetup();
+  if (!social.state.ready) { openSheet('friends', '<h2>Friends</h2><p class="sub">Connecting…</p>'); return; }
+  if (!social.state.user) return renderAuth();
+  renderFriendsPanel();
+}
+$('btn-friends').onclick = () => (S.panel === 'friends' ? closeSheet() : openFriends());
+
+function renderSetup() {
+  openSheet('friends', `
+    <h2>Friends and parties</h2>
+    <p class="note">Friends, live locations and parties need a free Supabase project. Follow "Set up friends and parties" in the README, then paste the two values here (they are saved on this device only) or put them in <code>js/config.js</code> for everyone.</p>
+    <label class="field">Project URL<input id="sb-url" placeholder="https://xxxx.supabase.co" inputmode="url"></label>
+    <label class="field">Anon public key<input id="sb-key" placeholder="eyJhbGciOi…"></label>
+    <div class="row"><button class="btn primary" id="sb-save">Save and connect</button></div>`);
+  $('sb-save').onclick = () => {
+    const url = $('sb-url').value.trim().replace(/\/$/, '');
+    const key = $('sb-key').value.trim();
+    if (!/^https:\/\/.+/.test(url) || key.length < 20) { toast('Check the URL and key'); return; }
+    localStorage.setItem('wb.supabase', JSON.stringify({ url, key }));
+    location.reload();
+  };
+}
+
+function renderAuth(mode = 'in', msg = '') {
+  openSheet('friends', `
+    <h2>${mode === 'in' ? 'Sign in' : 'Create account'}</h2>
+    <p class="note">Friends find you by your username. Your location is only shared with friends and party members, and only while sharing is on.</p>
+    <form id="auth-form">
+      ${mode === 'up' ? '<label class="field">Username<input id="au-name" autocomplete="username" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+"></label>' : ''}
+      <label class="field">Email<input id="au-email" type="email" autocomplete="email" required></label>
+      <label class="field">Password<input id="au-pass" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" required minlength="6"></label>
+      ${msg ? `<p class="${msg.startsWith('!') ? 'error' : 'note'}">${escapeHtml(msg.replace(/^!/, ''))}</p>` : ''}
+      <div class="row"><button class="btn primary" type="submit">${mode === 'in' ? 'Sign in' : 'Create account'}</button>
+      <button class="btn" type="button" id="au-switch">${mode === 'in' ? 'New here? Create account' : 'I have an account'}</button></div>
+    </form>`);
+  $('au-switch').onclick = () => renderAuth(mode === 'in' ? 'up' : 'in');
+  $('auth-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = $('au-email').value.trim(), pass = $('au-pass').value;
+    try {
+      if (mode === 'in') { await social.signIn(email, pass); }
+      else {
+        const { needsConfirm } = await social.signUp(email, pass, $('au-name').value);
+        if (needsConfirm) return renderAuth('in', 'Check your email to confirm the account, then sign in.');
+      }
+    } catch (err) { renderAuth(mode, '!' + (err.message || 'Something went wrong')); }
+  };
+}
+
+function renderFriendsPanel() {
+  const st = social.state;
+  const me = st.user.id;
+  const person = (p, extra = '') => `<li><div class="avatar" style="background:${p.color}">${escapeHtml(initials(p.username))}</div><div class="who"><b>${escapeHtml(p.username)}</b>${extra}</div>`;
+  const friendRows = st.friends.map((f) => {
+    const loc = st.locations.get(f.id);
+    const where = loc ? `<small>${fmtAgo(Date.now() - new Date(loc.updated_at).getTime())}${S.here ? ' · ' + fmtDistance(distance(S.here, [loc.lon, loc.lat]), S.imperial) : ''}</small>` : '<small>not sharing location</small>';
+    return `${person(f, where)}${loc ? `<button class="btn small" data-show="${f.id}">Show</button>` : ''}<button class="icon-btn" data-remove="${f.id}" aria-label="Remove friend">✕</button></li>`;
+  }).join('');
+  const incoming = st.incoming.map((f) => `${person(f, '<small>wants to be friends</small>')}<button class="btn small primary" data-accept="${f.id}">Accept</button><button class="btn small" data-decline="${f.id}">Decline</button></li>`).join('');
+  const outgoing = st.outgoing.map((f) => `${person(f, '<small>request sent</small>')}</li>`).join('');
+
+  let party = '';
+  if (st.party) {
+    const p = st.party;
+    party = `<div class="party-card">
+      <b>${escapeHtml(p.name)}</b>
+      <div class="sub">Destination: ${p.dest_name ? escapeHtml(p.dest_name) : 'not set yet (search a place and tap "Set as party destination")'}</div>
+      <div style="margin-top:8px">Code <span class="code">${escapeHtml(p.code)}</span></div>
+      <ul class="people" style="margin-top:8px">${st.members.map((m) => `${person(m, m.id === p.owner ? '<small>host</small>' : '')}</li>`).join('')}</ul>
+      <div class="row">
+        ${p.dest_lat != null ? '<button class="btn primary" id="pt-route">Route me there</button>' : ''}
+        <button class="btn" id="pt-invite">Invite</button>
+        <button class="btn" id="pt-leave">Leave</button>
+      </div></div>`;
+  } else {
+    const joinable = st.friendParties.map((p) => {
+      const host = social.profileOf(p.owner);
+      return `<li><div class="avatar" style="background:${host?.color || '#888'}">🚩</div><div class="who"><b>${escapeHtml(p.name)}</b><small>${p.dest_name ? 'to ' + escapeHtml(p.dest_name) : 'no destination yet'}</small></div><button class="btn small primary" data-join="${escapeHtml(p.code)}">Join</button></li>`;
+    }).join('');
+    party = `
+      ${joinable ? `<ul class="people">${joinable}</ul>` : ''}
+      <form class="inline-form" id="pt-join-form"><input id="pt-code" placeholder="Party code" maxlength="6" autocapitalize="characters"><button class="btn" type="submit">Join</button></form>
+      <div class="row"><button class="btn" id="pt-new">New party</button></div>
+      <p class="note">A party has one destination. Everyone in it sees each other live and can route there.</p>`;
+  }
+
+  openSheet('friends', `
+    <h2>${escapeHtml(st.profile?.username || 'You')}</h2>
+    <div class="setting"><span>Share my location with friends</span>
+      <div class="seg"><button id="sh-on" class="${st.sharing ? 'on' : ''}">On</button><button id="sh-off" class="${st.sharing ? '' : 'on'}">Off</button></div></div>
+    <h3>Party</h3>${party}
+    ${incoming ? `<h3>Requests</h3><ul class="people">${incoming}</ul>` : ''}
+    <h3>Friends</h3>
+    <form class="inline-form" id="add-form"><input id="add-name" placeholder="Add by username" autocapitalize="none" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>
+    <ul class="people">${friendRows}${outgoing}</ul>
+    ${!st.friends.length && !outgoing ? '<p class="note">No friends yet. Ask them for their Waybound username.</p>' : ''}
+    <div class="row"><button class="btn small" id="sign-out">Sign out</button></div>`);
+
+  $('sh-on').onclick = () => { social.setSharing(true); };
+  $('sh-off').onclick = () => { social.setSharing(false); };
+  $('add-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('add-name').value.trim();
+    if (!name) return;
+    try { const r = await social.addFriend(name); toast(r === 'accepted' ? `You and ${name} are now friends` : `Request sent to ${name}`); }
+    catch (err) { toast(err.message); }
+  };
+  $('sign-out').onclick = () => social.signOut();
+  document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { const l = st.locations.get(b.dataset.show); map.flyTo({ center: [l.lon, l.lat], zoom: 16 }); showFriend(b.dataset.show); }; });
+  document.querySelectorAll('[data-remove]').forEach((b) => { b.onclick = () => social.removeFriend(b.dataset.remove).catch((e) => toast(e.message)); });
+  document.querySelectorAll('[data-accept]').forEach((b) => { b.onclick = () => social.respond(b.dataset.accept, true).catch((e) => toast(e.message)); });
+  document.querySelectorAll('[data-decline]').forEach((b) => { b.onclick = () => social.respond(b.dataset.decline, false).catch((e) => toast(e.message)); });
+  document.querySelectorAll('[data-join]').forEach((b) => { b.onclick = () => joinParty(b.dataset.join); });
+  if ($('pt-join-form')) $('pt-join-form').onsubmit = (e) => { e.preventDefault(); joinParty($('pt-code').value); };
+  if ($('pt-new')) $('pt-new').onclick = () => social.createParty(`${st.profile?.username || 'My'}'s party`, S.place).catch((e) => toast(e.message));
+  if ($('pt-route')) $('pt-route').onclick = () => routeToParty();
+  if ($('pt-leave')) $('pt-leave').onclick = () => social.leaveParty().catch((e) => toast(e.message));
+  if ($('pt-invite')) $('pt-invite').onclick = () => {
+    const url = `${location.origin}${location.pathname}?party=${st.party.code}`;
+    const text = `Join my Waybound party with code ${st.party.code}`;
+    if (navigator.share) navigator.share({ title: 'Waybound party', text, url }).catch(() => {});
+    else navigator.clipboard?.writeText(`${text}: ${url}`).then(() => toast('Invite link copied'));
+  };
+  void me;
+}
+
+async function joinParty(code) {
+  try {
+    const p = await social.joinParty(code);
+    toast(`Joined ${p.name}`, p.dest_lat != null ? { label: 'Route', run: () => routeToParty() } : null);
+  } catch (err) { toast(err.message); }
+}
+
+social.onChange((st) => {
+  renderFriendsOnMap(st);
+  if (S.panel === 'friends') {
+    // Don't wipe what the person is typing.
+    const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && $('sheet').contains(document.activeElement);
+    if (!typing) openFriends();
+  }
+  if (st.user && pendingPartyCode) { const c = pendingPartyCode; pendingPartyCode = null; joinParty(c); }
+});
+
+// ?party=CODE invite links
+let pendingPartyCode = new URLSearchParams(location.search).get('party');
+if (pendingPartyCode) history.replaceState(null, '', location.pathname);
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+function renderSettings() {
+  openSheet('settings', `
+    <h2>Settings</h2>
+    <div class="setting"><span>Look</span><div class="seg"><button data-look="normal" class="${S.look === 'normal' ? 'on' : ''}">Normal</button><button data-look="block" class="${S.look === 'block' ? 'on' : ''}">Block</button></div></div>
+    <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
+    <div class="setting"><span>3D buildings</span><div class="seg"><button data-3d="1" class="${S.buildings3d ? 'on' : ''}">On</button><button data-3d="0" class="${S.buildings3d ? '' : 'on'}">Off</button></div></div>
+    <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
+    <div class="setting"><span>Voice guidance</span><div class="seg"><button data-voice="1" class="${S.voice ? 'on' : ''}">On</button><button data-voice="0" class="${S.voice ? '' : 'on'}">Off</button></div></div>
+    <h3>In the car</h3>
+    <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
+    <h3>About</h3>
+    <p class="note">Map data © OpenStreetMap contributors, tiles by OpenFreeMap, search by Photon, routes by OSRM (FOSSGIS) and Transitous. Long-press the map to drop a pin. Tap the speed to switch units.</p>
+    ${social.configured() ? '<div class="row"><button class="btn small" id="sb-reset">Forget Supabase settings on this device</button></div>' : ''}`);
+  document.querySelectorAll('[data-look]').forEach((b) => { b.onclick = () => { S.look = b.dataset.look; store.set('look', S.look); applyStyle(); renderSettings(); }; });
+  document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
+  document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
+  document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });
+  document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
+  if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.supabase'); location.reload(); };
+}
+$('btn-settings').onclick = () => (S.panel === 'settings' ? closeSheet() : renderSettings());
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+startGeolocation();
+social.init().catch((err) => { console.warn('Friends unavailable:', err); });
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// Handy for debugging in the console.
+window.waybound = { map, S, social };
