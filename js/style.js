@@ -74,7 +74,12 @@ export function textureId(name, hex, level = 0) {
 }
 
 // Returns { image, pixelRatio } for a texture or block icon id, or null.
+const imageCache = new Map();
 export function imageFromId(id) {
+  if (!imageCache.has(id)) imageCache.set(id, makeImage(id));
+  return imageCache.get(id);
+}
+function makeImage(id) {
   const m = /^tex-([a-z]+)-([0-9a-f]{6})(?:-z(\d+))?$/i.exec(id);
   if (m) return makeTexture(m[1], '#' + m[2], m[3] ? Number(m[3]) : 0);
   if (id.startsWith('mc-')) return iconImage(id);
