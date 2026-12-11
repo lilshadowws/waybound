@@ -9,8 +9,11 @@
 //   run the way you are heading. It stays on the same road unless another is
 //   clearly closer, so the number doesn't flicker at junctions.
 // - Values like "50", "30 mph", "AT:urban", "DE:motorway" and
-//   maxspeed:forward/backward are understood. "none", "walk" and untagged roads
-//   mean "unknown": nothing is guessed.
+//   maxspeed:forward/backward are understood. "none" and "walk" mean "unknown".
+//   Roads with no limit tag at all are common in OpenStreetMap, so for the
+//   plainest case the legal default is used (an untagged residential street is
+//   50 km/h in most of Europe, 30 mph in the UK, 130 on an Austrian motorway)
+//   and flagged as implied. Everything else untagged stays unknown.
 
 import { CONFIG } from './config.js';
 
@@ -24,6 +27,17 @@ const ROADS = 'motorway|trunk|primary|secondary|tertiary|unclassified|residentia
   'motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
 
 const rad = Math.PI / 180;
+
+// Legal defaults for roads without any limit tag: [highway class]: km/h.
+const IMPLIED = (() => {
+  const urban50 = 'AT DE CH FR IT ES NL BE LU PL CZ SK HU SI HR PT DK SE NO FI IE LI'.split(' ');
+  const t = {};
+  for (const c of urban50) t[c] = { residential: 50 };
+  t.GB = { residential: 48 }; // 30 mph
+  t.AT.motorway = 130; t.AT.motorway_link = 100;
+  return t;
+})();
+let country = null, countryAt = null; // ISO code of where you are, and where it was looked up
 
 let ways = [];            // { id, tags, pts: [[lon, lat], ...] }
 let center = null;        // [lon, lat] of the last successful request
@@ -107,35 +121,64 @@ export function match(here, course, ownWays = ways, keep = current) {
   }
   if (!best) return null;
   const kmh = limitOf(best.w, best.forward);
-  return { id: best.w.id, kmh };
+  if (kmh != null) return { id: best.w.id, kmh, implied: false };
+  const t = best.w.tags || {};
+  const tagged = Object.keys(t).some((k) => k.startsWith('maxspeed') || k === 'zone:maxspeed');
+  const dflt = !tagged && country ? IMPLIED[country]?.[t.highway] : null;
+  return { id: best.w.id, kmh: dflt ?? null, implied: dflt != null };
+}
+
+async function overpass(query) {
+  const hosts = [CONFIG.overpass, ...(CONFIG.overpassFallback || [])];
+  let last = null;
+  for (const host of hosts) {
+    try {
+      const res = await fetch(host, { method: 'POST', body: new URLSearchParams({ data: query }) });
+      if (res.ok) return await res.json();
+      last = new Error(`Overpass ${res.status}`);
+    } catch (e) { last = e; }
+  }
+  throw last;
 }
 
 async function fetchWays(here) {
   const query = `[out:json][timeout:15];way(around:${RADIUS},${here[1].toFixed(5)},${here[0].toFixed(5)})` +
     `["highway"~"^(${ROADS})$"];out tags geom;`;
-  const res = await fetch(CONFIG.overpass, { method: 'POST', body: new URLSearchParams({ data: query }) });
-  if (!res.ok) throw new Error(`Overpass ${res.status}`);
-  const json = await res.json();
+  const json = await overpass(query);
   return json.elements
     .filter((e) => e.type === 'way' && Array.isArray(e.geometry) && e.geometry.length > 1)
     .map((e) => ({ id: e.id, tags: e.tags || {}, pts: e.geometry.map((g) => [g.lon, g.lat]) }));
 }
 
-// Call on every position fix. Returns the limit in km/h, or null if unknown.
+// Which country you are in, for the legal defaults. Best effort: never blocks
+// or breaks the limit lookup.
+async function fetchCountry(here) {
+  if (country && countryAt && dist(countryAt, here) < 20000) return;
+  try {
+    const json = await overpass(`[out:json][timeout:10];is_in(${here[1].toFixed(4)},${here[0].toFixed(4)})->.a;area.a["ISO3166-1"];out tags;`);
+    const a = json.elements.find((e) => e.tags && e.tags['ISO3166-1']);
+    if (a) { country = a.tags['ISO3166-1']; countryAt = here; }
+  } catch { /* defaults just stay off */ }
+}
+
+// Call on every position fix. Returns { kmh, implied } or null.
 export function update(here, course, speed) {
   if (!enabled() || !here) return null;
   const now = Date.now();
-  const moving = speed != null && speed > 2;
   const far = !center || dist(center, here) >= REFETCH_AT;
-  if (moving && far && !loading && now - lastTry >= MIN_GAP && now - failedAt >= BACKOFF) {
+  if (far && !loading && now - lastTry >= MIN_GAP && now - failedAt >= BACKOFF) {
     loading = true; lastTry = now;
+    fetchCountry(here);
     fetchWays(here).then((w) => { ways = w; center = here; })
       .catch((err) => { failedAt = Date.now(); console.warn('Speed limits unavailable:', err.message); })
       .finally(() => { loading = false; });
   }
   const m = match(here, course);
   current = m ? m.id : null;
-  return m ? m.kmh : null;
+  return m && m.kmh != null ? { kmh: m.kmh, implied: m.implied } : null;
 }
 
 export function reset() { ways = []; center = null; current = null; }
+
+// For tests.
+export function _setCountry(c) { country = c; countryAt = [0, 0]; }

@@ -43,6 +43,7 @@ export const CONFIG = {
 
   // Overpass API: fixed speed cameras mapped in OpenStreetMap.
   overpass: 'https://overpass-api.de/api/interpreter',
+  overpassFallback: ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'], // tried when the first fails
 
   // Where the map starts before your location is known.
   start: { center: [10.0, 51.0], zoom: 5 },
