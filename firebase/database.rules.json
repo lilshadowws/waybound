@@ -1,0 +1,73 @@
+{
+  "rules": {
+    "users": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['username', 'color']) && newData.child('username').isString() && newData.parent().parent().child('usernames/' + newData.child('username').val().toLowerCase()).val() === $uid"
+      }
+    },
+    "usernames": {
+      ".read": "auth != null",
+      "$name": {
+        ".write": "auth != null && !data.exists() && newData.val() === auth.uid",
+        ".validate": "$name.matches(/^[a-z0-9_]{3,20}$/)"
+      }
+    },
+    "friendRequests": {
+      "$to": {
+        ".read": "auth != null && auth.uid === $to",
+        "$from": {
+          ".write": "auth != null && ((auth.uid === $from && $from !== $to) || (auth.uid === $to && !newData.exists()))"
+        }
+      }
+    },
+    "outgoing": {
+      "$from": {
+        ".read": "auth != null && auth.uid === $from",
+        "$to": {
+          ".write": "auth != null && ((auth.uid === $from && $from !== $to) || (auth.uid === $to && !newData.exists()))"
+        }
+      }
+    },
+    "friends": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$other": {
+          ".write": "auth != null && (!newData.exists() ? (auth.uid === $uid || auth.uid === $other) : ((auth.uid === $uid && root.child('friendRequests/' + $uid + '/' + $other).exists()) || (auth.uid === $other && root.child('friendRequests/' + $other + '/' + $uid).exists())))",
+          ".validate": "!newData.exists() || newData.val() === true"
+        }
+      }
+    },
+    "locations": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('friends/' + $uid + '/' + auth.uid).exists() || (root.child('memberOf/' + $uid).exists() && root.child('memberOf/' + $uid).val() === root.child('memberOf/' + auth.uid).val()))",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['lat', 'lon', 't']) && newData.child('lat').isNumber() && newData.child('lon').isNumber()"
+      }
+    },
+    "memberOf": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isString() && (root.child('parties/' + newData.val()).exists() || newData.parent().parent().child('parties/' + newData.val()).exists())"
+      }
+    },
+    "parties": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('owner').val() === auth.uid) || (data.exists() && !newData.exists() && (data.child('owner').val() === auth.uid || (data.child('members/' + auth.uid).exists() && !data.child('members/' + data.child('owner').val()).exists()))))",
+        ".validate": "$code.matches(/^[A-Z0-9]{6}$/) && newData.hasChildren(['name', 'owner'])",
+        "dest": {
+          ".write": "auth != null && data.parent().child('members/' + auth.uid).exists()"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && (data.parent().parent().exists() || newData.parent().parent().child('owner').val() === auth.uid)",
+            ".validate": "!newData.exists() || newData.val() === true"
+          }
+        }
+      }
+    }
+  }
+}

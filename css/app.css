@@ -282,3 +282,14 @@ body.block .friend-marker .name { border-radius: 0; background: rgba(0,0,0,.6); 
 .maplibregl-ctrl-attrib { font-size: 10px; }
 body.night .maplibregl-ctrl-attrib { background: rgba(0,0,0,.5); color: #ccc; }
 body.night .maplibregl-ctrl-attrib a { color: #ddd; }
+
+/* Sign-in */
+.auth-buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.btn.auth { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; font-size: 16px; }
+.btn.auth.google { background: #ffffff; color: #1f1f1f; border: 1px solid #dadce0; }
+.btn.auth.apple { background: #000000; color: #ffffff; }
+.g-logo { font-weight: 800; color: #4285f4; font-family: Arial, sans-serif; font-size: 18px; }
+.field textarea {
+  padding: 10px 12px; border-radius: calc(var(--radius) - 4px); border: 1px solid var(--line);
+  background: var(--bg-2); color: var(--fg); font: 13px ui-monospace, Menlo, monospace; outline: 0; resize: vertical;
+}
