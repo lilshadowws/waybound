@@ -1,5 +1,5 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v11';
+const VERSION = 'wb-v12';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/speed.js', 'js/blocks.js', 'js/badges.js',

@@ -117,6 +117,7 @@ body.block.night .panel, body.block.night .fab, body.block.night .btn {
 .fab:active { transform: scale(0.96); }
 .fab.on { background: var(--accent); color: var(--accent-fg); }
 .fab-icon { font-size: 20px; line-height: 1; }
+.fabs.menu-open { z-index: 11; } /* open menu sits above the search bar, sheets and toasts */
 .look-menu {
   position: absolute; top: 0; right: 68px; display: flex; flex-direction: column; padding: 6px; gap: 2px; min-width: 150px;
 }
