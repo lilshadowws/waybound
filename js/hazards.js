@@ -8,6 +8,7 @@
 import { CONFIG } from './config.js';
 import { distance, bearing, nearestOnLine } from './geo.js';
 import * as social from './social.js';
+import { hazardImage, hazardURL } from './hazicons.js';
 
 export const TYPES = {
   police: { label: 'Police', icon: '👮', color: '#2563eb', ttl: 2 * 3600e3 },
@@ -28,12 +29,19 @@ let map = null;
 let ui = null; // { banner(h, dist), clear(), beep(), speak(text) }
 let enabled = () => true;
 let osmEnabled = () => true;
+let getLook = () => 'block';
+
+// Icon markup for the banner and sheets, in the look that is active.
+export function iconHtml(type, size = 34) {
+  return `<img class="hz-img" width="${size}" height="${size}" alt="" src="${hazardURL(getLook(), type, TYPES[type].icon)}">`;
+}
 
 export function setup(m, hooks) {
   map = m;
   ui = hooks.ui;
   enabled = hooks.enabled;
   osmEnabled = hooks.osmEnabled;
+  if (hooks.look) getLook = hooks.look;
   map.on('click', 'wb-hazards', (e) => {
     const id = e.features[0].properties.id;
     const h = all().find((x) => x.id === id);
@@ -195,41 +203,28 @@ function all() {
   return osmEnabled() ? [...user, ...state.osm] : user;
 }
 
-function emojiImage(emoji, ring) {
-  const size = 64;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d');
-  g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2);
-  g.fillStyle = '#ffffff'; g.fill();
-  g.lineWidth = 6; g.strokeStyle = ring; g.stroke();
-  g.font = '32px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(emoji, 32, 35);
-  return g.getImageData(0, 0, size, size);
-}
-
 export function restoreLayers() {
   if (!map) return;
   try { addLayers(); } catch { /* style still loading; style.load calls this again */ }
 }
 
 function addLayers() {
+  const look = getLook();
   for (const [type, t] of Object.entries(TYPES)) {
-    const id = `wb-hz-${type}`;
-    if (!map.hasImage(id)) map.addImage(id, emojiImage(t.icon, t.color), { pixelRatio: 2 });
+    const id = `wb-hz-${look}-${type}`;
+    if (!map.hasImage(id)) map.addImage(id, hazardImage(look, type, t.icon), { pixelRatio: 2 });
   }
   if (!map.getSource('wb-hazards')) map.addSource('wb-hazards', { type: 'geojson', data: geojson() });
   if (!map.getLayer('wb-hazards')) {
     map.addLayer({
       id: 'wb-hazards', type: 'symbol', source: 'wb-hazards', minzoom: 10,
       layout: {
-        'icon-image': ['concat', 'wb-hz-', ['get', 'type']],
+        'icon-image': ['concat', 'wb-hz-', look, '-', ['get', 'type']],
         'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 15, 0.9],
         'icon-allow-overlap': true,
       },
     });
-  }
+  } else map.setLayoutProperty('wb-hazards', 'icon-image', ['concat', 'wb-hz-', look, '-', ['get', 'type']]);
 }
 
 function geojson() {

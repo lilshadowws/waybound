@@ -8,6 +8,8 @@ import {
 } from './geo.js';
 import * as social from './social.js';
 import * as hazards from './hazards.js';
+import * as limits from './limits.js';
+import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { loadSprite, badgeImage } from './badges.js';
@@ -31,6 +33,8 @@ const S = {
   imperial: store.get('imperial', false),
   voice: store.get('voice', true),
   alerts: store.get('alerts', true),      // speed trap alerts
+  limitsOn: store.get('limitsOn', true),  // speed limit bar (looks the road up on OpenStreetMap)
+  limit: null,        // km/h of the road you are on, or null when unknown
   osmCams: store.get('osmCams', true),    // fixed cameras from OpenStreetMap
   pos: null,          // last GeolocationPosition
   here: null,         // [lon, lat]
@@ -131,6 +135,7 @@ function applyStyle() {
   setBodyClasses();
   map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false });
   updateFabs();
+  renderLimit(true);
   const bg = S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg;
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', bg));
 }
@@ -154,6 +159,7 @@ function updateFabs() {
 }
 setBodyClasses();
 updateFabs();
+limits.setup({ enabled: () => S.limitsOn });
 
 // Map style menu: grouped preview tiles (Classic, Game worlds). The previews
 // are drawn when the menu opens, in the current day or night colours.
@@ -289,6 +295,7 @@ function onPosition(pos) {
   else if (prevFix && accuracy < 35 && distance(prevFix.p, here) > Math.max(8, accuracy)) S.course = bearing(prevFix.p, here);
   if (!prevFix || accuracy < 35 && distance(prevFix.p, here) > Math.max(8, accuracy)) prevFix = { p: here, t: pos.timestamp };
   S.pos = pos; S.here = here;
+  S.limit = S.limitsOn ? limits.update(here, S.course, S.speed) : null;
   renderSpeed();
 
   meMarker.setLngLat(here);
@@ -312,10 +319,47 @@ function onPosition(pos) {
 
 function renderSpeed() {
   const el = $('speed-val');
-  if (S.speed === null || !S.pos) { el.textContent = '--'; return; }
+  if (S.speed === null || !S.pos) { el.textContent = '--'; renderLimit(); return; }
   const v = S.speed * (S.imperial ? 2.236936 : 3.6);
   el.textContent = v < 1 ? '0' : Math.round(v);
+  renderLimit();
 }
+
+// The limit meter left of the speed circle: fills bottom to top as you approach
+// the limit, and flashes twice (silently) when you go over it.
+let limitKey = '', limitOver = false;
+function renderLimit(force) {
+  const box = $('limit'), bar = $('limit-bar');
+  const lim = S.limitsOn ? S.limit : null;
+  const show = lim != null && S.pos && S.speed !== null;
+  document.body.classList.toggle('has-limit', !!show);
+  box.classList.toggle('hidden', !show);
+  if (!show) { limitOver = false; return; }
+  const kmh = S.speed * 3.6;
+  const frac = Math.min(1, (kmh / lim) * LIMIT_MARK);
+  const h = bar.clientHeight;
+  const key = `${S.look}|${h}|${Math.round(frac * 60)}`;
+  if (force || key !== limitKey) {
+    limitKey = key;
+    const { w } = drawMeter(bar, S.look, frac);
+    document.documentElement.style.setProperty('--lb-w', w + 'px');
+  }
+  const num = S.imperial ? Math.round(lim * 0.621371) : Math.round(lim);
+  if ($('limit-num').textContent !== String(num)) $('limit-num').textContent = num;
+  if (!limitOver && kmh > lim + 2) { limitOver = true; flashLimit(); }
+  else if (limitOver && kmh <= lim) limitOver = false;
+}
+function flashLimit() {
+  const box = $('limit');
+  const st = meterStyle(S.look);
+  box.dataset.flash = st.flash;
+  box.style.setProperty('--glow', st.glow);
+  box.classList.remove('flashing');
+  void box.offsetWidth; // restart the animation
+  box.classList.add('flashing');
+}
+$('limit').addEventListener('animationend', () => $('limit').classList.remove('flashing'));
+new ResizeObserver(() => renderLimit(true)).observe($('limit-bar'));
 
 const speedTracker = new SpeedTracker();
 // When fixes stop arriving (standing still, tunnel), ease the display to 0.
@@ -1174,10 +1218,12 @@ function renderSettings() {
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
     <div class="setting"><span>3D buildings</span><div class="seg"><button data-3d="1" class="${S.buildings3d ? 'on' : ''}">On</button><button data-3d="0" class="${S.buildings3d ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
+    <div class="setting"><span>Speed limit bar</span><div class="seg"><button data-limits="1" class="${S.limitsOn ? 'on' : ''}">On</button><button data-limits="0" class="${S.limitsOn ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Auto drive mode (close view when you drive)</span><div class="seg"><button data-autodrive="1" class="${S.autoDrive ? 'on' : ''}">On</button><button data-autodrive="0" class="${S.autoDrive ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Voice guidance</span><div class="seg"><button data-voice="1" class="${S.voice ? 'on' : ''}">On</button><button data-voice="0" class="${S.voice ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Speed trap alerts</span><div class="seg"><button data-alerts="1" class="${S.alerts ? 'on' : ''}">On</button><button data-alerts="0" class="${S.alerts ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Fixed cameras from OpenStreetMap</span><div class="seg"><button data-osm="1" class="${S.osmCams ? 'on' : ''}">On</button><button data-osm="0" class="${S.osmCams ? '' : 'on'}">Off</button></div></div>
+    <p class="note">The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras). It shows nothing where no limit is tagged.</p>
     <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and turn alerts off where they are banned.</p>
     <h3>In the car</h3>
     <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
@@ -1190,6 +1236,7 @@ function renderSettings() {
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });
   document.querySelectorAll('[data-alerts]').forEach((b) => { b.onclick = () => { S.alerts = b.dataset.alerts === '1'; store.set('alerts', S.alerts); if (!S.alerts) hzClear(); renderSettings(); }; });
   document.querySelectorAll('[data-osm]').forEach((b) => { b.onclick = () => { S.osmCams = b.dataset.osm === '1'; store.set('osmCams', S.osmCams); hazards.loadOsm(S.here); renderSettings(); }; });
+  document.querySelectorAll('[data-limits]').forEach((b) => { b.onclick = () => { S.limitsOn = b.dataset.limits === '1'; store.set('limitsOn', S.limitsOn); if (!S.limitsOn) S.limit = null; renderLimit(true); renderSettings(); }; });
   document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (!S.autoDrive && S.drive) endDrive(true); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
@@ -1223,14 +1270,16 @@ function unlockAudio() {
 document.addEventListener('touchend', unlockAudio, { passive: true });
 document.addEventListener('click', unlockAudio);
 
+// Two clear beeps in a row ("beep beep"), louder than a single tone.
 function beep() {
   if (!audioCtx) return;
   const t0 = audioCtx.currentTime;
-  [0, 0.22].forEach((dt, i) => {
+  [0, 0.26].forEach((dt) => {
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.type = 'square'; o.frequency.value = i ? 1180 : 880;
+    o.type = 'square'; o.frequency.value = 1000;
     g.gain.setValueAtTime(0.0001, t0 + dt);
-    g.gain.exponentialRampToValueAtTime(0.25, t0 + dt + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.5, t0 + dt + 0.015);
+    g.gain.setValueAtTime(0.5, t0 + dt + 0.14);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.18);
     o.connect(g).connect(audioCtx.destination);
     o.start(t0 + dt); o.stop(t0 + dt + 0.2);
@@ -1244,21 +1293,24 @@ function hzBanner(h, d) {
   clearTimeout(hzVoteTimer);
   el.className = `hz-banner panel hz-${h.type}`;
   const extra = h.maxspeed ? ` · limit ${escapeHtml(h.maxspeed)}` : '';
-  el.innerHTML = `<span class="hz-icon">${t.icon}</span><div><b>${escapeHtml(t.label)}</b><div>${fmtDistance(d, S.imperial)} ahead${extra}</div></div>`;
+  el.innerHTML = `<span class="hz-icon">${hazards.iconHtml(h.type)}</span><div><b>${escapeHtml(t.label)}</b><div>${fmtDistance(d, S.imperial)} ahead${extra}</div></div>`;
+  document.body.classList.add('hz-on');
 }
 
 function hzClear(askAbout) {
   const el = $('hz-banner');
   clearTimeout(hzVoteTimer);
+  document.body.classList.remove('hz-on');
   if (!askAbout || !social.state.profile) { el.className = 'hz-banner panel hidden'; return; }
   const t = hazards.TYPES[askAbout.type];
   el.className = `hz-banner panel hz-${askAbout.type}`;
-  el.innerHTML = `<span class="hz-icon">${t.icon}</span><div><b>${escapeHtml(t.label)}</b><div>Still there?</div></div>
+  document.body.classList.add('hz-on');
+  el.innerHTML = `<span class="hz-icon">${hazards.iconHtml(askAbout.type)}</span><div><b>${escapeHtml(t.label)}</b><div>Still there?</div></div>
     <button class="btn small" id="hz-yes">👍 Yes</button><button class="btn small" id="hz-no">👎 Gone</button>`;
-  const done = (yes) => { hazards.vote(askAbout, yes).catch(() => {}); el.className = 'hz-banner panel hidden'; toast('Thanks!'); };
+  const done = (yes) => { hazards.vote(askAbout, yes).catch(() => {}); el.className = 'hz-banner panel hidden'; document.body.classList.remove('hz-on'); toast('Thanks!'); };
   $('hz-yes').onclick = () => done(true);
   $('hz-no').onclick = () => done(false);
-  hzVoteTimer = setTimeout(() => { el.className = 'hz-banner panel hidden'; }, 15000);
+  hzVoteTimer = setTimeout(() => { el.className = 'hz-banner panel hidden'; document.body.classList.remove('hz-on'); }, 15000);
 }
 
 function hzDetails(h) {
@@ -1269,7 +1321,7 @@ function hzDetails(h) {
     ? 'From OpenStreetMap' + (h.maxspeed ? ` · limit ${escapeHtml(h.maxspeed)}` : '')
     : `Reported ${fmtAgo(Date.now() - h.t)}${reporter ? ' by ' + escapeHtml(reporter) : ''} · ${Object.keys(h.confirms || {}).length} confirmed`;
   openSheet('hazard', `
-    <h2>${t.icon} ${escapeHtml(t.label)}</h2>
+    <h2>${hazards.iconHtml(h.type, 28)} ${escapeHtml(t.label)}</h2>
     <div class="sub">${when}</div>
     ${h.source === 'user' && social.state.profile ? `<div class="row">
       ${mine ? '<button class="btn danger" id="hz-del">Remove my report</button>' : '<button class="btn" id="hz-d-yes">👍 Still there</button><button class="btn" id="hz-d-no">👎 Gone</button>'}
@@ -1288,7 +1340,7 @@ function openReport() {
     <h2>Report here</h2>
     <div class="sub">Everyone on Waybound nearby gets a warning. Reports disappear after 2 hours unless others confirm them.</div>
     <div class="report-grid">
-      ${Object.entries(hazards.TYPES).map(([k, t]) => `<button class="btn report-btn" data-report="${k}"><span>${t.icon}</span>${escapeHtml(t.label)}</button>`).join('')}
+      ${Object.entries(hazards.TYPES).map(([k, t]) => `<button class="btn report-btn" data-report="${k}"><span>${hazards.iconHtml(k, 32)}</span>${escapeHtml(t.label)}</button>`).join('')}
     </div>`);
   document.querySelectorAll('[data-report]').forEach((b) => {
     b.onclick = async () => {
@@ -1304,6 +1356,7 @@ $('btn-report').onclick = () => (S.panel === 'report' ? closeSheet() : openRepor
 
 hazards.setup(map, {
   ui: { banner: hzBanner, clear: hzClear, beep, speak: (text) => speak(text), details: hzDetails },
+  look: () => S.look,
   enabled: () => S.alerts,
   osmEnabled: () => S.osmCams && S.alerts,
 });
