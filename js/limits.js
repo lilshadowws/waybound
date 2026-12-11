@@ -1,0 +1,141 @@
+// Speed limit of the road you are on, from OpenStreetMap (`maxspeed` tags),
+// asked from the Overpass API in one request for the roads around you and then
+// matched locally on every position fix, so it follows you from road to road
+// without a request per fix.
+//
+// - A request covers about 700 m around you and is repeated after you have moved
+//   300 m or more (and at most every 20 s). After a failure it waits 2 minutes.
+// - The road is the closest one to you (within about 25 m), preferring roads that
+//   run the way you are heading. It stays on the same road unless another is
+//   clearly closer, so the number doesn't flicker at junctions.
+// - Values like "50", "30 mph", "AT:urban", "DE:motorway" and
+//   maxspeed:forward/backward are understood. "none", "walk" and untagged roads
+//   mean "unknown": nothing is guessed.
+
+import { CONFIG } from './config.js';
+
+const RADIUS = 700;
+const REFETCH_AT = 300;     // metres moved before asking again
+const MIN_GAP = 20e3;       // ms between requests
+const BACKOFF = 120e3;      // ms after a failed request
+const MATCH_DIST = 25;      // metres from the road
+
+const ROADS = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|' +
+  'motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
+
+const rad = Math.PI / 180;
+
+let ways = [];            // { id, tags, pts: [[lon, lat], ...] }
+let center = null;        // [lon, lat] of the last successful request
+let loading = false;
+let lastTry = 0;
+let failedAt = 0;
+let current = null;       // id of the way we are on
+let enabled = () => true;
+
+export function setup(opts) { if (opts?.enabled) enabled = opts.enabled; }
+
+const flat = (a, b) => {
+  const k = Math.cos(((a[1] + b[1]) / 2) * rad);
+  return [(b[0] - a[0]) * 111320 * k, (b[1] - a[1]) * 110540];
+};
+const dist = (a, b) => Math.hypot(...flat(a, b));
+
+// Parses an OSM maxspeed value into km/h, or null when unknown.
+export function parseMaxspeed(v) {
+  if (v == null) return null;
+  const s = String(v).trim().toLowerCase();
+  let m = /^(\d+(?:\.\d+)?)\s*(mph|km\/h|kmh)?$/.exec(s);
+  if (m) {
+    const n = Number(m[1]);
+    return m[2] === 'mph' ? Math.round(n * 1.609344) : n;
+  }
+  m = /^[a-z]{2}(?:-[a-z0-9]+)?:(urban|rural|motorway|trunk|living_street|walk|zone\d+|nsl_single|nsl_dual)$/.exec(s);
+  if (m) {
+    const k = m[1];
+    if (k === 'urban') return 50;
+    if (k === 'rural' || k === 'nsl_single') return 100;
+    if (k === 'motorway' && !s.startsWith('de')) return 130;
+    if (k === 'trunk') return 100;
+    if (k === 'living_street') return 20;
+    if (k === 'nsl_dual') return 100;
+    if (/^zone\d+$/.test(k)) return Number(k.slice(4));
+  }
+  return null; // none, walk, signals, variable, unknown codes
+}
+
+// The limit for one way, in km/h, given whether you travel along the way's
+// drawn direction (forward) or against it.
+function limitOf(way, forward) {
+  const t = way.tags || {};
+  const directional = forward ? t['maxspeed:forward'] : t['maxspeed:backward'];
+  const v = parseMaxspeed(directional ?? t.maxspeed);
+  if (v != null) return v;
+  return parseMaxspeed(t['zone:maxspeed']);
+}
+
+// Distance from point p to segment a-b (metres) and the segment's bearing.
+function toSegment(p, a, b) {
+  const ab = flat(a, b), ap = flat(a, p);
+  const len2 = ab[0] * ab[0] + ab[1] * ab[1];
+  const t = len2 ? Math.max(0, Math.min(1, (ap[0] * ab[0] + ap[1] * ab[1]) / len2)) : 0;
+  const d = Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t);
+  const brg = (Math.atan2(ab[0], ab[1]) / rad + 360) % 360;
+  return { d, brg };
+}
+
+const angleDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+// Finds the way for a position. Returns { id, kmh } or null.
+export function match(here, course, ownWays = ways, keep = current) {
+  let best = null;
+  for (const w of ownWays) {
+    for (let i = 0; i + 1 < w.pts.length; i++) {
+      const { d, brg } = toSegment(here, w.pts[i], w.pts[i + 1]);
+      if (d > MATCH_DIST) continue;
+      let score = d;
+      let forward = true;
+      if (course != null) {
+        const diff = angleDiff(brg, course);
+        forward = diff <= 90;
+        const along = Math.min(diff, 180 - diff); // roads run both ways
+        if (along > 45) score += 30;               // a crossing road, not the one we are on
+      }
+      if (w.id === keep) score -= 10;              // stick with the road we are on
+      if (!best || score < best.score) best = { score, w, forward };
+    }
+  }
+  if (!best) return null;
+  const kmh = limitOf(best.w, best.forward);
+  return { id: best.w.id, kmh };
+}
+
+async function fetchWays(here) {
+  const query = `[out:json][timeout:15];way(around:${RADIUS},${here[1].toFixed(5)},${here[0].toFixed(5)})` +
+    `["highway"~"^(${ROADS})$"];out tags geom;`;
+  const res = await fetch(CONFIG.overpass, { method: 'POST', body: new URLSearchParams({ data: query }) });
+  if (!res.ok) throw new Error(`Overpass ${res.status}`);
+  const json = await res.json();
+  return json.elements
+    .filter((e) => e.type === 'way' && Array.isArray(e.geometry) && e.geometry.length > 1)
+    .map((e) => ({ id: e.id, tags: e.tags || {}, pts: e.geometry.map((g) => [g.lon, g.lat]) }));
+}
+
+// Call on every position fix. Returns the limit in km/h, or null if unknown.
+export function update(here, course, speed) {
+  if (!enabled() || !here) return null;
+  const now = Date.now();
+  const moving = speed != null && speed > 2;
+  const far = !center || dist(center, here) >= REFETCH_AT;
+  if (moving && far && !loading && now - lastTry >= MIN_GAP && now - failedAt >= BACKOFF) {
+    loading = true; lastTry = now;
+    fetchWays(here).then((w) => { ways = w; center = here; })
+      .catch((err) => { failedAt = Date.now(); console.warn('Speed limits unavailable:', err.message); })
+      .finally(() => { loading = false; });
+  }
+  const m = match(here, course);
+  current = m ? m.id : null;
+  return m ? m.kmh : null;
+}
+
+export function reset() { ways = []; center = null; current = null; }
