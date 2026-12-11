@@ -8,6 +8,7 @@ import {
 } from './geo.js';
 import * as social from './social.js';
 import * as hazards from './hazards.js';
+import { SpeedTracker } from './speed.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -217,17 +218,14 @@ let firstFix = true;
 function onPosition(pos) {
   const { longitude, latitude, speed, heading, accuracy } = pos.coords;
   const here = [longitude, latitude];
-  // Speed: use the device value when it has one, else derive it from the last fix.
-  let v = Number.isFinite(speed) && speed >= 0 ? speed : null;
-  if (v === null && prevFix) {
-    const dt = (pos.timestamp - prevFix.t) / 1000;
-    if (dt > 0.5 && dt < 30) v = distance(prevFix.p, here) / dt;
-  }
-  if (prevFix && distance(prevFix.p, here) > Math.max(3, accuracy / 4)) S.course = bearing(prevFix.p, here);
-  if (Number.isFinite(heading) && v !== null && v > 1) S.course = heading;
-  prevFix = { p: here, t: pos.timestamp };
+  // Speed: filtered and smoothed (see speed.js).
+  S.speed = speedTracker.update(pos);
+  // Direction of travel: device heading when moving, else from real movement
+  // (more than the GPS error), never from jitter while standing still.
+  if (Number.isFinite(heading) && S.speed > 1.5) S.course = heading;
+  else if (prevFix && accuracy < 35 && distance(prevFix.p, here) > Math.max(8, accuracy)) S.course = bearing(prevFix.p, here);
+  if (!prevFix || accuracy < 35 && distance(prevFix.p, here) > Math.max(8, accuracy)) prevFix = { p: here, t: pos.timestamp };
   S.pos = pos; S.here = here;
-  S.speed = v === null ? null : (S.speed === null ? v : S.speed * 0.4 + v * 0.6);
   renderSpeed();
 
   meMarker.setLngLat(here);
@@ -254,6 +252,14 @@ function renderSpeed() {
   el.textContent = v < 1 ? '0' : Math.round(v);
 }
 
+const speedTracker = new SpeedTracker();
+// When fixes stop arriving (standing still, tunnel), ease the display to 0.
+setInterval(() => {
+  const before = S.speed;
+  S.speed = speedTracker.tick();
+  if (S.speed !== before) renderSpeed();
+}, 1000);
+
 $('speed').onclick = () => {
   S.imperial = !S.imperial;
   store.set('imperial', S.imperial);
@@ -270,7 +276,7 @@ function startGeolocation() {
       toast('Location is blocked. Allow it in your browser settings to see your speed and route from here.');
       watchId = null;
     }
-  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
 
 $('btn-locate').onclick = () => {
