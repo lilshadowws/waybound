@@ -9,6 +9,7 @@ import {
 import * as social from './social.js';
 import * as hazards from './hazards.js';
 import { SpeedTracker } from './speed.js';
+import { createBlocks } from './blocks.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -63,6 +64,7 @@ const map = new maplibregl.Map({
   dragRotate: true,
   pitchWithRotate: true,
 });
+createBlocks(map);
 map.addControl(new maplibregl.ScaleControl({ unit: S.imperial ? 'imperial' : 'metric' }), 'bottom-right');
 
 map.on('styleimagemissing', (e) => {
