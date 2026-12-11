@@ -8,7 +8,7 @@ It looks like a normal maps app, and one tap switches it to a **block look** ins
 
 | Your ask | Status |
 | --- | --- |
-| 1. Normal map with a toggle to a Minecraft-style look | ✅ "Normal / Block" button. The block look uses pixel-art textures (grass, water, leaves), pixel-art place icons, and buildings stacked in 3 m blocks with windows, roofs and materials that vary by building: timber and brick houses with tiled roofs, stone blocks, glass towers. Windows light up at night. Text stays smooth and everything is drawn at full screen resolution. |
+| 1. Normal map with a toggle to a Minecraft-style look | ✅ "Normal / Block" button. The block look uses pixel-art textures (grass, water, leaves), pixel-art place icons, and buildings stacked in 3 m blocks whose walls are picked by height and footprint size (timber huts, brick houses, concrete halls, stone apartment blocks, glass towers), with stepped tiled roofs on houses and blocks of flats and flat roofs with a rooftop housing on towers and halls. Windows light up at night. Text stays smooth and everything is drawn at full screen resolution. |
 | 2. Navigate your city and look up places | ✅ Search for places, addresses and categories (biased to where you are), tap labels on the map, or long-press anywhere to drop a pin. |
 | 3. Use it in the car, ideally via CarPlay | ✅ Driving mode on the phone: heading-up 3D camera, turn arrows, spoken directions, automatic re-routing, screen stays on. ⏳ **CarPlay is not possible for a web app** (see below). |
 | 4. Day and night theme | ✅ Auto (switches at sunset and sunrise for your location), Day, or Night. Map and UI both change. |
@@ -37,6 +37,7 @@ index.html            app shell
 css/app.css           UI, day/night and block styling
 js/app.js             map, search, routing UI, navigation, speed, theme, friends UI
 js/style.js           map style for normal/block × day/night, pixel textures
+js/blocks.js          block-mode buildings: splits tile buildings, picks walls, builds roofs
 js/routing.js         all transport modes, turn instructions
 js/search.js          place search
 js/social.js          sign-in, friends, live locations, parties (Firebase)
