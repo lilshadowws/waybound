@@ -5,8 +5,9 @@
 // block of flats. Here each polygon is split out and measured, and gets:
 //   - walls picked by height and footprint size (timber huts, brick houses,
 //     big low halls, stone apartment blocks, glass towers);
-//   - a roof shaped to its size: stepped roofs on houses, flat gravel roofs
-//     with a stair/lift housing on bigger buildings.
+//   - a roof shaped to its size: stepped tiled roofs on houses and blocks of
+//     flats (red tiles when low, slate when taller), flat gravel roofs with a
+//     stair/lift housing on towers and big halls.
 // The result feeds the 'wb-blocks' GeoJSON source that the block style draws.
 
 const SOURCE = 'wb-blocks';
@@ -56,8 +57,54 @@ function inside(pt, r) {
 
 const scaleRing = (r, c, s) => r.map(([x, y]) => [c[0] + (x - c[0]) * s, c[1] + (y - c[1]) * s]);
 
+// Even-odd test against all rings of a polygon.
+function insidePoly(pt, rings) {
+  let c = false;
+  for (const r of rings) if (inside(pt, r)) c = !c;
+  return c;
+}
+
+// Drops repeated points and the closing point.
+function openRing(r) {
+  const out = [];
+  for (const p of r) {
+    const q = out[out.length - 1];
+    if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.05) out.push(p);
+  }
+  const f = out[0], l = out[out.length - 1];
+  if (out.length > 1 && Math.hypot(f[0] - l[0], f[1] - l[1]) <= 0.05) out.pop();
+  return out;
+}
+
+// Moves every edge of an open ring d metres to its left (into the building
+// when outer rings run counter-clockwise and holes clockwise). Returns null
+// when the ring collapses, i.e. an edge flips round or a corner leaves the
+// building: that is where the roof reaches its ridge.
+function offsetRing(r, d, rings) {
+  const n = r.length;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = r[(i - 1 + n) % n], p1 = r[i], p2 = r[(i + 1) % n];
+    let ax = p1[0] - p0[0], ay = p1[1] - p0[1], bx = p2[0] - p1[0], by = p2[1] - p1[1];
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    ax /= la; ay /= la; bx /= lb; by /= lb;
+    const n1 = [-ay, ax], n2 = [-by, bx];
+    const k = Math.max(0.35, 1 + n1[0] * n2[0] + n1[1] * n2[1]); // limits spikes at sharp corners
+    const q = [p1[0] + ((n1[0] + n2[0]) * d) / k, p1[1] + ((n1[1] + n2[1]) * d) / k];
+    if (!insidePoly(q, rings)) return null;
+    out.push(q);
+  }
+  for (let i = 0; i < n; i++) {
+    const a0 = r[i], a1 = r[(i + 1) % n], b0 = out[i], b1 = out[(i + 1) % n];
+    if ((a1[0] - a0[0]) * (b1[0] - b0[0]) + (a1[1] - a0[1]) * (b1[1] - b0[1]) <= 0) return null;
+  }
+  return out;
+}
+
+const close = (r) => [...r, r[0]];
+
 // A ring shrunk toward its centre stays inside the outline when every shrunk
-// corner is inside it (true for the boxy shapes houses mostly have).
+// corner is inside it (true for the boxy shapes buildings mostly have).
 function fits(r, c, scales) {
   for (const s of scales) {
     for (const p of scaleRing(r, c, s)) if (!inside(p, r)) return false;
@@ -105,20 +152,30 @@ export function blockFeatures(poly, props) {
   const simple = poly.length === 1 && !clipped && outer.length <= 40;
   const c = simple ? centroid(om) : null;
 
-  // Houses: a stepped roof, like stairs blocks rising to a ridge.
-  if (c && area <= 650 && top <= 21) {
-    const half = (2 * area) / ringPerimeter(om); // about half the building's width
-    const steps = Math.max(1, Math.min(4, Math.round(half / 1.6)));
-    const scales = [];
-    for (let i = 1; i <= steps; i++) scales.push(1 - (0.78 * i) / steps);
-    if (fits(om, c, [scales[0], scales[scales.length - 1]])) {
+  // Pitched roofs on houses and blocks of flats: rings of roof tiles, each
+  // set further in and one step higher, up to the ridge. Courtyard blocks
+  // work too: their courtyard edges step inward into the building as well.
+  const wall = out[0].properties.t;
+  if (!clipped && top <= 30 && wall !== 'hall' && poly.length <= 30) {
+    const rings = poly.map((r, i) => {
+      const m = openRing(toM(r));
+      const ccw = ringArea(m) > 0;
+      return (i === 0) === ccw ? m : m.reverse();
+    });
+    const closedM = rings.map(close);
+    const half = (2 * area) / closedM.reduce((s, r) => s + ringPerimeter(r), 0);
+    const maxSteps = Math.min(5, Math.floor(half / 1.4));
+    if (rings.every((r) => r.length >= 3) && maxSteps >= 1) {
+      const roofT = top > 15 ? 'slate' : 'tile';
       const dh = 1.1;
-      add('edge', top, top + 0.5, [outer]); // eaves
+      add('edge', top, top + 0.5, poly); // eaves
       let z = top + 0.5;
-      add('tile', z, z + dh, [outer]);
+      add(roofT, z, z + dh, poly);
       z += dh;
-      for (const s of scales) {
-        add('tile', z, z + dh, [toLL(scaleRing(om, c, s))]);
+      for (let i = 1; i <= maxSteps; i++) {
+        const level = rings.map((r) => offsetRing(r, 1.4 * i, closedM));
+        if (level.some((r) => !r)) break; // reached the ridge
+        add(roofT, z, z + dh, level.map((r) => toLL(close(r))));
         z += dh;
       }
       return out;

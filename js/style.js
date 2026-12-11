@@ -36,7 +36,7 @@ const PALETTES = {
       hospital: '#c9c3b5', school: '#b5a27a', cemetery: '#5f7f4a', pitch: '#7fbf5a', aeroway: '#8f8f8f',
       building: '#8f8f8f', buildingOutline: '#5e4a2b', extrusion: '#b08a52',
       wallplank: '#b08a52', wallbrick: '#9c4a3a', wallstone: '#8c8c8c', wallquartz: '#e6e1d6',
-      rooftile: '#7a3b2e', roofslab: '#9d9d9d', wallhall: '#a7a49c', roofedge: '#5b5b5b', roofbox: '#b9b6ae',
+      rooftile: '#7a3b2e', roofslab: '#9d9d9d', wallhall: '#a7a49c', roofedge: '#5b5b5b', roofbox: '#b9b6ae', roofslate: '#56606e',
       motorway: '#6e6e6e', motorwayCase: '#3e3e3e', trunk: '#787878', trunkCase: '#444444',
       primary: '#8a8a8a', primaryCase: '#4c4c4c', secondary: '#9a9a9a', secondaryCase: '#555555',
       minor: '#a89f91', minorCase: '#6b6357', service: '#b3a994', path: '#9b7348', rail: '#5b4a36',
@@ -49,7 +49,7 @@ const PALETTES = {
       hospital: '#3c3a37', school: '#3a3426', cemetery: '#1f2c19', pitch: '#253d1c', aeroway: '#2d2d31',
       building: '#3a3a3e', buildingOutline: '#1c160d', extrusion: '#4a3a22',
       wallplank: '#4d3c24', wallbrick: '#45231c', wallstone: '#3d3d40', wallquartz: '#5c5a55',
-      rooftile: '#3a1e18', roofslab: '#444448', wallhall: '#424140', roofedge: '#2a2a2c', roofbox: '#4e4d4a',
+      rooftile: '#3a1e18', roofslab: '#444448', wallhall: '#424140', roofedge: '#2a2a2c', roofbox: '#4e4d4a', roofslate: '#262b33',
       motorway: '#3a3a3d', motorwayCase: '#1b1b1d', trunk: '#3f3f42', trunkCase: '#1d1d1f',
       primary: '#454548', primaryCase: '#202022', secondary: '#4c4c50', secondaryCase: '#232325',
       minor: '#4a463f', minorCase: '#28251f', service: '#4f4a42', path: '#4a3722', rail: '#2a2219',
@@ -223,15 +223,16 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
   if (buildings3d && block) {
     // Block buildings come from the 'wb-blocks' source, which js/blocks.js
     // fills from the tile buildings: each building gets walls picked by its
-    // height and footprint size, and a roof shaped to its size (stepped roofs
-    // on houses, flat roofs with a rooftop block on bigger buildings).
+    // height and footprint size, and a roof shaped to its size (stepped tiled
+    // roofs on houses and blocks of flats, flat roofs with a rooftop housing on
+    // towers and halls).
     const tex = (k) => textureId(k, p[k]);
     layers.push({
       id: 'building-3d', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 14,
       paint: {
         'fill-extrusion-pattern': ['match', ['get', 't'],
           'plank', tex('wallplank'), 'brick', tex('wallbrick'), 'stone', tex('wallstone'),
-          'hall', tex('wallhall'), 'quartz', tex('wallquartz'), 'tile', tex('rooftile'),
+          'hall', tex('wallhall'), 'quartz', tex('wallquartz'), 'tile', tex('rooftile'), 'slate', tex('roofslate'),
           'edge', tex('roofedge'), 'box', tex('roofbox'), tex('roofslab')],
         'fill-extrusion-height': ['get', 'top'],
         'fill-extrusion-base': ['get', 'base'],

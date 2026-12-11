@@ -265,7 +265,7 @@ function mulberry32(seed) {
 // Returns a function (x, y) -> [r, g, b] for a 16x16 tile.
 function painter(kind, base, rand) {
   const [r0, g0, b0] = hex(base);
-  const night = (r0 + g0 + b0) / 3 < 100; // night palettes are dark: light the windows
+  const night = Math.max(r0, g0, b0) < 120; // night palettes are dark: light the windows
   const tone = (f) => [r0 * f, g0 * f, b0 * f];
   const noise = (amt) => 1 + (rand() - 0.5) * amt;
   const glass = (x, y) => {
@@ -352,7 +352,7 @@ const TEXTURE_KINDS = {
   industrial: 'cobble', commercial: 'planks', hospital: 'bricks', school: 'planks', cemetery: 'noise',
   pitch: 'noise', aeroway: 'cobble', water: 'water', building: 'roofslab', extrusion: 'bricks', road: 'cobble',
   wallplank: 'wallplank', wallbrick: 'wallbrick', wallstone: 'wallstone', wallquartz: 'wallquartz',
-  rooftile: 'rooftile', roofslab: 'roofslab', wallhall: 'wallhall', roofedge: 'roofedge', roofbox: 'roofbox',
+  rooftile: 'rooftile', roofslab: 'roofslab', wallhall: 'wallhall', roofedge: 'roofedge', roofbox: 'roofbox', roofslate: 'rooftile',
 };
 
 // Texture size in texels (width, height); everything else is 16 x 16.
