@@ -37,6 +37,9 @@ const S = {
   course: null,       // degrees, from movement
   speed: null,        // m/s
   follow: false,
+  autoDrive: store.get('autoDrive', true), // switch to drive mode when fast movement is detected
+  drive: false,       // drive mode: follow, heading-up, close and tilted
+  driveFree: false,   // the user moved the map, so the drive camera waits for the locate button
   place: null,        // selected place { title, subtitle, coord }
   results: {},        // mode -> routes | Error | 'loading'
   selected: null,     // { mode, alternative }
@@ -300,7 +303,9 @@ function onPosition(pos) {
     if (!lastView || S.follow) { map.jumpTo({ center: here, zoom: 15 }); }
   }
   if (S.nav) navUpdate();
+  else if (S.drive && !S.driveFree) driveCamera();
   else if (S.follow) map.easeTo({ center: here, duration: 800 });
+  driveWatch(); // after the camera, so ending drive mode can reset it
   social.publishLocation(pos).catch(() => {});
   hazards.check({ here, course: S.course, speed: S.speed, nav: S.nav });
 }
@@ -318,6 +323,7 @@ setInterval(() => {
   const before = S.speed;
   S.speed = speedTracker.tick();
   if (S.speed !== before) renderSpeed();
+  driveWatch();
 }, 1000);
 
 $('speed').onclick = () => {
@@ -342,14 +348,107 @@ function startGeolocation() {
 $('btn-locate').onclick = () => {
   startGeolocation();
   S.follow = true;
+  S.driveFree = false;
   $('btn-locate').classList.add('following');
-  if (S.here) map.flyTo({ center: S.here, zoom: Math.max(map.getZoom(), 15), duration: 900 });
+  if (S.nav) { S.nav.free = false; if (S.here) navUpdate(); }
+  else if (S.drive && S.here) driveCamera();
+  else if (S.here) map.flyTo({ center: S.here, zoom: Math.max(map.getZoom(), 15), duration: 900 });
   else toast('Finding your location…');
 };
+// The user takes the camera (drag, pinch or rotate by hand): following pauses
+// until the locate button is tapped.
 map.on('dragstart', () => {
-  if (S.follow && !S.nav) { S.follow = false; $('btn-locate').classList.remove('following'); }
+  if (S.drive) { S.driveFree = true; S.follow = false; $('btn-locate').classList.remove('following'); }
+  else if (S.follow && !S.nav) { S.follow = false; $('btn-locate').classList.remove('following'); }
   if (S.nav) S.nav.free = true;
 });
+for (const ev of ['zoomstart', 'rotatestart', 'pitchstart']) {
+  map.on(ev, (e) => { if (e.originalEvent && S.drive && !S.nav) { S.driveFree = true; S.follow = false; $('btn-locate').classList.remove('following'); } });
+}
+
+// ---------------------------------------------------------------------------
+// Drive mode: switches on by itself when you move fast, and gives a close,
+// tilted view that points where you are going.
+// ---------------------------------------------------------------------------
+const DRIVE_ON_SPEED = 30 / 3.6;  // m/s, about 30 km/h, held for DRIVE_ON_FOR
+const DRIVE_ON_FOR = 6000;        // ms
+const DRIVE_OFF_SPEED = 8 / 3.6;  // below this for DRIVE_OFF_FOR the trip is over
+const DRIVE_OFF_FOR = 60000;      // ms; long enough for a red light
+let fastSince = 0, slowSince = 0, driveSuppressed = false;
+
+function driveWatch(now = Date.now()) {
+  const v = S.speed;
+  if (v !== null && v >= DRIVE_ON_SPEED) {
+    slowSince = 0;
+    fastSince = fastSince || now;
+    // Not on a train or bus; and not again after you left drive mode by hand
+    // until you have actually stopped.
+    if (!S.drive && S.autoDrive && !driveSuppressed && now - fastSince >= DRIVE_ON_FOR && !(S.nav && S.nav.mode === 'transit')) startDrive(true);
+    return;
+  }
+  fastSince = 0;
+  if (v === null || v < DRIVE_OFF_SPEED) {
+    slowSince = slowSince || now;
+    if (now - slowSince > 5000) driveSuppressed = false;
+    if (S.drive && !S.nav && now - slowSince >= DRIVE_OFF_FOR) endDrive();
+  } else slowSince = 0; // in between: keep what we have (hysteresis)
+}
+
+function driveCamera(heading) {
+  if (!S.here) return;
+  const kmh = (S.speed || 0) * 3.6;
+  // Close when slow, a little further out the faster you go (18 down to 16.2).
+  const zoom = Math.round((18 - Math.min(kmh, 130) / 130 * 1.8) * 10) / 10;
+  const b = heading ?? (S.speed > 2 && S.course !== null ? S.course : map.getBearing());
+  map.setPadding({ top: window.innerHeight * 0.45, bottom: 0, left: 0, right: 0 });
+  map.easeTo({ center: S.here, bearing: b, pitch: 60, zoom, duration: 900 });
+}
+
+function startDrive(auto) {
+  if (S.drive) return;
+  S.drive = true; S.driveFree = false; S.follow = true;
+  document.body.classList.add('driving');
+  $('btn-locate').classList.add('following');
+  if (!S.nav) driveCamera();
+  if (auto) {
+    toast('Drive mode on: closer view in your direction of travel.', {
+      label: 'Turn off auto',
+      run: () => { S.autoDrive = false; store.set('autoDrive', false); endDrive(true); toast('Auto drive mode is off. You can turn it on in More.'); },
+    }, 3200);
+  }
+}
+
+function endDrive(byUser) {
+  if (!S.drive) return;
+  S.drive = false; S.driveFree = false;
+  if (byUser) driveSuppressed = true;
+  document.body.classList.remove('driving');
+  if (!S.nav) {
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    map.easeTo({ pitch: 0, bearing: 0, duration: 800 });
+  }
+}
+$('drive-exit').onclick = () => endDrive(true);
+
+// While you drive, tapping the screen is allowed but gets a short reminder.
+let roadAlertTimer = 0, roadAlertAt = 0;
+function isDriving() {
+  const kmh = (S.speed || 0) * 3.6;
+  return kmh > 15 && (S.drive || S.nav?.mode === 'car');
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!isDriving()) return;
+  const t = e.target;
+  if (!t.closest || t.closest('#map, #road-alert, [data-safe]')) return;
+  if (!t.closest('button, a, input, select, textarea, .panel, .fab, .sheet, #speed')) return;
+  const now = Date.now();
+  if (now - roadAlertAt < 6000) return;
+  roadAlertAt = now;
+  const el = $('road-alert');
+  el.classList.remove('hidden');
+  clearTimeout(roadAlertTimer);
+  roadAlertTimer = setTimeout(() => el.classList.add('hidden'), 2500);
+}, { capture: true, passive: true });
 
 // ---------------------------------------------------------------------------
 // Search
@@ -715,8 +814,11 @@ async function navUpdate() {
     const ahead = Math.min(n.geometry.length - 1, near.index + 1);
     const routeBearing = bearing(S.here, n.geometry[ahead]);
     const heading = S.speed > 2 && S.course !== null ? S.course : routeBearing;
-    map.setPadding({ top: window.innerHeight * 0.35, bottom: 0, left: 0, right: 0 });
-    map.easeTo({ center: S.here, bearing: heading, pitch: 55, zoom: S.speed > 20 ? 15.5 : 17, duration: 900 });
+    if (n.route.mode === 'car') driveCamera(heading);
+    else {
+      map.setPadding({ top: window.innerHeight * 0.35, bottom: 0, left: 0, right: 0 });
+      map.easeTo({ center: S.here, bearing: heading, pitch: 55, zoom: 17, duration: 900 });
+    }
   }
 
   if (n.route.mode === 'transit') {
@@ -1072,6 +1174,7 @@ function renderSettings() {
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
     <div class="setting"><span>3D buildings</span><div class="seg"><button data-3d="1" class="${S.buildings3d ? 'on' : ''}">On</button><button data-3d="0" class="${S.buildings3d ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
+    <div class="setting"><span>Auto drive mode (close view when you drive)</span><div class="seg"><button data-autodrive="1" class="${S.autoDrive ? 'on' : ''}">On</button><button data-autodrive="0" class="${S.autoDrive ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Voice guidance</span><div class="seg"><button data-voice="1" class="${S.voice ? 'on' : ''}">On</button><button data-voice="0" class="${S.voice ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Speed trap alerts</span><div class="seg"><button data-alerts="1" class="${S.alerts ? 'on' : ''}">On</button><button data-alerts="0" class="${S.alerts ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Fixed cameras from OpenStreetMap</span><div class="seg"><button data-osm="1" class="${S.osmCams ? 'on' : ''}">On</button><button data-osm="0" class="${S.osmCams ? '' : 'on'}">Off</button></div></div>
@@ -1087,6 +1190,7 @@ function renderSettings() {
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });
   document.querySelectorAll('[data-alerts]').forEach((b) => { b.onclick = () => { S.alerts = b.dataset.alerts === '1'; store.set('alerts', S.alerts); if (!S.alerts) hzClear(); renderSettings(); }; });
   document.querySelectorAll('[data-osm]').forEach((b) => { b.onclick = () => { S.osmCams = b.dataset.osm === '1'; store.set('osmCams', S.osmCams); hazards.loadOsm(S.here); renderSettings(); }; });
+  document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (!S.autoDrive && S.drive) endDrive(true); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
 }
