@@ -11,6 +11,8 @@ import * as hazards from './hazards.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { loadSprite, badgeImage } from './badges.js';
+import { LOOKS, LOOK_GROUPS, THEMES, isLook } from './themes.js';
+import { drawPreview } from './previews.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -22,7 +24,7 @@ const store = {
 // State
 // ---------------------------------------------------------------------------
 const S = {
-  look: store.get('look', 'block'),         // 'block' | 'normal' | 'satellite'
+  look: (() => { const l = store.get('look', 'block'); return isLook(l) ? l : 'block'; })(), // see LOOKS in themes.js
   themeMode: store.get('themeMode', 'auto'), // 'auto' | 'day' | 'night'
   theme: 'day',                              // effective theme
   buildings3d: store.get('buildings3d', true),
@@ -82,8 +84,8 @@ map.on('styleimagemissing', (e) => {
 function addDot() {
   if (map.hasImage('wb-dot')) return;
   const size = 14, data = new Uint8Array(size * size * 4);
-  const p = palette(S.look, S.theme);
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(p.poi.slice(i, i + 2), 16));
+  const dot = (THEMES[S.look] && THEMES[S.look].dot) || palette(S.look, S.theme).poi;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(dot.slice(i, i + 2), 16));
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const d = S.look === 'block' ? Math.max(Math.abs(x - 6.5), Math.abs(y - 6.5)) : Math.hypot(x - 6.5, y - 6.5);
     const i = (y * size + x) * 4;
@@ -113,13 +115,21 @@ map.on('moveend', () => {
   store.set('view', { center: map.getCenter().toArray(), zoom: map.getZoom() });
 });
 
+// Body classes drive the app chrome: night, and one class per look (t-<look>).
+function setBodyClasses() {
+  const b = document.body;
+  b.classList.toggle('night', S.theme === 'night');
+  b.classList.toggle('block', S.look === 'block');
+  for (const c of [...b.classList]) if (c.startsWith('t-')) b.classList.remove(c);
+  b.classList.add('t-' + S.look);
+}
+
 function applyStyle() {
-  document.body.classList.toggle('night', S.theme === 'night');
-  document.body.classList.toggle('block', S.look === 'block');
+  setBodyClasses();
   map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false });
   updateFabs();
-  const meta = document.querySelectorAll('meta[name="theme-color"]');
-  meta.forEach((m) => m.setAttribute('content', S.theme === 'night' ? '#1a1d24' : '#f3f0ea'));
+  const bg = S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', bg));
 }
 
 function refreshTheme() {
@@ -131,32 +141,47 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshThe
 
 function updateFabs() {
   const look = $('btn-look');
-  const LOOKS = { block: ['▦', 'Block'], normal: ['🗺', 'Normal'], satellite: ['🛰', 'Satellite'] };
-  const [icon, label] = LOOKS[S.look] || LOOKS.block;
-  look.querySelector('.fab-label').textContent = label;
-  look.querySelector('.fab-icon').textContent = icon;
+  look.querySelector('.fab-label').textContent = LOOKS[S.look].short;
+  look.querySelector('.fab-icon').textContent = LOOKS[S.look].icon;
   document.querySelectorAll('#look-menu [data-look]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.look === S.look)));
   const th = $('btn-theme');
   th.querySelector('.fab-icon').textContent = S.themeMode === 'auto' ? '◐' : S.themeMode === 'day' ? '☀' : '☾';
   th.querySelector('.fab-label').textContent = S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night';
   $('speed-unit').textContent = S.imperial ? 'mph' : 'km/h';
 }
-document.body.classList.toggle('night', S.theme === 'night');
-document.body.classList.toggle('block', S.look === 'block');
+setBodyClasses();
 updateFabs();
 
-// Map style menu: Block, Normal, Satellite.
+// Map style menu: grouped preview tiles (Classic, Game worlds). The previews
+// are drawn when the menu opens, in the current day or night colours.
+const lookMenu = $('look-menu');
+lookMenu.innerHTML = LOOK_GROUPS.map((g) => `
+  <div class="lm-title">${g.title}</div>
+  <div class="lm-grid">${g.looks.map((id) => `
+    <button role="menuitemradio" data-look="${id}" title="${escapeHtml(LOOKS[id].blurb)}" aria-label="${escapeHtml(LOOKS[id].name)}">
+      <canvas></canvas><span>${escapeHtml(LOOKS[id].name)}</span>
+    </button>`).join('')}
+  </div>`).join('');
+let previewKey = '';
+function drawPreviews() {
+  const key = S.theme;
+  if (key === previewKey) return;
+  previewKey = key;
+  lookMenu.querySelectorAll('[data-look]').forEach((b) => drawPreview(b.querySelector('canvas'), b.dataset.look, S.theme));
+}
 function setLookMenu(open) {
-  $('look-menu').classList.toggle('hidden', !open);
+  if (open) drawPreviews();
+  lookMenu.classList.toggle('hidden', !open);
   $('btn-look').parentElement.classList.toggle('menu-open', open);
   $('btn-look').setAttribute('aria-expanded', String(open));
+  if (open) lookMenu.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' });
 }
 $('btn-look').onclick = (e) => {
   e.stopPropagation();
   store.set('lookHintSeen', true);
-  setLookMenu($('look-menu').classList.contains('hidden'));
+  setLookMenu(lookMenu.classList.contains('hidden'));
 };
-$('look-menu').onclick = (e) => {
+lookMenu.onclick = (e) => {
   e.stopPropagation();
   const b = e.target.closest('[data-look]');
   if (!b) return;
@@ -168,6 +193,7 @@ $('look-menu').onclick = (e) => {
 };
 document.addEventListener('click', () => setLookMenu(false));
 map.on('movestart', () => setLookMenu(false));
+updateFabs();
 $('btn-theme').onclick = () => {
   S.themeMode = { auto: 'day', day: 'night', night: 'auto' }[S.themeMode];
   store.set('themeMode', S.themeMode);
@@ -1042,7 +1068,7 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 function renderSettings() {
   openSheet('settings', `
     <h2>Settings</h2>
-    <div class="setting"><span>Look</span><div class="seg"><button data-look="normal" class="${S.look === 'normal' ? 'on' : ''}">Normal</button><button data-look="block" class="${S.look === 'block' ? 'on' : ''}">Block</button><button data-look="satellite" class="${S.look === 'satellite' ? 'on' : ''}">Satellite</button></div></div>
+    <div class="setting"><span>Map style</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
     <div class="setting"><span>3D buildings</span><div class="seg"><button data-3d="1" class="${S.buildings3d ? 'on' : ''}">On</button><button data-3d="0" class="${S.buildings3d ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
@@ -1055,7 +1081,7 @@ function renderSettings() {
     <h3>About</h3>
     <p class="note">Map data © OpenStreetMap contributors, tiles by OpenFreeMap, search by Photon, routes by OSRM (FOSSGIS) and Transitous. Long-press the map to drop a pin. Tap the speed to switch units.</p>
     ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}`);
-  document.querySelectorAll('#sheet [data-look]').forEach((b) => { b.onclick = () => { S.look = b.dataset.look; store.set('look', S.look); applyStyle(); renderSettings(); }; });
+  $('open-looks').onclick = (e) => { e.stopPropagation(); setLookMenu(true); };
   document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });

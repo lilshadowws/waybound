@@ -120,15 +120,28 @@ export function wallKind(top, area) {
   return 'brick';
 }
 
-// Builds the block features for one polygon (rings in lon/lat).
-// Roof proportions: chunky block steps, or fine steps that read as a slope.
+// Roof and height rules per look.
+//   inset, rise, eaves, maxSteps  stepped roofs: how far each ring moves in,
+//                                 how high each step is, the eaves trim, and
+//                                 the most steps
+//   pitchedMax                    tallest building (m) that gets a pitched roof
+//   snap                          heights in whole 3 m blocks
+//   slab, box, parapet            flat roofs: cap, rooftop housing, rim trim
 const SHAPE = {
-  block: { inset: 1.4, rise: 1.1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2.6 },
-  normal: { inset: 0.6, rise: 0.4, eaves: 0.3, maxSteps: 10, slab: 0.3, box: 2.4 },
+  block: { inset: 1.4, rise: 1.1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2.6, pitchedMax: 30, snap: true },
+  normal: { inset: 0.6, rise: 0.4, eaves: 0.3, maxSteps: 10, slab: 0.3, box: 2.4, pitchedMax: 30 },
+  la: { inset: 1.0, rise: 0.3, eaves: 0.3, maxSteps: 4, slab: 0.3, box: 2.6, pitchedMax: 12 }, // low roofs, flat towers
+  souls: { inset: 0.8, rise: 1.0, eaves: 0.4, maxSteps: 9, slab: 0.4, box: 2.6, pitchedMax: 40 }, // steep gothic roofs
+  cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
+  west: { inset: 0.9, rise: 0.3, eaves: 0.4, maxSteps: 3, slab: 0.3, box: 1.6, pitchedMax: 14 }, // shallow shingle roofs
+  kart: { inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 24 }, // chunky hip roofs
+  lego: { inset: 1.4, rise: 1.0, eaves: 0.4, maxSteps: 5, slab: 0.4, box: 1.2, pitchedMax: 24, snap: true }, // stepped slope bricks
 };
 
+// Builds the block features for one polygon (rings in lon/lat).
+
 export function blockFeatures(poly, props, look = 'block') {
-  const S = SHAPE[look] || SHAPE.block;
+  const S = SHAPE[look] || SHAPE.normal;
   const outer = poly[0];
   if (!outer || outer.length < 4) return [];
   const lon0 = outer[0][0], lat0 = outer[0][1];
@@ -143,9 +156,9 @@ export function blockFeatures(poly, props, look = 'block') {
 
   const h = Number(props.render_height ?? 6) || 6;
   const minH = Number(props.render_min_height ?? 0) || 0;
-  // Block look: heights snap to whole 3 m blocks.
-  const top = look === 'block' ? BLOCK * Math.max(1, Math.ceil(h / BLOCK)) : Math.max(3, h);
-  let base = look === 'block' ? BLOCK * Math.floor(minH / BLOCK) : minH;
+  // Block-style looks: heights snap to whole 3 m blocks.
+  const top = S.snap ? BLOCK * Math.max(1, Math.ceil(h / BLOCK)) : Math.max(3, h);
+  let base = S.snap ? BLOCK * Math.floor(minH / BLOCK) : minH;
   if (base >= top) base = Math.max(0, top - BLOCK);
 
   const out = [];
@@ -164,7 +177,7 @@ export function blockFeatures(poly, props, look = 'block') {
   // set further in and one step higher, up to the ridge. Courtyard blocks
   // work too: their courtyard edges step inward into the building as well.
   const wall = out[0].properties.t;
-  if (!clipped && top <= 30 && wall !== 'hall' && poly.length <= 30) {
+  if (!clipped && top <= S.pitchedMax && wall !== 'hall' && poly.length <= 30) {
     const rings = poly.map((r, i) => {
       const m = openRing(toM(r));
       const ccw = ringArea(m) > 0;
@@ -193,6 +206,12 @@ export function blockFeatures(poly, props, look = 'block') {
   // Everything else: a flat roof with a parapet line, plus a stair or lift
   // housing on top of mid-size and large buildings.
   add('slab', top, top + S.slab, poly);
+  if (S.parapet && c && poly.length === 1) {
+    // A rim around the roof edge (neon trim): outline ring with the inside cut out.
+    const m = openRing(om);
+    const rim = offsetRing(ringArea(m) > 0 ? m : m.slice().reverse(), 0.9, [close(m)]);
+    if (rim) add('edge', top + S.slab, top + S.slab + S.parapet, [outer, toLL(close(rim))]);
+  }
   if (c && area >= 300 && fits(om, c, [0.2])) {
     const s = Math.min(0.3, Math.sqrt(60 / area)); // about 60 m² of housing
     add('box', top + S.slab, top + S.slab + S.box, [toLL(scaleRing(om, c, s))]);
@@ -207,7 +226,7 @@ export function blockFeatures(poly, props, look = 'block') {
 const MAX_SLOTS = 32;
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
-// look() tells which look the map shows ('block' or 'normal').
+// look() tells which look the map shows (a key of SHAPE).
 export function createBlocks(map, look = () => 'block') {
   const cache = new Map(); // polygon key -> features (per look)
   const tiles = new Map(); // tile key -> { slot, sig, data, look, used }

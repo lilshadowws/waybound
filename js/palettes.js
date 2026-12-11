@@ -1,0 +1,58 @@
+// Colour tables for the normal and block looks (the game-inspired looks are in themes.js).
+export const PALETTES = {
+  normal: {
+    day: {
+      bg: '#f3f0ea', water: '#a9d3f0', waterLine: '#8cc0e6', park: '#cde8c0', wood: '#b6d9a4',
+      grass: '#d8ecc9', sand: '#f2e8c4', residential: '#ede8e1', industrial: '#e8e0e6', commercial: '#f4e4e1',
+      hospital: '#f6dede', school: '#f3edd3', cemetery: '#d6e3cf', pitch: '#bfe3b4', aeroway: '#e4e1ea',
+      building: '#dcd5cb', buildingOutline: '#cbc2b6', extrusion: '#e2dbd1',
+      motorway: '#f6ad57', motorwayCase: '#d48a33', trunk: '#fbc87b', trunkCase: '#d9a552',
+      primary: '#fde5a3', primaryCase: '#d7bd77', secondary: '#ffffff', secondaryCase: '#cfc7bb',
+      minor: '#ffffff', minorCase: '#d9d2c7', service: '#ffffff', path: '#b9a58f', rail: '#a3a3a3',
+      boundary: '#9e8fb3', label: '#3a3a3a', labelHalo: '#ffffff', roadLabel: '#555555',
+      poi: '#5b6b7a', waterLabel: '#3f78a8', placeLabel: '#222222',
+      houses: { plank: '#efe3d0', brick: '#e9dccb', hall: '#d5d9dd', stone: '#e2ddd5', quartz: '#bfd3e6', tile: '#c47a5c', slate: '#8893a1', edge: '#cdbfae', slab: '#d4d0c8', box: '#c4c0b8' },
+    },
+    night: {
+      bg: '#1a1d24', water: '#0e2539', waterLine: '#123150', park: '#1b2a21', wood: '#1d3125',
+      grass: '#1d2a22', sand: '#2a2820', residential: '#1f222a', industrial: '#232029', commercial: '#26212a',
+      hospital: '#2c1f24', school: '#29261d', cemetery: '#1f2a22', pitch: '#1e3024', aeroway: '#23232b',
+      building: '#2a2e37', buildingOutline: '#20242c', extrusion: '#323844',
+      motorway: '#a8703a', motorwayCase: '#5a3b1d', trunk: '#8a6a3c', trunkCase: '#4a3820',
+      primary: '#6b5e45', primaryCase: '#3a3326', secondary: '#4a505c', secondaryCase: '#262a32',
+      minor: '#3a3f4a', minorCase: '#22262e', service: '#343944', path: '#5c5446', rail: '#4f5560',
+      boundary: '#6c5f80', label: '#d9dde5', labelHalo: '#12151b', roadLabel: '#b4bac5',
+      poi: '#9aa6b4', waterLabel: '#6aa1cf', placeLabel: '#eef1f6',
+      houses: { plank: '#3d3933', brick: '#3a3632', hall: '#30343a', stone: '#36383d', quartz: '#2f3d4d', tile: '#5e3d32', slate: '#3c434e', edge: '#2c2f36', slab: '#2e3138', box: '#3a3d44' },
+    },
+  },
+  // Block look: colours of the pixel textures, inspired by blocky voxel games.
+  block: {
+    day: {
+      bg: '#6aa84f', water: '#3b6fd8', waterLine: '#2f5bb8', park: '#5e9e3c', wood: '#3d6b25',
+      grass: '#73b04f', sand: '#dccf98', residential: '#7aa65a', industrial: '#8b8b8b', commercial: '#9c8b6e',
+      hospital: '#c9c3b5', school: '#b5a27a', cemetery: '#5f7f4a', pitch: '#7fbf5a', aeroway: '#8f8f8f',
+      building: '#8f8f8f', buildingOutline: '#5e4a2b', extrusion: '#b08a52',
+      wallplank: '#b08a52', wallbrick: '#9c4a3a', wallstone: '#8c8c8c', wallquartz: '#e6e1d6',
+      rooftile: '#7a3b2e', roofslab: '#9d9d9d', wallhall: '#a7a49c', roofedge: '#5b5b5b', roofbox: '#b9b6ae', roofslate: '#56606e',
+      motorway: '#6e6e6e', motorwayCase: '#3e3e3e', trunk: '#787878', trunkCase: '#444444',
+      primary: '#8a8a8a', primaryCase: '#4c4c4c', secondary: '#9a9a9a', secondaryCase: '#555555',
+      minor: '#a89f91', minorCase: '#6b6357', service: '#b3a994', path: '#9b7348', rail: '#5b4a36',
+      boundary: '#7a3fa0', label: '#ffffff', labelHalo: '#2b2b2b', roadLabel: '#ffffff',
+      poi: '#fff3a0', waterLabel: '#d8e8ff', placeLabel: '#ffff6b',
+    },
+    night: {
+      bg: '#1f3319', water: '#13224a', waterLine: '#0f1b3d', park: '#1d3214', wood: '#13240c',
+      grass: '#22391a', sand: '#4a4532', residential: '#22351c', industrial: '#2f2f33', commercial: '#33302a',
+      hospital: '#3c3a37', school: '#3a3426', cemetery: '#1f2c19', pitch: '#253d1c', aeroway: '#2d2d31',
+      building: '#3a3a3e', buildingOutline: '#1c160d', extrusion: '#4a3a22',
+      wallplank: '#4d3c24', wallbrick: '#45231c', wallstone: '#3d3d40', wallquartz: '#5c5a55',
+      rooftile: '#3a1e18', roofslab: '#444448', wallhall: '#424140', roofedge: '#2a2a2c', roofbox: '#4e4d4a', roofslate: '#262b33',
+      motorway: '#3a3a3d', motorwayCase: '#1b1b1d', trunk: '#3f3f42', trunkCase: '#1d1d1f',
+      primary: '#454548', primaryCase: '#202022', secondary: '#4c4c50', secondaryCase: '#232325',
+      minor: '#4a463f', minorCase: '#28251f', service: '#4f4a42', path: '#4a3722', rail: '#2a2219',
+      boundary: '#5a2f78', label: '#f0f0f0', labelHalo: '#000000', roadLabel: '#e8e8e8',
+      poi: '#ffd24a', waterLabel: '#9fb8ff', placeLabel: '#ffe36b',
+    },
+  },
+};

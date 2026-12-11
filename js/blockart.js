@@ -488,13 +488,15 @@ function mulberry32(seed) {
 }
 
 // Returns a function (x, y) -> [r, g, b] for a 16x16 tile.
-function painter(kind, base, rand) {
+function painter(kind, base, rand, opts = {}) {
   const [r0, g0, b0] = hex(base);
   const night = Math.max(r0, g0, b0) < 120; // night palettes are dark: light the windows
   const tone = (f) => [r0 * f, g0 * f, b0 * f];
   const noise = (amt) => 1 + (rand() - 0.5) * amt;
   const glass = (x, y) => {
+    if (opts.glass === 'amber') return (x + y) % 4 === 0 ? [240, 176, 84] : [200, 122, 44]; // candlelit, day and night
     if (night) return (x + y) % 5 === 0 ? [255, 236, 170] : [255, 205, 100]; // lit windows
+    if (opts.glass === 'dusty') return (x === y + 1 || x === y - 3) ? [232, 220, 176] : [168, 152, 106];
     return (x === y + 1 || x === y - 3) ? [220, 240, 255] : [150, 200, 235];
   };
   // A window: frame + glass inside [x0..x1] x [y0..y1]
@@ -542,6 +544,59 @@ function painter(kind, base, rand) {
         }
         return tone(noise(0.06) * (y === 14 ? 0.85 : 1));
       };
+    case 'wallneon': { // dark panel, rows of neon-lit windows (lit in day and night)
+      const NEON = [[0, 240, 255], [255, 47, 179], [252, 238, 9], [190, 150, 255], [255, 255, 255]];
+      const cols = [1, 9, 17].map(() => ({ on: rand() < 0.85, c: NEON[Math.floor(rand() * NEON.length)], tall: rand() < 0.4 }));
+      const stripe = NEON[Math.floor(rand() * 3)];
+      return (x, y) => {
+        for (let i = 0; i < 3; i++) {
+          const x0 = 1 + i * 8, c = cols[i];
+          const y1 = c.tall ? 11 : 8;
+          if (x >= x0 && x <= x0 + 5 && y >= 2 && y <= y1) {
+            if (!c.on) return tone(0.55);
+            const k = (x + y) % 6 === 0 ? 1 : 0.8;
+            return [c.c[0] * k, c.c[1] * k, c.c[2] * k];
+          }
+        }
+        if (y === 14) return stripe;
+        if (x % 8 === 0) return tone(0.7);
+        return tone(noise(0.12));
+      };
+    }
+    case 'wallkart': // chunky bright wall: big windows, trim and a dark base band
+      return (x, y) => {
+        const w = win(x, y, 3, 8, 3, 9) || win(x, y, 11, 16, 3, 9);
+        if (w) return w;
+        if (y === 11) return [255, 255, 255];
+        if (y >= 12) return tone(0.78);
+        if (y <= 1) return tone(1.15);
+        return tone(1);
+      };
+    case 'legowall': // plastic bricks: lit top edge, dark seam, one window
+      return (x, y) => {
+        const w = win(x, y, 9, 16, 3, 11);
+        if (w) return (x === 12 || x === 13 || y === 7) ? [240, 240, 240] : w;
+        const row = Math.floor(y / 4), off = row % 2 ? 4 : 0;
+        if (y % 4 === 3) return tone(0.72);
+        if ((x + off) % 8 === 7) return tone(0.78);
+        if (y % 4 === 0) return tone(1.12);
+        return tone(1);
+      };
+    case 'studs': { // baseplate studs, one per 8 x 8 texels
+      return (x, y) => {
+        const dx = (x % 8) - 3.5, dy = (y % 8) - 3.5, d = Math.hypot(dx, dy);
+        if (d < 2.6) return tone(dx + dy < -1.5 ? 1.32 : 1.1);
+        if (d < 3.4) return tone(0.72);
+        return tone(0.93);
+      };
+    }
+    case 'roofstuds': // plate with 2 x 2 studs, lighter top edge
+      return (x, y) => {
+        const dx = (x % 8) - 3.5, dy = (y % 8) - 3.5, d = Math.hypot(dx, dy);
+        if (d < 2.4) return tone(dx + dy < -1.5 ? 1.35 : 1.12);
+        if (d < 3.2) return tone(0.7);
+        return tone(0.92);
+      };
     case 'rooftile': // dark roof tiles in rows
       return (x, y) => tone((y % 4 === 0 ? 0.7 : 1) * ((x + (y >> 2) * 3) % 6 === 0 ? 0.85 : 1) * noise(0.16));
     case 'roofslab': // flat roof: gravel with seams
@@ -578,11 +633,25 @@ const TEXTURE_KINDS = {
   pitch: 'noise', aeroway: 'cobble', water: 'water', building: 'roofslab', extrusion: 'bricks', road: 'cobble',
   wallplank: 'wallplank', wallbrick: 'wallbrick', wallstone: 'wallstone', wallquartz: 'wallquartz',
   rooftile: 'rooftile', roofslab: 'roofslab', wallhall: 'wallhall', roofedge: 'roofedge', roofbox: 'roofbox', roofslate: 'rooftile',
+  // Game-inspired looks (see themes.js): same painters, other colours and glass.
+  ashplank: 'wallplank', ashbrick: 'wallbrick', ashstone: 'wallstone', ashhall: 'wallhall', ashquartz: 'wallquartz',
+  westplank: 'wallplank', westbrick: 'wallbrick', weststone: 'wallbrick', westhall: 'wallplank', westquartz: 'wallstone',
+  neonplank: 'wallneon', neonbrick: 'wallneon', neonstone: 'wallneon', neonhall: 'wallneon', neonquartz: 'wallneon',
+  kartplank: 'wallkart', kartbrick: 'wallkart', kartstone: 'wallkart', karthall: 'wallkart', kartquartz: 'wallkart',
+  legoplank: 'legowall', legobrick: 'legowall', legostone: 'legowall', legohall: 'legowall', legoquartz: 'legowall',
+  legoslope: 'rooftile', legoslopeb: 'rooftile', legoedge: 'roofedge', legoplate: 'roofstuds', legobox: 'roofstuds',
+  studbg: 'studs', studwater: 'studs', studpark: 'studs', studwood: 'studs', studgrass: 'studs',
+};
+// Window glass by texture: lit amber (ruins), dusty (old town). Default is day/night glass.
+const TEXTURE_OPTS = {
+  ashplank: { glass: 'amber' }, ashbrick: { glass: 'amber' }, ashstone: { glass: 'amber' }, ashhall: { glass: 'amber' }, ashquartz: { glass: 'amber' },
+  westplank: { glass: 'dusty' }, westbrick: { glass: 'dusty' }, weststone: { glass: 'dusty' }, westhall: { glass: 'dusty' }, westquartz: { glass: 'dusty' },
 };
 
-// Texture size in texels (width, height); everything else is 16 x 16.
-const TEXTURE_SIZE = {
+// Texture size in texels (width, height) by painter; everything else is 16 x 16.
+const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
+  wallneon: [24, 16], wallkart: [20, 16], legowall: [24, 16],
 };
 
 // Building textures come in one version per zoom level so that a window
@@ -595,11 +664,12 @@ export const TEXTURE_LEVELS = [16, 17, 18, 19];
 // Each texel is 2 CSS px (or the zoom level's share of that), drawn at full
 // device resolution. Below one device pixel per texel, texels are averaged.
 export function makeTexture(name, baseHex, level = 0) {
-  const [NW, NH] = TEXTURE_SIZE[name] || [16, 16];
+  const kind = TEXTURE_KINDS[name] || 'noise';
+  const [NW, NH] = KIND_SIZE[kind] || [16, 16];
   const dpr = DPR();
   const texelCss = level ? 2 * 2 ** (level - 19) : 2;
   const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
-  const paint = painter(TEXTURE_KINDS[name] || 'noise', baseHex, rand);
+  const paint = painter(kind, baseHex, rand, TEXTURE_OPTS[name]);
   const art = [];
   for (let ty = 0; ty < NH; ty++) for (let tx = 0; tx < NW; tx++) art.push(paint(tx, ty));
   const W = Math.max(1, Math.round(NW * texelCss * dpr));
