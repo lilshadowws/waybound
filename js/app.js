@@ -1,6 +1,6 @@
 // Waybound: app glue. Map, search, routing, navigation, speed, theme, friends.
 import { CONFIG, parseFirebaseConfig } from './config.js';
-import { buildStyle, imageFromId, palette } from './style.js';
+import { buildStyle, imageFromId, imageIds, palette } from './style.js';
 import { search, reverse } from './search.js';
 import { MODES, planAll, planOne, stepArrow, stepText } from './routing.js';
 import {
@@ -59,21 +59,15 @@ const map = new maplibregl.Map({
   pitch: 0,
   maxPitch: 70,
   attributionControl: { compact: true },
-  pixelRatio: S.look === 'block' ? blockPixelRatio() : undefined,
   dragRotate: true,
   pitchWithRotate: true,
 });
 map.addControl(new maplibregl.ScaleControl({ unit: S.imperial ? 'imperial' : 'metric' }), 'bottom-right');
 
-function blockPixelRatio() {
-  // Render at half resolution and let CSS upscale with hard pixel edges.
-  return Math.max(0.5, Math.min(1, (window.devicePixelRatio || 1) / 3));
-}
-
 map.on('styleimagemissing', (e) => {
   if (map.hasImage(e.id)) return;
   const img = imageFromId(e.id);
-  if (img) map.addImage(e.id, img, { pixelRatio: 1 });
+  if (img) map.addImage(e.id, img.image, { pixelRatio: img.pixelRatio });
 });
 
 function addDot() {
@@ -91,15 +85,11 @@ function addDot() {
 }
 
 function addTextures() {
-  // Pixel textures for the block look are generated here, not downloaded.
-  for (const layer of map.getStyle().layers) {
-    for (const key of ['fill-pattern', 'fill-extrusion-pattern', 'background-pattern']) {
-      const id = layer.paint && layer.paint[key];
-      if (typeof id === 'string' && !map.hasImage(id)) {
-        const img = imageFromId(id);
-        if (img) map.addImage(id, img, { pixelRatio: 1 });
-      }
-    }
+  // Pixel textures and block icons are drawn here at screen resolution, not downloaded.
+  for (const id of imageIds(map.getStyle())) {
+    if (map.hasImage(id)) continue;
+    const img = imageFromId(id);
+    if (img) map.addImage(id, img.image, { pixelRatio: img.pixelRatio });
   }
 }
 
@@ -117,7 +107,6 @@ map.on('moveend', () => {
 function applyStyle() {
   document.body.classList.toggle('night', S.theme === 'night');
   document.body.classList.toggle('block', S.look === 'block');
-  map.setPixelRatio(S.look === 'block' ? blockPixelRatio() : (window.devicePixelRatio || 1));
   map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false });
   updateFabs();
   const meta = document.querySelectorAll('meta[name="theme-color"]');
