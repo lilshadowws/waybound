@@ -1,0 +1,302 @@
+// Speed trap alerts: community reports (police, mobile cameras, fixed cameras)
+// shared live through Firebase, plus fixed speed cameras from OpenStreetMap.
+//
+// Reports live under reports/{geohash4}/{id} so each phone only listens to the
+// cells around it. A report shows for 2 hours after the last "still there"
+// confirmation (fixed cameras reported by users: 30 days) and disappears early
+// when more people say it is gone than confirm it.
+import { CONFIG } from './config.js';
+import { distance, bearing, nearestOnLine } from './geo.js';
+import * as social from './social.js';
+
+export const TYPES = {
+  police: { label: 'Police', icon: '👮', color: '#2563eb', ttl: 2 * 3600e3 },
+  mobile: { label: 'Mobile speed camera', icon: '📸', color: '#f59e0b', ttl: 2 * 3600e3 },
+  camera: { label: 'Fixed speed camera', icon: '📷', color: '#dc2626', ttl: 30 * 24 * 3600e3 },
+};
+
+const state = {
+  reports: new Map(),  // id -> { id, cell, type, lat, lon, t, by, confirms, gone, source: 'user' }
+  osm: [],             // [{ id, lat, lon, maxspeed, direction, source: 'osm' }]
+  osmCenter: null,
+  cells: [],
+  alerted: new Map(),  // hazard id -> time of alert
+  active: null,        // hazard currently shown in the banner
+};
+
+let map = null;
+let ui = null; // { banner(h, dist), clear(), beep(), speak(text) }
+let enabled = () => true;
+let osmEnabled = () => true;
+
+export function setup(m, hooks) {
+  map = m;
+  ui = hooks.ui;
+  enabled = hooks.enabled;
+  osmEnabled = hooks.osmEnabled;
+  map.on('click', 'wb-hazards', (e) => {
+    const id = e.features[0].properties.id;
+    const h = all().find((x) => x.id === id);
+    if (h) ui.details(h);
+  });
+  restoreLayers();
+}
+
+// ---------- Geohash (cells for listening) ----------
+
+const B32 = '0123456789bcdefghjkmnpqrstuvwxyz';
+function geohash(lat, lon, precision = 4) {
+  let latR = [-90, 90], lonR = [-180, 180], hash = '', bit = 0, ch = 0, even = true;
+  while (hash.length < precision) {
+    const r = even ? lonR : latR;
+    const v = even ? lon : lat;
+    const mid = (r[0] + r[1]) / 2;
+    if (v >= mid) { ch |= 1 << (4 - bit); r[0] = mid; } else r[1] = mid;
+    even = !even;
+    if (++bit === 5) { hash += B32[ch]; bit = 0; ch = 0; }
+  }
+  return hash;
+}
+function cellsAround(lat, lon) {
+  const out = new Set();
+  for (const dy of [-0.18, 0, 0.18]) for (const dx of [-0.36, 0, 0.36]) out.add(geohash(lat + dy, lon + dx));
+  return [...out];
+}
+
+// ---------- Firebase reports ----------
+
+const subs = new Map();
+
+function fb() { return social.handles(); }
+
+export function watch(here) {
+  const f = fb();
+  if (!f || !social.state.user || !here) return;
+  const cells = cellsAround(here[1], here[0]);
+  if (cells.join() === state.cells.join()) return;
+  state.cells = cells;
+  for (const [cell, unsub] of subs) if (!cells.includes(cell)) { unsub(); subs.delete(cell); dropCell(cell); }
+  for (const cell of cells) {
+    if (subs.has(cell)) continue;
+    subs.set(cell, f.D.onValue(f.D.ref(f.db, `reports/${cell}`), (snap) => {
+      dropCell(cell);
+      const v = snap.val() || {};
+      for (const [id, r] of Object.entries(v)) state.reports.set(id, { id, cell, source: 'user', confirms: {}, gone: {}, ...r });
+      render();
+    }, (err) => console.warn('reports', err.message)));
+  }
+}
+
+export function stopWatching() {
+  for (const unsub of subs.values()) unsub();
+  subs.clear(); state.cells = []; state.reports.clear(); render();
+}
+
+function dropCell(cell) {
+  for (const [id, r] of state.reports) if (r.cell === cell) state.reports.delete(id);
+}
+
+function lastSeen(r) {
+  return Math.max(r.t, ...Object.values(r.confirms || {}));
+}
+
+function isLive(r, now = Date.now()) {
+  const ttl = TYPES[r.type]?.ttl || TYPES.police.ttl;
+  if (now - lastSeen(r) > ttl) return false;
+  const yes = Object.keys(r.confirms || {}).length + 1; // the reporter counts as a yes
+  const no = Object.keys(r.gone || {}).length;
+  // Hidden once more people say it's gone than confirm it (at least two to tie).
+  return !(no > yes || (no >= 2 && no === yes));
+}
+
+export async function report(type, here, course) {
+  const f = fb();
+  if (!f || !social.state.profile) throw new Error('Sign in under Friends to report');
+  if (!here) throw new Error('Your location is not known yet');
+  const cell = geohash(here[1], here[0]);
+  const ref = f.D.push(f.D.ref(f.db, `reports/${cell}`));
+  await f.D.set(ref, {
+    type, lat: +here[1].toFixed(6), lon: +here[0].toFixed(6), t: f.D.serverTimestamp(), by: social.state.user.id,
+    ...(Number.isFinite(course) ? { dir: Math.round(course) } : {}),
+  });
+  cleanupOld(cell);
+}
+
+export async function vote(h, stillThere) {
+  const f = fb();
+  if (!f || !social.state.user || h.source !== 'user') return;
+  const me = social.state.user.id;
+  const base = `reports/${h.cell}/${h.id}`;
+  await f.D.update(f.D.ref(f.db), {
+    [`${base}/confirms/${me}`]: stillThere ? f.D.serverTimestamp() : null,
+    [`${base}/gone/${me}`]: stillThere ? null : f.D.serverTimestamp(),
+  });
+}
+
+export async function remove(h) {
+  const f = fb();
+  if (!f || h.source !== 'user') return;
+  await f.D.remove(f.D.ref(f.db, `reports/${h.cell}/${h.id}`));
+}
+
+// Delete reports that expired long ago, so the database stays small.
+function cleanupOld(cell) {
+  const f = fb();
+  const cutoff = Date.now() - 6 * 3600e3;
+  for (const r of state.reports.values()) {
+    if (r.cell === cell && r.type !== 'camera' && lastSeen(r) < cutoff && r.t < cutoff) {
+      f.D.remove(f.D.ref(f.db, `reports/${cell}/${r.id}`)).catch(() => {});
+    }
+  }
+}
+
+// ---------- Fixed cameras from OpenStreetMap (Overpass API) ----------
+
+let osmLoading = false;
+let osmFailedAt = 0;
+export async function loadOsm(here) {
+  if (!osmEnabled() || !here || osmLoading) return;
+  if (Date.now() - osmFailedAt < 5 * 60e3) return; // back off after a failure
+  if (state.osmCenter && distance(state.osmCenter, here) < 8000) return;
+  const cacheKey = `wb.osmcams.${here[1].toFixed(1)},${here[0].toFixed(1)}`;
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+    if (cached && Date.now() - cached.t < 7 * 24 * 3600e3) {
+      state.osm = cached.cams; state.osmCenter = here; render(); return;
+    }
+  } catch { /* ignore */ }
+  osmLoading = true;
+  try {
+    const r = 0.25; // about 25 km around you
+    const bbox = [here[1] - r, here[0] - r * 1.6, here[1] + r, here[0] + r * 1.6].map((x) => x.toFixed(4)).join(',');
+    const query = `[out:json][timeout:20];node["highway"="speed_camera"](${bbox});out body;`;
+    const res = await fetch(CONFIG.overpass, { method: 'POST', body: new URLSearchParams({ data: query }) });
+    if (!res.ok) throw new Error(`Overpass ${res.status}`);
+    const json = await res.json();
+    state.osm = json.elements.filter((e) => e.type === 'node').map((e) => ({
+      id: `osm${e.id}`, source: 'osm', type: 'camera', lat: e.lat, lon: e.lon,
+      maxspeed: e.tags?.maxspeed || null,
+      dir: e.tags?.direction && /^\d+$/.test(e.tags.direction) ? Number(e.tags.direction) : null,
+    }));
+    state.osmCenter = here;
+    try { localStorage.setItem(cacheKey, JSON.stringify({ t: Date.now(), cams: state.osm })); } catch { /* full */ }
+    render();
+  } catch (err) {
+    osmFailedAt = Date.now();
+    console.warn('Speed cameras from OpenStreetMap unavailable:', err.message);
+  } finally { osmLoading = false; }
+}
+
+// ---------- Map layer ----------
+
+function all() {
+  const now = Date.now();
+  const user = [...state.reports.values()].filter((r) => isLive(r, now));
+  return osmEnabled() ? [...user, ...state.osm] : user;
+}
+
+function emojiImage(emoji, ring) {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2);
+  g.fillStyle = '#ffffff'; g.fill();
+  g.lineWidth = 6; g.strokeStyle = ring; g.stroke();
+  g.font = '32px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(emoji, 32, 35);
+  return g.getImageData(0, 0, size, size);
+}
+
+export function restoreLayers() {
+  if (!map) return;
+  try { addLayers(); } catch { /* style still loading; style.load calls this again */ }
+}
+
+function addLayers() {
+  for (const [type, t] of Object.entries(TYPES)) {
+    const id = `wb-hz-${type}`;
+    if (!map.hasImage(id)) map.addImage(id, emojiImage(t.icon, t.color), { pixelRatio: 2 });
+  }
+  if (!map.getSource('wb-hazards')) map.addSource('wb-hazards', { type: 'geojson', data: geojson() });
+  if (!map.getLayer('wb-hazards')) {
+    map.addLayer({
+      id: 'wb-hazards', type: 'symbol', source: 'wb-hazards', minzoom: 10,
+      layout: {
+        'icon-image': ['concat', 'wb-hz-', ['get', 'type']],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 15, 0.9],
+        'icon-allow-overlap': true,
+      },
+    });
+  }
+}
+
+function geojson() {
+  return {
+    type: 'FeatureCollection',
+    features: all().map((h) => ({ type: 'Feature', properties: { id: h.id, type: h.type }, geometry: { type: 'Point', coordinates: [h.lon, h.lat] } })),
+  };
+}
+
+function render() {
+  const src = map && map.getSource('wb-hazards');
+  if (src) src.setData(geojson());
+}
+setInterval(render, 60000); // expire old reports on screen
+
+// ---------- Alerts while driving ----------
+
+// Called on every position fix. `nav` is the active navigation (or null).
+export function check({ here, course, speed, nav }) {
+  if (!enabled() || !here) return;
+  watch(here);
+  loadOsm(here);
+  const moving = speed !== null && speed > 4; // above ~15 km/h
+  if (!moving && !nav) { if (state.active) { ui.clear(); state.active = null; } return; }
+
+  const lookahead = Math.max(500, Math.min(1500, (speed || 14) * 30)); // about 30 s ahead
+  let best = null;
+  for (const h of all()) {
+    const p = [h.lon, h.lat];
+    const d = distance(here, p);
+    if (d > lookahead) continue;
+    let ahead;
+    if (nav && nav.geometry) {
+      const me = nearestOnLine(nav.geometry, nav.cum, here);
+      const it = nearestOnLine(nav.geometry, nav.cum, p);
+      ahead = it.dist < 40 && it.along > me.along;
+    } else {
+      if (course === null) continue;
+      const diff = Math.abs(((bearing(here, p) - course + 540) % 360) - 180);
+      ahead = diff < 30 || (d < 60 && diff < 70);
+    }
+    // Fixed cameras with a known direction only count when you drive that way.
+    if (ahead && h.dir != null && course !== null) {
+      const dd = Math.abs(((h.dir - course + 540) % 360) - 180);
+      if (dd > 60) ahead = false;
+    }
+    if (ahead && (!best || d < best.d)) best = { h, d };
+  }
+
+  if (best) {
+    const { h, d } = best;
+    if (!state.alerted.has(h.id)) {
+      state.alerted.set(h.id, Date.now());
+      ui.beep();
+      ui.speak(`${TYPES[h.type].label} ahead`);
+    }
+    state.active = h;
+    ui.banner(h, d);
+  } else if (state.active) {
+    // Just passed it: ask whether a community report is still there.
+    const passed = state.active;
+    state.active = null;
+    ui.clear(passed.source === 'user' ? passed : null);
+  }
+  // Forget alerts after 10 minutes so a second pass warns again.
+  const now = Date.now();
+  for (const [id, t] of state.alerted) if (now - t > 600e3) state.alerted.delete(id);
+}
+
+export function count() { return all().length; }

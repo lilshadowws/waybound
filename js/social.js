@@ -46,6 +46,7 @@ function emit() {
   queueMicrotask(() => { emitQueued = false; listeners.forEach((fn) => fn(state)); });
 }
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export function handles() { return fb; }
 export function profileOf(id) { return profileCache.get(id) || null; }
 
 function listen(key, path, cb) {

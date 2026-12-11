@@ -293,3 +293,25 @@ body.night .maplibregl-ctrl-attrib a { color: #ddd; }
   padding: 10px 12px; border-radius: calc(var(--radius) - 4px); border: 1px solid var(--line);
   background: var(--bg-2); color: var(--fg); font: 13px ui-monospace, Menlo, monospace; outline: 0; resize: vertical;
 }
+
+/* Speed trap alerts */
+.report {
+  position: absolute; z-index: 4;
+  right: calc(10px + var(--safe-right)); bottom: calc(96px + var(--safe-bottom));
+}
+.report .fab-icon { color: #f59e0b; }
+.hz-banner {
+  position: absolute; z-index: 7; display: flex; align-items: center; gap: 12px;
+  left: calc(10px + var(--safe-left)); right: calc(80px + var(--safe-right)); top: calc(68px + var(--safe-top));
+  max-width: 480px; padding: 10px 14px;
+  border-left: 8px solid #dc2626; font-size: 16px;
+}
+.hz-banner b { font-size: 17px; }
+.hz-banner.hz-police { border-left-color: #2563eb; }
+.hz-banner.hz-mobile { border-left-color: #f59e0b; }
+.hz-icon { font-size: 30px; }
+body.navigating .hz-banner { top: calc(122px + var(--safe-top)); }
+body.block .hz-banner { border-left-width: 8px; }
+.report-grid { display: grid; gap: 10px; margin-top: 14px; }
+.report-btn { display: flex; align-items: center; gap: 14px; min-height: 64px; font-size: 18px; text-align: left; }
+.report-btn span { font-size: 32px; }
