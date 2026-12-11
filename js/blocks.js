@@ -1,4 +1,4 @@
-// Block-mode buildings.
+// 3D buildings for both looks (pixel blocks, or plain colours in the normal look).
 //
 // The vector tiles merge every building of the same height in a tile into one
 // big multipolygon, so a style expression can't tell a garden shed from a
@@ -8,7 +8,7 @@
 //   - a roof shaped to its size: stepped tiled roofs on houses and blocks of
 //     flats (red tiles when low, slate when taller), flat gravel roofs with a
 //     stair/lift housing on towers and big halls.
-// The result feeds the 'wb-blocks' GeoJSON source that the block style draws.
+// The result feeds the 'wb-blocks' GeoJSON source that the style draws.
 
 const SOURCE = 'wb-blocks';
 const TILE_Z = 14; // the tiles' max zoom: buildings crossing a tile edge arrive clipped
@@ -121,7 +121,14 @@ export function wallKind(top, area) {
 }
 
 // Builds the block features for one polygon (rings in lon/lat).
-export function blockFeatures(poly, props) {
+// Roof proportions: chunky block steps, or fine steps that read as a slope.
+const SHAPE = {
+  block: { inset: 1.4, rise: 1.1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2.6 },
+  normal: { inset: 0.6, rise: 0.4, eaves: 0.3, maxSteps: 10, slab: 0.3, box: 2.4 },
+};
+
+export function blockFeatures(poly, props, look = 'block') {
+  const S = SHAPE[look] || SHAPE.block;
   const outer = poly[0];
   if (!outer || outer.length < 4) return [];
   const lon0 = outer[0][0], lat0 = outer[0][1];
@@ -136,9 +143,10 @@ export function blockFeatures(poly, props) {
 
   const h = Number(props.render_height ?? 6) || 6;
   const minH = Number(props.render_min_height ?? 0) || 0;
-  const top = BLOCK * Math.max(1, Math.ceil(h / BLOCK));
-  let base = BLOCK * Math.floor(minH / BLOCK);
-  if (base >= top) base = top - BLOCK;
+  // Block look: heights snap to whole 3 m blocks.
+  const top = look === 'block' ? BLOCK * Math.max(1, Math.ceil(h / BLOCK)) : Math.max(3, h);
+  let base = look === 'block' ? BLOCK * Math.floor(minH / BLOCK) : minH;
+  if (base >= top) base = Math.max(0, top - BLOCK);
 
   const out = [];
   const add = (t, b, tp, coords) => out.push({
@@ -164,16 +172,16 @@ export function blockFeatures(poly, props) {
     });
     const closedM = rings.map(close);
     const half = (2 * area) / closedM.reduce((s, r) => s + ringPerimeter(r), 0);
-    const maxSteps = Math.min(5, Math.floor(half / 1.4));
+    const maxSteps = Math.min(S.maxSteps, Math.floor(half / S.inset));
     if (rings.every((r) => r.length >= 3) && maxSteps >= 1) {
       const roofT = top > 15 ? 'slate' : 'tile';
-      const dh = 1.1;
-      add('edge', top, top + 0.5, poly); // eaves
-      let z = top + 0.5;
+      const dh = S.rise;
+      add('edge', top, top + S.eaves, poly); // eaves
+      let z = top + S.eaves;
       add(roofT, z, z + dh, poly);
       z += dh;
       for (let i = 1; i <= maxSteps; i++) {
-        const level = rings.map((r) => offsetRing(r, 1.4 * i, closedM));
+        const level = rings.map((r) => offsetRing(r, S.inset * i, closedM));
         if (level.some((r) => !r)) break; // reached the ridge
         add(roofT, z, z + dh, level.map((r) => toLL(close(r))));
         z += dh;
@@ -184,25 +192,28 @@ export function blockFeatures(poly, props) {
 
   // Everything else: a flat roof with a parapet line, plus a stair or lift
   // housing on top of mid-size and large buildings.
-  add('slab', top, top + 0.4, poly);
+  add('slab', top, top + S.slab, poly);
   if (c && area >= 300 && fits(om, c, [0.2])) {
     const s = Math.min(0.3, Math.sqrt(60 / area)); // about 60 m² of housing
-    add('box', top + 0.4, top + 3, [toLL(scaleRing(om, c, s))]);
+    add('box', top + S.slab, top + S.slab + S.box, [toLL(scaleRing(om, c, s))]);
   }
   return out;
 }
 
-export function createBlocks(map) {
+// look() tells which look the map shows ('block' or 'normal').
+export function createBlocks(map, look = () => 'block') {
   const cache = new Map();
   let timer = 0;
   let lastSig = '';
   let data = { type: 'FeatureCollection', features: [] };
+  let dataLook = '';
 
   function rebuild() {
     const src = map.getSource(SOURCE);
     if (!src || map.getZoom() < 13.5) return;
     let feats;
     try { feats = map.querySourceFeatures('omt', { sourceLayer: 'building' }); } catch { return; }
+    const mode = look();
     const seen = new Set();
     const features = [];
     let hash = 0;
@@ -215,12 +226,12 @@ export function createBlocks(map) {
         const r = poly[0];
         if (!r || !r.length) continue;
         // Copies of a building from neighbouring tiles share every coordinate.
-        const key = `${ph}|${pm}|${r.length}|${r[0][0].toFixed(7)},${r[0][1].toFixed(7)}|${r[r.length >> 1][0].toFixed(7)}`;
+        const key = `${mode}|${ph}|${pm}|${r.length}|${r[0][0].toFixed(7)},${r[0][1].toFixed(7)}|${r[r.length >> 1][0].toFixed(7)}`;
         if (seen.has(key)) continue;
         seen.add(key);
         for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
         let made = cache.get(key);
-        if (!made) { made = blockFeatures(poly, f.properties); cache.set(key, made); }
+        if (!made) { made = blockFeatures(poly, f.properties, mode); cache.set(key, made); }
         for (const m of made) features.push(m);
       }
     }
@@ -229,6 +240,7 @@ export function createBlocks(map) {
     if (sig === lastSig) return;
     lastSig = sig;
     data = { type: 'FeatureCollection', features };
+    dataLook = mode;
     src.setData(data);
   }
 
@@ -238,7 +250,7 @@ export function createBlocks(map) {
   map.on('style.load', () => {
     lastSig = '';
     const src = map.getSource(SOURCE);
-    if (src && data.features.length) src.setData(data);
+    if (src && dataLook === look() && data.features.length) src.setData(data);
     schedule();
   });
   return { rebuild };

@@ -10,7 +10,7 @@ const PAL = {
   r: '#d42b2b', R: '#ff8a80', d: '#8a1414', b: '#6b4020', B: '#a0703a', g: '#2fbf5f', G: '#8ff0a8',
   e: '#13753a', y: '#f5c842', Y: '#fff1a0', o: '#e08a10', O: '#ff9a20', w: '#f4f4f4', W: '#c9c9c9',
   k: '#2a2a2a', s: '#8a8a8a', S: '#505050', c: '#6b3e1e', u: '#2f6fe0', U: '#9fd3ff', l: '#3fa63f',
-  L: '#7bd35a', t: '#7a5230', p: '#e6c88f',
+  L: '#7bd35a', t: '#7a5230', p: '#e6c88f', m: '#d63a9a', M: '#ff9ad5', n: '#24408f',
 };
 
 const ICONS = {
@@ -181,6 +181,172 @@ const ICONS = {
     '..yy.yy...',
     '.yy...yy..',
   ],
+  bowl: [ // stew bowl: restaurants
+    '..W..W....',
+    '...W..W...',
+    '..........',
+    'bbbbbbbbbb',
+    'bopoyopyob',
+    '.bBBBBBBb.',
+    '..bBBBBb..',
+    '...bbbb...',
+  ],
+  bread: [ // loaf: bakeries
+    '...oooo...',
+    '.oooooooo.',
+    'oyooyooyoo',
+    'ooyooyooyo',
+    'oooooooooo',
+    '.bbbbbbbb.',
+  ],
+  cart: [ // shopping cart: supermarkets
+    'k.........',
+    '.k........',
+    '.kuuuuuuuu',
+    '.kuUuUuUu.',
+    '..uuuuuuu.',
+    '..uUuUuu..',
+    '..kkkkkk..',
+    '..k....k..',
+    '.kk...kk..',
+  ],
+  shirt: [ // clothes
+    '..uu..uu..',
+    '.uuuwwuuu.',
+    'uuuuuuuuuu',
+    'uuuuuuuuuu',
+    '..uuuuuu..',
+    '..uUuuuu..',
+    '..uUuuuu..',
+    '..uuuuuu..',
+  ],
+  diamond: [ // jewellery
+    '..UUUUUU..',
+    '.UwUUUUuU.',
+    'UUUUUUUUuu',
+    '.UUUUUUuu.',
+    '..UUUUuu..',
+    '...UUuu...',
+    '....uu....',
+  ],
+  scissors: [ // hairdressers
+    'S.......S.',
+    '.S.....S..',
+    '..S...S...',
+    '...S.S....',
+    '....S.....',
+    '...r.r....',
+    '..r...r...',
+    '.rr...rr..',
+    'r..r.r..r.',
+    '.rr...rr..',
+  ],
+  potion: [ // beauty, cosmetics, chemists
+    '...ww...',
+    '...bb...',
+    '...ww...',
+    '..wmmw..',
+    '.wmmmmw.',
+    '.wmMmmw.',
+    '.wmmmmw.',
+    '..wwww..',
+  ],
+  boot: [ // shoes
+    '..bbb.....',
+    '..bBb.....',
+    '..bBb.....',
+    '..bBb.....',
+    '..bBbbbb..',
+    '.bBBBBBBb.',
+    '.bbbbbbbbb',
+  ],
+  phone: [ // electronics, phones
+    'kkkkkk',
+    'kUUUUk',
+    'kUwUUk',
+    'kUUUUk',
+    'kUUUUk',
+    'kkkkkk',
+    'kkwwkk',
+    'kkkkkk',
+  ],
+  flower: [ // florists
+    '...rr.....',
+    '..rYYr....',
+    '..rYYr....',
+    '...rr.....',
+    '....l..l..',
+    '..l.l.ll..',
+    '..lll.l...',
+    '....ll....',
+    '...bbbb...',
+    '...bbbb...',
+  ],
+  chair: [ // furniture
+    'b.....',
+    'b.....',
+    'b.....',
+    'bbbbbb',
+    'bBBBBb',
+    'b....b',
+    'b....b',
+  ],
+  pickaxe: [ // hardware, DIY
+    '..sssss...',
+    '.s..b..s..',
+    's...b...s.',
+    '....b.....',
+    '....b.....',
+    '....b.....',
+    '....b.....',
+  ],
+  gift: [ // gifts, toys, sweets
+    '.r...r...',
+    '..r.r....',
+    'uuuurUuuu',
+    'uuuurUuuu',
+    'rrrrrrrrr',
+    'uuuurUuuu',
+    'uuuurUuuu',
+    'uuuurUuuu',
+  ],
+  glasses: [ // opticians
+    'kkkk..kkkk',
+    'kUUk..kUUk',
+    'kUUkkkkUUk',
+    'kkkk..kkkk',
+  ],
+  meat: [ // butchers
+    '..rrrrr...',
+    '.rRrrrrr..',
+    'rrrrRrrrr.',
+    'rrrrrrrrw.',
+    '.rrrrrrww.',
+    '...rrr.ww.',
+    '.......ww.',
+  ],
+  train: [ // side view of a train: railway stations
+    '.uuuuuuuuuuu',
+    'uUUwUUwUUwUu',
+    'uUUwUUwUUwUu',
+    'uuuuuuuuuuuu',
+    'yyyyyyyyyyyy',
+    'uuuuuuuuuuuu',
+    '.kk.kk.kk.kk',
+    'ssssssssssss',
+  ],
+  tram: [ // tram with pantograph: tram stops
+    '...k...k....',
+    '....k.k.....',
+    '.....k......',
+    '.rrrrrrrrrr.',
+    'rUUrUUrUUrUr',
+    'rUUrUUrUUrUr',
+    'rrrrrrrrrrrr',
+    'wwwwwwwwwwww',
+    'rrrrrrrrrrrr',
+    '.kk......kk.',
+  ],
   torch: [ // default
     '...yy...',
     '..yOOy..',
@@ -193,27 +359,85 @@ const ICONS = {
   ],
 };
 
-// OpenMapTiles poi class -> icon
-export const ICON_FOR_CLASS = [
-  'match', ['get', 'class'],
-  ['restaurant', 'fast_food', 'food_court', 'bakery', 'ice_cream', 'grocery'], 'mc-food',
-  ['cafe'], 'mc-cafe',
-  ['bar', 'beer', 'pub', 'alcohol_shop'], 'mc-beer',
-  ['fuel', 'charging_station'], 'mc-fuel',
-  ['parking', 'bicycle_parking', 'car'], 'mc-parking',
-  ['hospital', 'doctors', 'dentist', 'veterinary'], 'mc-hospital',
-  ['pharmacy'], 'mc-pharmacy',
-  ['school', 'college', 'library', 'kindergarten', 'university'], 'mc-book',
-  ['bank', 'atm'], 'mc-bank',
-  ['lodging'], 'mc-bed',
-  ['bus'], 'mc-bus',
-  ['railway', 'rail', 'tram', 'subway', 'ferry_terminal'], 'mc-rail',
-  ['park', 'garden', 'playground', 'campsite', 'zoo'], 'mc-park',
-  ['place_of_worship'], 'mc-worship',
-  ['attraction', 'museum', 'castle', 'monument', 'art_gallery', 'theatre', 'cinema', 'stadium'], 'mc-star',
-  ['shop', 'clothing_store', 'department_store', 'furniture', 'hardware', 'jewelry', 'shoes', 'books', 'gift', 'electronics', 'mobile_phone', 'music', 'toys', 'florist', 'hairdresser', 'laundry', 'bicycle'], 'mc-shop',
-  'mc-torch',
+// Which icon a place gets, from its OpenMapTiles subclass first, then class.
+// Shared by the block look (pixel icons) and the normal look (round badges).
+const SUBCLASS_RULES = [
+  [['station', 'halt', 'train_station_entrance'], 'train'],
+  [['tram_stop'], 'tram'],
+  [['subway', 'subway_entrance'], 'rail'],
+  [['bus_stop', 'bus_station'], 'bus'],
+  [['supermarket', 'convenience', 'general', 'department_store', 'mall', 'wholesale'], 'cart'],
+  [['greengrocer', 'deli', 'marketplace', 'ice_cream'], 'food'],
+  [['bakery'], 'bread'],
+  [['restaurant', 'fast_food', 'food_court', 'sushi'], 'bowl'],
+  [['clothes', 'bag', 'tailor', 'fabric', 'second_hand', 'boutique', 'fashion'], 'shirt'],
+  [['jewelry', 'watches'], 'diamond'],
+  [['hairdresser', 'tattoo'], 'scissors'],
+  [['beauty', 'cosmetics', 'perfumery', 'chemist', 'massage'], 'potion'],
+  [['shoes'], 'boot'],
+  [['mobile_phone', 'electronics', 'computer', 'hifi', 'camera', 'video_games', 'telecommunication'], 'phone'],
+  [['florist', 'garden_centre'], 'flower'],
+  [['furniture', 'interior_decoration', 'bed', 'carpet', 'antiques'], 'chair'],
+  [['hardware', 'doityourself', 'paint', 'locksmith'], 'pickaxe'],
+  [['gift', 'toys', 'confectionery', 'chocolate'], 'gift'],
+  [['optician', 'hearing_aids'], 'glasses'],
+  [['butcher'], 'meat'],
+  [['books', 'stationery', 'newsagent'], 'book'],
+  [['wine', 'alcohol', 'beverages'], 'beer'],
 ];
+const CLASS_RULES = [
+  [['restaurant', 'fast_food', 'food_court'], 'bowl'],
+  [['bakery'], 'bread'],
+  [['ice_cream', 'grocery'], 'food'],
+  [['cafe'], 'cafe'],
+  [['bar', 'beer', 'pub', 'alcohol_shop'], 'beer'],
+  [['fuel', 'charging_station'], 'fuel'],
+  [['parking', 'bicycle_parking', 'car'], 'parking'],
+  [['hospital', 'doctors', 'dentist', 'veterinary'], 'hospital'],
+  [['pharmacy'], 'pharmacy'],
+  [['school', 'college', 'library', 'kindergarten', 'university'], 'book'],
+  [['bank', 'atm'], 'bank'],
+  [['lodging'], 'bed'],
+  [['bus'], 'bus'],
+  [['railway', 'rail', 'subway'], 'rail'],
+  [['tram'], 'tram'],
+  [['ferry_terminal'], 'train'],
+  [['park', 'garden', 'playground', 'campsite', 'zoo'], 'park'],
+  [['place_of_worship'], 'worship'],
+  [['attraction', 'museum', 'castle', 'monument', 'art_gallery', 'theatre', 'cinema', 'stadium'], 'star'],
+  [['clothing_store'], 'shirt'],
+  [['hairdresser'], 'scissors'],
+  [['butcher'], 'meat'],
+  [['florist'], 'flower'],
+  [['furniture'], 'chair'],
+  [['hardware'], 'pickaxe'],
+  [['gift'], 'gift'],
+  [['jewelry'], 'diamond'],
+  [['shoes'], 'boot'],
+  [['electronics', 'mobile_phone'], 'phone'],
+  [['books'], 'book'],
+  [['shop', 'department_store', 'music', 'laundry', 'bicycle'], 'shop'],
+];
+
+// Style expression giving prefix + icon key for a poi feature.
+export function iconKeyExpr(prefix) {
+  const cls = ['match', ['get', 'class']];
+  for (const [names, key] of CLASS_RULES) cls.push(names, prefix + key);
+  cls.push(prefix + 'torch');
+  const sub = ['match', ['coalesce', ['get', 'subclass'], '']];
+  for (const [names, key] of SUBCLASS_RULES) sub.push(names, prefix + key);
+  sub.push(cls);
+  return sub;
+}
+
+// The same rules in JS.
+export function iconKey(cls, subclass) {
+  for (const [names, key] of SUBCLASS_RULES) if (names.includes(subclass)) return key;
+  for (const [names, key] of CLASS_RULES) if (names.includes(cls)) return key;
+  return 'torch';
+}
+
+export const ICON_FOR_CLASS = iconKeyExpr('mc-');
 
 export const ICON_IDS = Object.keys(ICONS).map((k) => 'mc-' + k);
 
@@ -287,9 +511,9 @@ function painter(kind, base, rand) {
         || tone((y % 4 === 3 ? 0.72 : 1) * ((x + (y >> 2) * 7) % 12 === 0 ? 0.82 : 1) * noise(0.16));
     case 'wallbrick': // brick house: window with a stone sill
       return (x, y) => {
-        const w = win(x, y, 10, 17, 4, 12);
+        const w = win(x, y, 10, 17, 3, 10);
         if (w) return w;
-        if (y === 13 && x >= 9 && x <= 18) return [205, 198, 186];
+        if (y === 11 && x >= 9 && x <= 18) return [205, 198, 186];
         if (y % 3 === 2) return [196, 186, 170];
         const off = Math.floor(y / 3) % 2 ? 3 : 0;
         if ((x + off) % 6 === 5) return [196, 186, 170];
@@ -297,7 +521,7 @@ function painter(kind, base, rand) {
       };
     case 'wallstone': // apartment block: stone bricks, framed window, floor band
       return (x, y) => {
-        const w = win(x, y, 8, 15, 4, 12);
+        const w = win(x, y, 8, 15, 3, 11);
         if (w) return w;
         if (y === 15) return tone(0.72);
         if (y % 5 === 4 || ((Math.floor(y / 5)) % 2 ? x % 8 === 3 : x % 8 === 7)) return tone(0.78);
@@ -357,24 +581,40 @@ const TEXTURE_KINDS = {
 
 // Texture size in texels (width, height); everything else is 16 x 16.
 const TEXTURE_SIZE = {
-  wallplank: [24, 16], wallbrick: [28, 18], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
+  wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
 };
 
-// Each texel is 2 CSS px, drawn at full device resolution.
-export function makeTexture(name, baseHex) {
+// Building textures come in one version per zoom level so that a window
+// keeps the same size on the ground at every zoom: map patterns are fixed in
+// screen pixels within a zoom level, so without this a window would double
+// in size with every step out. At zoom 19 a texel is 2 CSS px, so a 16-texel
+// wall tile is about one 3 m storey; each level below halves it.
+export const TEXTURE_LEVELS = [16, 17, 18, 19];
+
+// Each texel is 2 CSS px (or the zoom level's share of that), drawn at full
+// device resolution. Below one device pixel per texel, texels are averaged.
+export function makeTexture(name, baseHex, level = 0) {
   const [NW, NH] = TEXTURE_SIZE[name] || [16, 16];
   const dpr = DPR();
-  const k = 2 * dpr;
-  const W = NW * k, H = NH * k;
-  const data = new Uint8ClampedArray(W * H * 4);
+  const texelCss = level ? 2 * 2 ** (level - 19) : 2;
   const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
   const paint = painter(TEXTURE_KINDS[name] || 'noise', baseHex, rand);
-  for (let ty = 0; ty < NH; ty++) for (let tx = 0; tx < NW; tx++) {
-    const [r, g, b] = paint(tx, ty);
-    for (let sy = 0; sy < k; sy++) for (let sx = 0; sx < k; sx++) {
-      const i = ((ty * k + sy) * W + (tx * k + sx)) * 4;
-      data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+  const art = [];
+  for (let ty = 0; ty < NH; ty++) for (let tx = 0; tx < NW; tx++) art.push(paint(tx, ty));
+  const W = Math.max(1, Math.round(NW * texelCss * dpr));
+  const H = Math.max(1, Math.round(NH * texelCss * dpr));
+  const data = new Uint8ClampedArray(W * H * 4);
+  const SS = 4; // samples per axis per output pixel
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let r = 0, g = 0, b = 0;
+    for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+      const tx = Math.min(NW - 1, Math.floor(((x + (sx + 0.5) / SS) / W) * NW));
+      const ty = Math.min(NH - 1, Math.floor(((y + (sy + 0.5) / SS) / H) * NH));
+      const c = art[ty * NW + tx];
+      r += c[0]; g += c[1]; b += c[2];
     }
+    const i = (y * W + x) * 4, n = SS * SS;
+    data[i] = r / n; data[i + 1] = g / n; data[i + 2] = b / n; data[i + 3] = 255;
   }
-  return { image: { width: W, height: H, data }, pixelRatio: dpr };
+  return { image: { width: W, height: H, data }, pixelRatio: W / (NW * texelCss) };
 }
