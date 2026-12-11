@@ -2,13 +2,13 @@
 
 Maps and navigation where friends' ways are bound together. *Way* + *bound*: you and your friends see each other live, set one destination as a party, and everyone's route leads there.
 
-It looks like a normal maps app, and one tap switches it to a **block look** inspired by blocky voxel games: grass, water and plank textures, buildings stacked in whole blocks, pixel-sharp rendering.
+It opens in a **block look** inspired by blocky voxel games (grass, water and plank textures, buildings stacked in whole blocks, pixel-sharp rendering), and one tap on the top-right button switches it to a normal maps look.
 
 ## What it does
 
 | Your ask | Status |
 | --- | --- |
-| 1. Normal map with a toggle to a Minecraft-style look | ✅ "Normal / Block" button. The block look uses pixel-art textures (grass, water, leaves), pixel-art place icons, and buildings stacked in 3 m blocks whose walls are picked by height and footprint size (timber huts, brick houses, concrete halls, stone apartment blocks, glass towers), with stepped tiled roofs on houses and blocks of flats and flat roofs with a rooftop housing on towers and halls. Windows light up at night. Text stays smooth and everything is drawn at full screen resolution. |
+| 1. Normal map with a toggle to a Minecraft-style look | ✅ "Normal / Block" button; block is the default and a hint at the bottom points to the button until it's used. The block look uses pixel-art textures (grass, water, leaves), pixel-art place icons per kind of place (a side-view train for stations, a tram for tram stops, a minecart for the subway, a bus for bus stops, and their own icons for supermarkets, bakeries, clothes, jewellery, hairdressers, beauty, shoes, electronics, florists, furniture, hardware, gifts, opticians and butchers, with a chest for other shops), and windows that keep their real size at every zoom, and buildings stacked in 3 m blocks whose walls are picked by height and footprint size (timber huts, brick houses, concrete halls, stone apartment blocks, glass towers), with stepped tiled roofs on houses and blocks of flats and flat roofs with a rooftop housing on towers and halls. Windows light up at night. The normal look gets the same buildings and roofs in plain colours, and round place badges coloured by kind of place. Text stays smooth and everything is drawn at full screen resolution. |
 | 2. Navigate your city and look up places | ✅ Search for places, addresses and categories (biased to where you are), tap labels on the map, or long-press anywhere to drop a pin. |
 | 3. Use it in the car, ideally via CarPlay | ✅ Driving mode on the phone: heading-up 3D camera, turn arrows, spoken directions, automatic re-routing, screen stays on. ⏳ **CarPlay is not possible for a web app** (see below). |
 | 4. Day and night theme | ✅ Auto (switches at sunset and sunrise for your location), Day, or Night. Map and UI both change. |
@@ -37,7 +37,8 @@ index.html            app shell
 css/app.css           UI, day/night and block styling
 js/app.js             map, search, routing UI, navigation, speed, theme, friends UI
 js/style.js           map style for normal/block × day/night, pixel textures
-js/blocks.js          block-mode buildings: splits tile buildings, picks walls, builds roofs
+js/blocks.js          3D buildings for both looks: splits tile buildings, picks walls, builds roofs
+js/badges.js          normal-look place badges
 js/routing.js         all transport modes, turn instructions
 js/search.js          place search
 js/social.js          sign-in, friends, live locations, parties (Firebase)
