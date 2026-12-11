@@ -13,6 +13,10 @@
 const SOURCE = 'wb-blocks';
 const TILE_Z = 14; // the tiles' max zoom: buildings crossing a tile edge arrive clipped
 const BLOCK = 3; // metres per block
+// Wall textures repeat every 16 texels, which MapLibre maps to exactly 4 m of
+// height at any latitude. Looks with windows snap building heights to whole
+// storeys of this size so a window is never cut off by the roof line.
+const STOREY = 4;
 const MAX_CACHE = 60000;
 
 const M_PER_DEG_LAT = 110540;
@@ -141,8 +145,8 @@ const KIND_OF = {
   west(top, area, h) {
     if (top > 16) return 'stone';
     if (area >= 1500) return 'hall';
-    if (top > 8.5 || area >= 300) return h < 0.5 ? 'brick' : 'brickb';
-    return pick(['plank', 'plankb', 'plankc', 'plankd'], h);
+    if (top > 8 || area >= 300) return h < 0.6 ? 'brick' : 'brickb';
+    return pick(['plank', 'plank', 'plankb', 'plankb', 'plankc', 'plankd'], h); // log cabins, weathered and painted boards
   },
   kart(top, area, h) {
     if (top > 36) return 'quartz';
@@ -194,11 +198,11 @@ const SHAPE = {
   block: { inset: 1.4, rise: 1.1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2.6, pitchedMax: 30, snap: true },
   normal: { inset: 0.6, rise: 0.4, eaves: 0.3, maxSteps: 10, slab: 0.3, box: 2.4, pitchedMax: 30 },
   la: { inset: 1.0, rise: 0.3, eaves: 0.3, maxSteps: 4, slab: 0.3, box: 2.6, pitchedMax: 12 }, // low roofs, flat towers
-  souls: { inset: 0.7, rise: 1.2, eaves: 0.4, maxSteps: 10, slab: 0.4, box: 2.6, pitchedMax: 9 }, // steep gabled roofs on huts; everything bigger is a keep or tower with battlements, turrets and spires
+  souls: { storey: true, inset: 0.7, rise: 1.2, eaves: 0.4, maxSteps: 10, slab: 0.4, box: 2.6, pitchedMax: 9 }, // steep gabled roofs on huts; everything bigger is a keep or tower with battlements, turrets and spires
   cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
-  west: { inset: 0.9, rise: 0.3, eaves: 0.5, maxSteps: 3, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
-  kart: { inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 20, parapet: 1.0, parapetKind: 'check' }, // mushroom domes, cone towers, chequered grandstands
-  lego: { inset: 1.4, rise: 1.0, eaves: 0.4, maxSteps: 5, slab: 0.4, box: 1.2, pitchedMax: 24, snap: true }, // stepped slope bricks, chimneys
+  west: { storey: true, inset: 0.9, rise: 0.45, eaves: 0.5, maxSteps: 4, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
+  kart: { storey: true, inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 20, parapet: 1.0, parapetKind: 'check' }, // mushroom domes, cone towers, chequered grandstands
+  lego: { storey: true, inset: 1.6, rise: 1.0, eaves: 0.4, maxSteps: 5, slab: 0.4, box: 1.2, pitchedMax: 24 }, // stepped slope bricks, chimneys
 };
 
 // ---- look-specific pieces ---------------------------------------------------
@@ -300,19 +304,55 @@ const DECOR = {
     return true;
   },
 
-  // Wild West: a false front board (taller in the middle) and a porch roof on
-  // the longest side of small and medium buildings.
+  // Wild West (frontier towns as in the Wild West games): rectangular houses get
+  // a gabled shingle roof, a porch on the long side and often a stone chimney
+  // on a gable end; stores get a false front. Everything else keeps the
+  // default shallow roof.
   west(ctx) {
-    const { add, toLL, top, area, wall, edges, simple } = ctx;
-    if (!/^(plank|brick)/.test(wall) || area < 40 || area > 2500 || top < 3 || !edges.length) return false;
-    const e = longest(edges);
-    const L = e.len;
-    if (L < 5) return false;
-    add(wall, top, top + 2.2, [toLL(close(quadOn(e, 0, L, -0.06, 0.5)))]);
-    add(wall, top + 2.2, top + 3.4, [toLL(close(quadOn(e, L * 0.3, L * 0.7, -0.06, 0.5)))]);
-    if (top >= 3.6) {
-      add('edge', 2.9, 3.2, [toLL(close(quadOn(e, 0.2, L - 0.2, -0.1, -2.2)))]);
-      for (const s of [0.5, L - 0.5]) add('edge', 0, 3, [toLL(close(quadOn(e, s - 0.15, s + 0.15, -2.0, -1.7)))]);
+    const { add, toLL, top, area, wall, edges, h1, h2 } = ctx;
+    const house = /^plank/.test(wall), store = /^brick/.test(wall);
+    if ((!house && !store) || area < 25 || area > 2500 || !edges.length) return false;
+    const ei = edges.indexOf(longest(edges));
+    const e = edges[ei], L = e.len;
+    if (L < 4.5) return false;
+    const rect = edges.length === 4 && edges.every((q, i) => {
+      const n = edges[(i + 1) % 4];
+      return Math.abs(q.ux * n.ux + q.uy * n.uy) < 0.3;
+    });
+    const end = edges[(ei + 1) % edges.length];
+    const W = rect ? end.len : 0;
+    const q = (s0, s1, d0, d1) => [toLL(close(quadOn(e, s0, s1, d0, d1)))];
+
+    // Porch: a roof on posts along the front, level with the first floor.
+    if ((house && L >= 6 && area >= 40) || store) {
+      const pz = Math.max(3, Math.min(top - 0.5, 3.4));
+      add('edge', pz, pz + 0.3, q(0.1, L - 0.1, -0.15, -2.2));
+      const posts = L > 9 ? [0.5, L / 2, L - 0.5] : [0.5, L - 0.5];
+      for (const t of posts) add('edge', 0, pz, q(t - 0.15, t + 0.15, -2.0, -1.7));
+    }
+    // False front: a board above the roof edge, taller in the middle.
+    if (store || (house && h2 < 0.3 && area >= 80 && L >= 7)) {
+      add('front', top, top + 2.2, q(0, L, -0.06, 0.5));
+      add('front', top + 2.2, top + 3.4, q(L * 0.3, L * 0.7, -0.06, 0.5));
+    }
+    // Gabled roof on rectangular buildings: the ridge runs along the long side.
+    if (rect && top <= 12 && area <= 1500 && W >= 4) {
+      const ov = 0.4;
+      add('edge', top, top + 0.3, q(-ov, L + ov, -ov, W + ov));
+      const n = Math.max(2, Math.min(6, Math.round(W / 1.6)));
+      const stepD = (W / 2 + 0.1) / n;
+      let z = top + 0.3;
+      for (let i = 0; i < n; i++) {
+        const d = -0.3 + stepD * i;
+        if (W - 2 * d < 0.4) break;
+        add('tile', z, z + 0.5, q(-ov + 0.1, L + ov - 0.1, d, W - d));
+        z += 0.5;
+      }
+      if (house && h1 > 0.35) { // stone chimney against a gable end
+        const m = end.len / 2;
+        add('chim', 0, z + 1.4, [toLL(close(quadOn(end, m - 0.7, m + 0.7, -0.9, 0.3)))]);
+      }
+      return true;
     }
     return false;
   },
@@ -380,9 +420,11 @@ export function blockFeatures(poly, props, look = 'block') {
   const h = (Number(props.render_height ?? 6) || 6) * hs;
   const minH = (Number(props.render_min_height ?? 0) || 0) * hs;
   // Block-style looks: heights snap to whole 3 m blocks.
-  const top = S.snap ? BLOCK * Math.max(1, Math.ceil(h / BLOCK)) : Math.max(3, h);
-  let base = S.snap ? BLOCK * Math.floor(minH / BLOCK) : minH;
-  if (base >= top) base = Math.max(0, top - BLOCK);
+  const U = S.storey ? STOREY : S.snap ? BLOCK : 0;
+  const whole = S.storey ? Math.round : Math.ceil;
+  const top = U ? U * Math.max(1, whole(h / U)) : Math.max(3, h);
+  let base = U ? U * Math.floor(minH / U) : minH;
+  if (base >= top) base = Math.max(0, top - U);
 
   const out = [];
   const add = (t, b, tp, coords) => out.push({
