@@ -259,7 +259,10 @@ export function createBlocks(map, look = () => 'block') {
     for (const [tk, grp] of groups) {
       const sig = `${mode}:${grp.keys.length}:${grp.hash}`;
       let t = tiles.get(tk);
-      if (t && t.sig === sig) { t.used = tick; continue; }
+      // A tile's group also picks up edge pieces from whichever neighbours
+      // are loaded, so it wobbles a little as the view moves. Only upload it
+      // again when it really grew (more detailed tiles came in).
+      if (t && (t.sig === sig || grp.keys.length <= t.count * 1.05 + 10)) { t.used = tick; continue; }
       const features = [];
       for (let i = 0; i < grp.keys.length; i++) {
         let made = cache.get(grp.keys[i]);
@@ -281,7 +284,7 @@ export function createBlocks(map, look = () => 'block') {
         tiles.set(tk, t);
         slots[slot] = tk;
       }
-      t.sig = sig; t.used = tick;
+      t.sig = sig; t.used = tick; t.count = grp.keys.length;
       t.data = { type: 'FeatureCollection', features };
       ensureSlot(t.slot);
       map.getSource(slotIds(t.slot).source).setData(t.data);
