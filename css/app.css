@@ -50,6 +50,23 @@ body.block.night {
   --accent: #3f6b1c;
 }
 
+/* Game-inspired looks: each restyles the app chrome to match. */
+body.t-la { --bg: #f6efde; --bg-2: #ebe2cc; --fg: #2a2418; --muted: #7a6c4c; --accent: #e8962a; --accent-fg: #2a1a00; --radius: 8px; }
+body.t-la.night { --bg: #1d1a2c; --bg-2: #282440; --fg: #f3eefc; --muted: #a89fc8; --accent: #f0a53b; }
+body.t-souls { --bg: #1b1813; --bg-2: #26221b; --fg: #e8dcb4; --muted: #a39878; --line: rgba(201, 162, 74, 0.28); --accent: #c9a24a; --accent-fg: #1b1813; --radius: 3px; --font: Georgia, "Times New Roman", serif; --shadow: 0 4px 18px rgba(0, 0, 0, 0.6); color-scheme: dark; }
+body.t-souls .panel, body.t-souls .fab { border: 1px solid rgba(201, 162, 74, 0.5); }
+body.t-cyber { --bg: #0d0b1a; --bg-2: #171230; --fg: #d8f6ff; --muted: #8f86c4; --line: rgba(0, 240, 255, 0.25); --accent: #00f0ff; --accent-fg: #001418; --radius: 4px; --shadow: 0 0 14px rgba(0, 240, 255, 0.18); color-scheme: dark; }
+body.t-cyber .panel, body.t-cyber .fab { border: 1px solid rgba(0, 240, 255, 0.4); }
+body.t-west { --bg: #efe2c2; --bg-2: #e2d2a8; --fg: #3a2a14; --muted: #7a6544; --line: rgba(90, 61, 28, 0.3); --accent: #8c4a1c; --accent-fg: #fff6e0; --radius: 6px; --font: Georgia, "Times New Roman", serif; }
+body.t-west.night { --bg: #2a2016; --bg-2: #352a1e; --fg: #efe0b8; --muted: #b9a47a; --accent: #c47a3a; --accent-fg: #1a1208; color-scheme: dark; }
+body.t-west .panel, body.t-west .fab { border: 2px solid rgba(90, 61, 28, 0.55); }
+body.t-kart { --bg: #fffbe8; --bg-2: #fff0b8; --fg: #1e2a5a; --muted: #5c6aa0; --line: rgba(30, 42, 90, 0.18); --accent: #e8402a; --accent-fg: #ffffff; --radius: 18px; --shadow: 0 3px 0 rgba(30, 42, 90, 0.35); }
+body.t-kart.night { --bg: #1a1d4a; --bg-2: #252a66; --fg: #fffbe8; --muted: #a9b2ee; --accent: #ff5a3c; color-scheme: dark; }
+body.t-kart .panel, body.t-kart .fab { border: 3px solid #ffffff; font-weight: 700; }
+body.t-lego { --bg: #ffffff; --bg-2: #f1f1ea; --fg: #161616; --muted: #5d5d55; --line: rgba(0, 0, 0, 0.18); --accent: #c91a09; --accent-fg: #ffffff; --radius: 6px; --shadow: 0 3px 0 rgba(0, 0, 0, 0.3); }
+body.t-lego.night { --bg: #1b1b1f; --bg-2: #26262c; --fg: #f4f4f4; --muted: #b0b0b8; --accent: #e32c19; color-scheme: dark; }
+body.t-lego .panel, body.t-lego .fab { border: 2px solid #161616; }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #222; }
 body {
@@ -119,15 +136,22 @@ body.block.night .panel, body.block.night .fab, body.block.night .btn {
 .fab-icon { font-size: 20px; line-height: 1; }
 .fabs.menu-open { z-index: 11; } /* open menu sits above the search bar, sheets and toasts */
 .look-menu {
-  position: absolute; top: 0; right: 68px; display: flex; flex-direction: column; padding: 6px; gap: 2px; min-width: 150px;
+  position: absolute; top: 0; right: 68px; padding: 6px 8px 10px;
+  width: min(352px, calc(100vw - 88px));
+  max-height: calc(100vh - 24px - var(--safe-top) - var(--safe-bottom));
+  max-height: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
 }
+.lm-title { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 8px 4px 6px; }
+.lm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
 .look-menu button {
-  display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--fg);
-  font: inherit; font-weight: 600; text-align: left; padding: 9px 10px; border-radius: 8px; cursor: pointer;
+  display: flex; flex-direction: column; gap: 4px; padding: 4px; cursor: pointer;
+  border: 2px solid transparent; border-radius: calc(var(--radius) * 0.6); background: var(--bg-2); color: var(--fg);
+  font: inherit; font-size: 12px; font-weight: 600; text-align: center;
 }
-.look-menu button:hover { background: var(--bg-2); }
-.look-menu button[aria-checked="true"] { background: var(--accent); color: var(--accent-fg); }
-.look-menu .lm-icon { width: 22px; text-align: center; font-size: 18px; }
+.look-menu button:hover { border-color: var(--line); }
+.look-menu button[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.look-menu canvas { display: block; width: 100%; aspect-ratio: 3 / 2; border-radius: calc(var(--radius) * 0.45); background: #888; }
 .fab-label { font-size: 10px; font-weight: 600; letter-spacing: 0.02em; }
 .badge {
   position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;

@@ -1,67 +1,12 @@
 // Builds the MapLibre style for every combination of look (normal / block) and
 // theme (day / night). Data: OpenMapTiles schema served by OpenFreeMap.
 import { CONFIG } from './config.js';
+import { PALETTES } from './palettes.js';
+import { THEMES } from './themes.js';
 import { makeTexture, iconImage, ICON_FOR_CLASS, iconKeyExpr, TEXTURE_LEVELS } from './blockart.js';
 
-const PALETTES = {
-  normal: {
-    day: {
-      bg: '#f3f0ea', water: '#a9d3f0', waterLine: '#8cc0e6', park: '#cde8c0', wood: '#b6d9a4',
-      grass: '#d8ecc9', sand: '#f2e8c4', residential: '#ede8e1', industrial: '#e8e0e6', commercial: '#f4e4e1',
-      hospital: '#f6dede', school: '#f3edd3', cemetery: '#d6e3cf', pitch: '#bfe3b4', aeroway: '#e4e1ea',
-      building: '#dcd5cb', buildingOutline: '#cbc2b6', extrusion: '#e2dbd1',
-      motorway: '#f6ad57', motorwayCase: '#d48a33', trunk: '#fbc87b', trunkCase: '#d9a552',
-      primary: '#fde5a3', primaryCase: '#d7bd77', secondary: '#ffffff', secondaryCase: '#cfc7bb',
-      minor: '#ffffff', minorCase: '#d9d2c7', service: '#ffffff', path: '#b9a58f', rail: '#a3a3a3',
-      boundary: '#9e8fb3', label: '#3a3a3a', labelHalo: '#ffffff', roadLabel: '#555555',
-      poi: '#5b6b7a', waterLabel: '#3f78a8', placeLabel: '#222222',
-      houses: { plank: '#efe3d0', brick: '#e9dccb', hall: '#d5d9dd', stone: '#e2ddd5', quartz: '#bfd3e6', tile: '#c47a5c', slate: '#8893a1', edge: '#cdbfae', slab: '#d4d0c8', box: '#c4c0b8' },
-    },
-    night: {
-      bg: '#1a1d24', water: '#0e2539', waterLine: '#123150', park: '#1b2a21', wood: '#1d3125',
-      grass: '#1d2a22', sand: '#2a2820', residential: '#1f222a', industrial: '#232029', commercial: '#26212a',
-      hospital: '#2c1f24', school: '#29261d', cemetery: '#1f2a22', pitch: '#1e3024', aeroway: '#23232b',
-      building: '#2a2e37', buildingOutline: '#20242c', extrusion: '#323844',
-      motorway: '#a8703a', motorwayCase: '#5a3b1d', trunk: '#8a6a3c', trunkCase: '#4a3820',
-      primary: '#6b5e45', primaryCase: '#3a3326', secondary: '#4a505c', secondaryCase: '#262a32',
-      minor: '#3a3f4a', minorCase: '#22262e', service: '#343944', path: '#5c5446', rail: '#4f5560',
-      boundary: '#6c5f80', label: '#d9dde5', labelHalo: '#12151b', roadLabel: '#b4bac5',
-      poi: '#9aa6b4', waterLabel: '#6aa1cf', placeLabel: '#eef1f6',
-      houses: { plank: '#3d3933', brick: '#3a3632', hall: '#30343a', stone: '#36383d', quartz: '#2f3d4d', tile: '#5e3d32', slate: '#3c434e', edge: '#2c2f36', slab: '#2e3138', box: '#3a3d44' },
-    },
-  },
-  // Block look: colours of the pixel textures, inspired by blocky voxel games.
-  block: {
-    day: {
-      bg: '#6aa84f', water: '#3b6fd8', waterLine: '#2f5bb8', park: '#5e9e3c', wood: '#3d6b25',
-      grass: '#73b04f', sand: '#dccf98', residential: '#7aa65a', industrial: '#8b8b8b', commercial: '#9c8b6e',
-      hospital: '#c9c3b5', school: '#b5a27a', cemetery: '#5f7f4a', pitch: '#7fbf5a', aeroway: '#8f8f8f',
-      building: '#8f8f8f', buildingOutline: '#5e4a2b', extrusion: '#b08a52',
-      wallplank: '#b08a52', wallbrick: '#9c4a3a', wallstone: '#8c8c8c', wallquartz: '#e6e1d6',
-      rooftile: '#7a3b2e', roofslab: '#9d9d9d', wallhall: '#a7a49c', roofedge: '#5b5b5b', roofbox: '#b9b6ae', roofslate: '#56606e',
-      motorway: '#6e6e6e', motorwayCase: '#3e3e3e', trunk: '#787878', trunkCase: '#444444',
-      primary: '#8a8a8a', primaryCase: '#4c4c4c', secondary: '#9a9a9a', secondaryCase: '#555555',
-      minor: '#a89f91', minorCase: '#6b6357', service: '#b3a994', path: '#9b7348', rail: '#5b4a36',
-      boundary: '#7a3fa0', label: '#ffffff', labelHalo: '#2b2b2b', roadLabel: '#ffffff',
-      poi: '#fff3a0', waterLabel: '#d8e8ff', placeLabel: '#ffff6b',
-    },
-    night: {
-      bg: '#1f3319', water: '#13224a', waterLine: '#0f1b3d', park: '#1d3214', wood: '#13240c',
-      grass: '#22391a', sand: '#4a4532', residential: '#22351c', industrial: '#2f2f33', commercial: '#33302a',
-      hospital: '#3c3a37', school: '#3a3426', cemetery: '#1f2c19', pitch: '#253d1c', aeroway: '#2d2d31',
-      building: '#3a3a3e', buildingOutline: '#1c160d', extrusion: '#4a3a22',
-      wallplank: '#4d3c24', wallbrick: '#45231c', wallstone: '#3d3d40', wallquartz: '#5c5a55',
-      rooftile: '#3a1e18', roofslab: '#444448', wallhall: '#424140', roofedge: '#2a2a2c', roofbox: '#4e4d4a', roofslate: '#262b33',
-      motorway: '#3a3a3d', motorwayCase: '#1b1b1d', trunk: '#3f3f42', trunkCase: '#1d1d1f',
-      primary: '#454548', primaryCase: '#202022', secondary: '#4c4c50', secondaryCase: '#232325',
-      minor: '#4a463f', minorCase: '#28251f', service: '#4f4a42', path: '#4a3722', rail: '#2a2219',
-      boundary: '#5a2f78', label: '#f0f0f0', labelHalo: '#000000', roadLabel: '#e8e8e8',
-      poi: '#ffd24a', waterLabel: '#9fb8ff', placeLabel: '#ffe36b',
-    },
-  },
-};
-
 export function palette(look, theme) {
+  if (THEMES[look]) return THEMES[look].palette[theme];
   return PALETTES[look === 'block' ? 'block' : 'normal'][theme];
 }
 
@@ -108,35 +53,48 @@ function levelled(expr, level) {
 
 export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true } = {}) {
   if (look === 'satellite') return satelliteStyle(theme);
-  const p = PALETTES[look][theme];
+  const T = THEMES[look] || null; // game-inspired look, if any
+  const p = palette(look, theme);
   const block = look === 'block';
+  const lab = (T && T.label) || {};
   const fontR = ['Noto Sans Regular'];
   const fontB = ['Noto Sans Bold'];
-  const halo = block ? 2 : 1.4;
-  const haloBlur = block ? 0 : 0.5;
+  const fontL = lab.bold ? fontB : fontR;
+  const halo = T ? (lab.halo ?? 1.6) : block ? 2 : 1.4;
+  const haloBlur = T ? 0.3 : block ? 0 : 0.5;
+  const upper = T ? !!lab.upperPlaces : !block;
+  // Pattern texture for a ground layer, or null for a flat colour.
+  const groundTex = (key) => (block ? key : (T && T.ground && T.ground[key]) || null);
   const capJoin = block ? { 'line-cap': 'butt', 'line-join': 'miter' } : { 'line-cap': 'round', 'line-join': 'round' };
 
   // Fill helper: plain colour in normal look, pixel texture in block look.
   const fill = (id, sourceLayer, filter, key, extra = {}) => {
-    const layer = {
+    const tn = groundTex(key);
+    return {
       id, type: 'fill', source: 'omt', 'source-layer': sourceLayer, filter,
-      paint: block
-        ? { 'fill-pattern': textureId(key, p[key]), ...extra }
+      paint: tn
+        ? { 'fill-pattern': textureId(tn, p[key]), ...extra }
         : { 'fill-color': p[key], 'fill-antialias': true, ...extra },
     };
-    return layer;
   };
 
   const roadW = (base) => ['interpolate', ['exponential', 1.5], ['zoom'], 5, base * 0.15, 10, base * 0.5, 14, base * 1.6, 18, base * 9, 20, base * 22];
   const road = (id, classes, color, caseColor, base, minzoom = 0, extraFilter = null) => {
     const f = ['all', ['in', ['get', 'class'], ['literal', classes]], ['!=', ['get', 'brunnel'], 'tunnel']];
     if (extraFilter) f.push(extraFilter);
+    const caseW = ['interpolate', ['exponential', 1.5], ['zoom'], 5, base * 0.3, 10, base * 0.9, 14, base * 2.3, 18, base * 11, 20, base * 26];
     return [
       {
         id: id + '-case', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom, filter: f,
         layout: capJoin,
-        paint: { 'line-color': caseColor, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 5, base * 0.3, 10, base * 0.9, 14, base * 2.3, 18, base * 11, 20, base * 26] },
+        paint: { 'line-color': caseColor, 'line-width': caseW },
       },
+      // Striped kerb (red and white) along the roads.
+      ...(T && T.curb ? [{
+        id: id + '-curb', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: Math.max(minzoom, 12), filter: f,
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': caseW, 'line-dasharray': [1, 1] },
+      }] : []),
       {
         id, type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom, filter: f,
         layout: capJoin,
@@ -146,8 +104,8 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
   };
 
   const layers = [
-    block
-      ? { id: 'background', type: 'background', paint: { 'background-pattern': textureId('bg', p.bg) } }
+    groundTex('bg')
+      ? { id: 'background', type: 'background', paint: { 'background-pattern': textureId(groundTex('bg'), p.bg) } }
       : { id: 'background', type: 'background', paint: { 'background-color': p.bg } },
 
     fill('landuse-residential', 'landuse', ['in', ['get', 'class'], ['literal', ['residential', 'suburb', 'neighbourhood']]], 'residential', { 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.4, 14, 1] }),
@@ -225,16 +183,18 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
   if (buildings3d) {
     // 3D buildings come from the 'wb-blocks' source, which js/blocks.js fills
     // from the tile buildings: each building gets walls picked by its height
-    // and footprint size, and a roof shaped to its size (stepped roofs on
-    // houses and blocks of flats, flat roofs with a rooftop housing on towers
-    // and halls). Block look: pixel textures. Normal look: plain colours.
-    const KINDS = { plank: 'wallplank', brick: 'wallbrick', stone: 'wallstone', hall: 'wallhall', quartz: 'wallquartz', tile: 'rooftile', slate: 'roofslate', edge: 'roofedge', box: 'roofbox', slab: 'roofslab' };
+    // and footprint size, and a roof shaped to its size. The block look uses
+    // pixel textures; game looks use their own textures or plain colours.
+    const BLOCK_TEX = { plank: 'wallplank', brick: 'wallbrick', stone: 'wallstone', hall: 'wallhall', quartz: 'wallquartz', tile: 'rooftile', slate: 'roofslate', edge: 'roofedge', box: 'roofbox', slab: 'roofslab' };
+    const texOf = (k) => (block ? BLOCK_TEX[k] : T && T.walls ? T.walls[k] : null);
+    const hexOf = (k) => (block ? p[BLOCK_TEX[k]] : p.houses[k]);
+    const textured = block || !!(T && T.walls);
     const looks = ['match', ['get', 't']];
-    for (const [k, tex] of Object.entries(KINDS)) {
+    for (const k of Object.keys(BLOCK_TEX)) {
       if (k === 'slab') continue;
-      looks.push(k, block ? textureId(tex, p[tex]) : p.houses[k]);
+      looks.push(k, textured ? textureId(texOf(k), hexOf(k)) : hexOf(k));
     }
-    looks.push(block ? textureId('roofslab', p.roofslab) : p.houses.slab);
+    looks.push(textured ? textureId(texOf('slab'), hexOf('slab')) : hexOf('slab'));
     // Zoom must be the outermost input, so the per-zoom texture versions wrap
     // the whole match.
     const pattern = ['step', ['zoom'], levelled(looks, TEXTURE_LEVELS[0])];
@@ -242,10 +202,10 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     layers.push({
       id: 'building-3d', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 14,
       paint: {
-        ...(block ? { 'fill-extrusion-pattern': pattern } : { 'fill-extrusion-color': looks }),
+        ...(textured ? { 'fill-extrusion-pattern': pattern } : { 'fill-extrusion-color': looks }),
         'fill-extrusion-height': ['get', 'top'],
         'fill-extrusion-base': ['get', 'base'],
-        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, block ? 1 : 0.92],
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, textured ? 1 : 0.92],
         'fill-extrusion-vertical-gradient': false,
       },
     });
@@ -274,7 +234,7 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       id: 'road-label', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 13,
       filter: ['!', ['in', ['get', 'class'], ['literal', ['rail', 'transit', 'ferry']]]],
       layout: {
-        'symbol-placement': 'line', 'text-field': NAME, 'text-font': block ? fontB : fontR,
+        'symbol-placement': 'line', 'text-field': NAME, 'text-font': block || lab.bold ? fontB : fontR,
         'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 18, 14], 'text-max-angle': 30,
       },
       paint: { 'text-color': p.roadLabel, 'text-halo-color': block ? p.labelHalo : p.labelHalo, 'text-halo-width': halo, 'text-halo-blur': haloBlur },
@@ -290,17 +250,17 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       layout: {
         // Normal look: round badges coloured by kind of place (js/badges.js
         // draws them); block look: pixel-art icons.
-        'icon-image': block ? ICON_FOR_CLASS : ['concat', iconKeyExpr('nb-'), '|', ['get', 'class'], '|', ['coalesce', ['get', 'subclass'], '']],
+        'icon-image': block ? ICON_FOR_CLASS : ['concat', iconKeyExpr(`nb-${look}-`), '|', ['get', 'class'], '|', ['coalesce', ['get', 'subclass'], '']],
         'icon-size': 1,
-        'text-field': NAME, 'text-font': fontR, 'text-size': 11,
-        'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true,
+        'text-field': NAME, 'text-font': fontL, 'text-size': 11,
+        'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true,
       },
       paint: { 'text-color': p.poi, 'text-halo-color': p.labelHalo, 'text-halo-width': halo, 'text-halo-blur': haloBlur },
     },
     {
       id: 'place-minor', type: 'symbol', source: 'omt', 'source-layer': 'place',
       filter: ['in', ['get', 'class'], ['literal', ['suburb', 'neighbourhood', 'quarter', 'hamlet', 'village']]],
-      layout: { 'text-field': NAME, 'text-font': fontR, 'text-size': ['interpolate', ['linear'], ['zoom'], 10, 11, 16, 14], 'text-transform': block ? 'none' : 'uppercase', 'text-letter-spacing': block ? 0 : 0.08, 'text-max-width': 8 },
+      layout: { 'text-field': NAME, 'text-font': fontR, 'text-size': ['interpolate', ['linear'], ['zoom'], 10, 11, 16, 14], 'text-transform': upper ? 'uppercase' : 'none', 'text-letter-spacing': upper ? 0.08 : 0, 'text-max-width': 8 },
       paint: { 'text-color': p.label, 'text-halo-color': p.labelHalo, 'text-halo-width': halo, 'text-halo-blur': haloBlur },
     },
     {
@@ -329,9 +289,12 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       },
       ...(buildings3d ? { 'wb-blocks': { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 } } : {}),
     },
-    sky: theme === 'night'
-      ? { 'sky-color': '#0b1020', 'horizon-color': '#1b2440', 'fog-color': '#0b1020', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.8 }
-      : { 'sky-color': block ? '#7fb2ff' : '#a7cdf2', 'horizon-color': '#e6f0fa', 'fog-color': '#ffffff', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.9 },
+    sky: {
+      ...(theme === 'night'
+        ? { 'sky-color': '#0b1020', 'horizon-color': '#1b2440', 'fog-color': '#0b1020', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.8 }
+        : { 'sky-color': block ? '#7fb2ff' : '#a7cdf2', 'horizon-color': '#e6f0fa', 'fog-color': '#ffffff', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.9 }),
+      ...(T ? T.sky[theme] : {}),
+    },
     light: theme === 'night'
       ? { anchor: 'viewport', color: '#9fb0d0', intensity: 0.3 }
       : { anchor: 'viewport', color: '#ffffff', intensity: 0.4 },
