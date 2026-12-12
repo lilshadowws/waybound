@@ -10,7 +10,7 @@
 //     stair/lift housing on towers and big halls.
 // The result feeds the 'wb-blocks' GeoJSON source that the style draws.
 
-import { STUD_RADIUS, STUD_HEIGHT, PITCH, studLon, studLat, xOfLon, yOfLat, studColour, pitchMetres } from './brickgrid.js';
+import { STUD_RADIUS, STUD_HEIGHT, PITCH, TILE_STUDS, MOSAIC, studLon, studLat, lonOfX, latOfY, xOfLon, yOfLat, studColour, pitchMetres } from './brickgrid.js';
 
 const SOURCE = 'wb-blocks';
 const TILE_Z = 14; // the tiles' max zoom: buildings crossing a tile edge arrive clipped
@@ -462,7 +462,8 @@ export function blockFeatures(poly, props, look = 'block') {
   // Brick Town: a roof plate with raised 3D studs on the world-fixed stud grid
   // (the same grid the roof texture is painted on). Roofs too big to carry
   // thousands of studs keep painted studs instead.
-  const MAX_STUDS = 600;
+  const MAX_STUDS = 450;
+  const BRICK_H = 0.15;
   const plate = (z0, z1, ringsLL, outerM, holesM) => {
     const pm = pitchMetres(lat0), r = STUD_RADIUS * pm;
     let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
@@ -485,10 +486,31 @@ export function blockFeatures(poly, props, look = 'block') {
     const tooMany = !withStuds || (i1 - i0 + 1) * (j1 - j0 + 1) > MAX_STUDS * 2.5 || studs.length > MAX_STUDS;
     add(tooMany ? 'slabp' : 'slab', z0, z1, ringsLL);
     if (tooMany) return;
+    // The roof's bricks, as real geometry on the same grid: every whole brick that
+    // lies inside the roof gets a slightly inset coloured top, so studs and bricks line up at any zoom.
+    const T0 = Math.floor(i0 / TILE_STUDS), T1 = Math.floor(i1 / TILE_STUDS), U0 = Math.floor(j0 / TILE_STUDS), U1 = Math.floor(j1 / TILE_STUDS);
+    const gap = 0.07;
+    const hverts = holesM.flat();
+    for (let tj = U0; tj <= U1; tj++) {
+      for (let ti = T0; ti <= T1; ti++) {
+        for (const b of MOSAIC.bricks) {
+          const ci = ti * TILE_STUDS + b.x, cj = tj * TILE_STUDS + b.y;
+          if (ci < i0 || ci + b.w - 1 > i1 || cj < j0 || cj + b.h - 1 > j1) continue;
+          const x0 = (lonOfX(PITCH * ci) - lon0) * kx + gap, x1 = (lonOfX(PITCH * (ci + b.w)) - lon0) * kx - gap;
+          const y1 = (latOfY(PITCH * cj) - lat0) * M_PER_DEG_LAT - gap, y0 = (latOfY(PITCH * (cj + b.h)) - lat0) * M_PER_DEG_LAT + gap;
+          const pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [(x0 + x1) / 2, (y0 + y1) / 2]];
+          if (!pts.every((q) => inside(q, outerM))) continue;
+          if (holesM.some((hm) => pts.some((q) => inside(q, hm)))) continue;
+          if (outerM.some(([vx, vy]) => vx > x0 && vx < x1 && vy > y0 && vy < y1)) continue;
+          if (hverts.some(([vx, vy]) => vx > x0 && vx < x1 && vy > y0 && vy < y1)) continue;
+          out.push({ type: 'Feature', properties: { t: 'rbrick', k: b.k, base: z1, top: z1 + BRICK_H }, geometry: { type: 'Polygon', coordinates: [toLL([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]])] } });
+        }
+      }
+    }
     for (const [x, y, k] of studs) {
       const ring = [];
       for (let a = 0; a < 10; a++) ring.push([x + Math.cos((a / 10) * Math.PI * 2) * r, y + Math.sin((a / 10) * Math.PI * 2) * r]);
-      out.push({ type: 'Feature', properties: { t: 'stud', k, base: z1, top: z1 + STUD_HEIGHT }, geometry: { type: 'Polygon', coordinates: [toLL(close(ring))] } });
+      out.push({ type: 'Feature', properties: { t: 'stud', k: k + 6, base: z1, top: z1 + BRICK_H + STUD_HEIGHT }, geometry: { type: 'Polygon', coordinates: [toLL(close(ring))] } });
     }
   };
   const h1 = hash01(outer[0][0], outer[0][1], 1), h2 = hash01(outer[0][0], outer[0][1], 2);
@@ -591,7 +613,7 @@ export function createBlocks(map, look = () => 'block') {
     try { feats = map.querySourceFeatures('omt', { sourceLayer: 'building' }); } catch { return; }
     // Brick Town gets raised studs only when zoomed in (with some hysteresis).
     const z = map.getZoom();
-    if (z >= 18.2) studsOn = true; else if (z < 17.8) studsOn = false;
+    if (z >= 18.4) studsOn = true; else if (z < 18) studsOn = false;
     const mode = look() === 'lego' && studsOn ? 'lego+' : look();
     tick++;
     // Group the polygons by the tile their first corner lies in.
@@ -660,7 +682,7 @@ export function createBlocks(map, look = () => 'block') {
   map.on('zoomend', () => { // crossing the stud zoom needs a rebuild even when no new tile came in
     if (look() !== 'lego') return;
     const z = map.getZoom();
-    if ((z >= 18.2 && !studsOn) || (z < 17.8 && studsOn)) { dirty = true; schedule(); }
+    if ((z >= 18.4 && !studsOn) || (z < 18 && studsOn)) { dirty = true; schedule(); }
   });
   map.on('style.load', () => {
     const tpl = map.getStyle().layers.find((l) => l.id === 'building-3d');

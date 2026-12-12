@@ -200,13 +200,11 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     looks.push(textured ? textureId(texOf('slab'), hexOf('slab')) : hexOf('slab'));
     // Zoom must be the outermost input, so the per-zoom texture versions wrap
     // the whole match.
-    // Brick Town's studs are real geometry, so its roof texture must keep matching the stud grid right up to the closest zoom.
-    const levels = T && T.studs ? [...TEXTURE_LEVELS, 20] : TEXTURE_LEVELS;
-    const pattern = ['step', ['zoom'], levelled(looks, levels[0])];
-    for (const z of levels.slice(1)) pattern.push(z, levelled(looks, z));
+    const pattern = ['step', ['zoom'], levelled(looks, TEXTURE_LEVELS[0])];
+    for (const z of TEXTURE_LEVELS.slice(1)) pattern.push(z, levelled(looks, z));
     layers.push({
       id: 'building-3d', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 14,
-      ...(T && T.studs ? { filter: ['!=', ['get', 't'], 'stud'] } : {}),
+      ...(T && T.studs ? { filter: ['!', ['in', ['get', 't'], ['literal', ['stud', 'rbrick']]]] } : {}),
       paint: {
         ...(textured ? { 'fill-extrusion-pattern': pattern } : { 'fill-extrusion-color': looks }),
         'fill-extrusion-height': ['get', 'top'],
@@ -221,16 +219,18 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     if (T && T.studs) {
       const dim = theme === 'night' ? 0.3 : 1;
       const colours = ['match', ['get', 'k']];
-      PALETTE.forEach(([r, g, b], i) => colours.push(i, `rgb(${Math.round(r * dim)},${Math.round(g * dim)},${Math.round(b * dim)})`));
+      // k 0-5: brick tops, 6-11: the same colours a little lighter for the stud tops
+      const shade = (r, g, b, f) => `rgb(${Math.min(255, Math.round(r * dim * f))},${Math.min(255, Math.round(g * dim * f))},${Math.min(255, Math.round(b * dim * f))})`;
+      PALETTE.forEach(([r, g, b], i) => colours.push(i, shade(r, g, b, 0.92), i + 6, shade(r, g, b, 1.2)));
       colours.push('#f2cd37');
       layers.push({
-        id: 'building-studs', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 18.5,
-        filter: ['==', ['get', 't'], 'stud'],
+        id: 'building-studs', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 18.6,
+        filter: ['in', ['get', 't'], ['literal', ['stud', 'rbrick']]],
         paint: {
           'fill-extrusion-color': colours,
           'fill-extrusion-height': ['get', 'top'],
           'fill-extrusion-base': ['get', 'base'],
-          'fill-extrusion-opacity': 1,
+          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 18.6, 0, 19, 1],
           'fill-extrusion-vertical-gradient': true,
         },
       });

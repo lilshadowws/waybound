@@ -55,8 +55,8 @@ export const studColour = (i, j) => {
 };
 
 // World position (tile units) of lattice stud i / j, and back to degrees.
-const lonOfX = (X) => (X / WORLD) * 360 - 180;
-const latOfY = (Y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * Y) / WORLD))) * 180) / Math.PI;
+export const lonOfX = (X) => (X / WORLD) * 360 - 180;
+export const latOfY = (Y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * Y) / WORLD))) * 180) / Math.PI;
 export const xOfLon = (lon) => ((lon + 180) / 360) * WORLD;
 export const yOfLat = (lat) => {
   const r = (lat * Math.PI) / 180;

@@ -84,6 +84,7 @@ function bricks(g, t, w, h, own = 1) {
 // The roof mosaic from the shared grid (see brickgrid.js): 8 x 8 studs.
 function mosaic(g, t, studs) {
   const k = t.night ? 0.3 : 1, S = 8;
+  if (!studs) { t.rect(0, 0, TILE_STUDS * S, TILE_STUDS * S, t.night ? 'rgb(14,14,17)' : 'rgb(64,66,76)'); return; } // the bricks are real geometry on top
   t.rect(0, 0, TILE_STUDS * S, TILE_STUDS * S, 'rgb(20,20,22)');
   for (const b of MOSAIC.bricks) {
     const p = BRICKS[b.k], c = [p[0] * k, p[1] * k, p[2] * k];
@@ -193,7 +194,7 @@ export const SMOOTH = {
     lwindow(g, t, 10, 2.2, 12, 10.4);
   },
   lmosaic(g, t) { // roof: a mosaic of bricks; painted studs unless 3D studs stand on it
-    mosaic(g, t, !(t.level >= 19));
+    mosaic(g, t, !(t.level >= 18)); // map patterns cross-fade between zoom levels: plain by zoom 19, where the 3D bricks and studs are fully shown
   },
   lmosaicp(g, t) { mosaic(g, t, true); }, // always painted studs (roofs too big for 3D studs)
   lstud(g, t) { // plate with 2 x 2 studs

@@ -70,7 +70,6 @@ const map = new maplibregl.Map({
   zoom: lastView?.zoom ?? CONFIG.start.zoom,
   pitch: 0,
   maxPitch: 70,
-  maxZoom: 20.99, // textures come in per-zoom versions up to level 20
   attributionControl: { compact: true },
   dragRotate: true,
   pitchWithRotate: true,
