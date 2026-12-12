@@ -250,7 +250,8 @@ export function check({ here, course, speed, nav }) {
   const moving = speed !== null && speed > 4; // above ~15 km/h
   if (!moving && !nav) { if (state.active) { ui.clear(); state.active = null; } return; }
 
-  const lookahead = Math.max(500, Math.min(1500, (speed || 14) * 30)); // about 30 s ahead
+  // About 30 s ahead on faster roads; at 50 km/h or less 500 m is far too early, so warn at 200 m.
+  const lookahead = speed !== null && speed <= 50 / 3.6 ? 200 : Math.max(500, Math.min(1500, (speed || 14) * 30));
   let best = null;
   for (const h of all()) {
     const p = [h.lon, h.lat];
