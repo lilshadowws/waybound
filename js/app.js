@@ -50,6 +50,7 @@ const S = {
   homeIcon: store.get('homeIcon', 'default'), // 'default', 'match' (follows the map style) or a look id
   autoDrive: store.get('autoDrive', true), // switch to drive mode when fast movement is detected
   drive: false,       // drive mode: follow, heading-up, close and tilted
+  driveManual: false, // drive mode was switched on by hand: it stays until you switch it off
   driveFree: false,   // the user moved the map, so the drive camera waits for the locate button
   place: null,        // selected place { title, subtitle, coord }
   results: {},        // mode -> routes | Error | 'loading'
@@ -444,6 +445,17 @@ for (const ev of ['zoomstart', 'rotatestart', 'pitchstart']) {
 // you should be by now, so the picture moves steadily between GPS fixes.
 // ---------------------------------------------------------------------------
 let camGoal = null, camActive = false, lastFrame = 0, locFrame = 0;
+// While a finger (or the mouse) is on the map the follow camera keeps its hands off:
+// moving the camera every frame would cancel the drag before it starts.
+const pointersDown = new Map();
+map.getCanvasContainer().addEventListener('pointerdown', (e) => pointersDown.set(e.pointerId, performance.now()));
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, (e) => pointersDown.delete(e.pointerId));
+window.addEventListener('blur', () => pointersDown.clear());
+function fingerDown() {
+  const now = performance.now();
+  for (const [id, t] of pointersDown) if (now - t > 30000) pointersDown.delete(id); // a lost 'up' must not freeze the camera
+  return pointersDown.size > 0;
+}
 function followFrame(ts) {
   requestAnimationFrame(followFrame);
   const t = ts / 1000, dt = lastFrame ? Math.min(t - lastFrame, 0.25) : 0;
@@ -457,7 +469,7 @@ function followFrame(ts) {
 
   const navCam = S.nav ? !S.nav.free : S.drive && !S.driveFree;
   const driveLike = navCam && camGoal;
-  if (map.isMoving()) { camActive = false; return; } // someone else (a fly-to, the user) has the camera
+  if (map.isMoving() || fingerDown()) { camActive = false; return; } // someone else (a fly-to, the user) has the camera
   if (driveLike) {
     if (!camActive) {
       camEase.seed({ bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), top: map.getPadding().top });
@@ -477,7 +489,7 @@ requestAnimationFrame(followFrame);
 // Drive mode: switches on by itself when you move fast, and gives a close,
 // tilted view that points where you are going.
 // ---------------------------------------------------------------------------
-const DRIVE_ON_SPEED = 30 / 3.6;  // m/s, about 30 km/h, held for DRIVE_ON_FOR
+const DRIVE_ON_SPEED = 15 / 3.6;  // m/s, about 15 km/h, held for DRIVE_ON_FOR
 const DRIVE_ON_FOR = 6000;        // ms
 const DRIVE_OFF_SPEED = 8 / 3.6;  // below this for DRIVE_OFF_FOR the trip is over
 const DRIVE_OFF_FOR = 60000;      // ms; long enough for a red light
@@ -497,7 +509,7 @@ function driveWatch(now = Date.now()) {
   if (v === null || v < DRIVE_OFF_SPEED) {
     slowSince = slowSince || now;
     if (now - slowSince > 5000) driveSuppressed = false;
-    if (S.drive && !S.nav && now - slowSince >= DRIVE_OFF_FOR) endDrive();
+    if (S.drive && !S.nav && !S.driveManual && now - slowSince >= DRIVE_OFF_FOR) endDrive();
   } else slowSince = 0; // in between: keep what we have (hysteresis)
 }
 
@@ -510,9 +522,9 @@ function driveCamera(heading) {
   camGoal = { bearing: b, pitch: 60, zoom, top: window.innerHeight * 0.45 };
 }
 
-function startDrive(auto) {
-  if (S.drive) return;
-  S.drive = true; S.driveFree = false; S.follow = true;
+function startDrive(auto, manual) {
+  if (S.drive) { if (manual) S.driveManual = true; return; }
+  S.drive = true; S.driveManual = !!manual; S.driveFree = false; S.follow = true;
   document.body.classList.add('driving');
   // The Exit pill shows for 5 seconds, then goes; drive mode can be switched off in More.
   document.body.classList.remove('drive-pill-off');
@@ -530,7 +542,7 @@ function startDrive(auto) {
 
 function endDrive(byUser) {
   if (!S.drive) return;
-  S.drive = false; S.driveFree = false;
+  S.drive = false; S.driveFree = false; S.driveManual = false;
   if (!S.nav) { camGoal = null; camActive = false; }
   if (byUser) driveSuppressed = true;
   document.body.classList.remove('driving', 'drive-pill-off');
@@ -1288,7 +1300,7 @@ function renderSettings() {
     <h2>Settings</h2>
     <h3>Driving</h3>
     <div class="setting"><span>Drive mode</span><div class="seg"><button data-autodrive="1" class="${S.autoDrive ? 'on' : ''}">On</button><button data-autodrive="0" class="${S.autoDrive ? '' : 'on'}">Off</button></div></div>
-    <p class="note">On: drive mode starts by itself when you hold about 30 km/h and gives a close view in your direction of travel. Off: it never starts, and ends if it is running.</p>
+    <p class="note">On: drive mode starts by itself when you hold about 15 km/h and gives a close view in your direction of travel. Tapping On starts it right away, even when you stand still, and it then stays until you tap Off or Exit. Off: it never starts, and ends if it is running.</p>
     <div class="setting"><span>Speed limit bar</span><div class="seg"><button data-limits="1" class="${S.limitsOn ? 'on' : ''}">On</button><button data-limits="0" class="${S.limitsOn ? '' : 'on'}">Off</button></div></div>
     <div class="setting"><span>Map style</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
@@ -1319,7 +1331,7 @@ function renderSettings() {
   document.querySelectorAll('[data-alerts]').forEach((b) => { b.onclick = () => { S.alerts = b.dataset.alerts === '1'; store.set('alerts', S.alerts); if (!S.alerts) hzClear(); renderSettings(); }; });
   document.querySelectorAll('[data-osm]').forEach((b) => { b.onclick = () => { S.osmCams = b.dataset.osm === '1'; store.set('osmCams', S.osmCams); hazards.loadOsm(S.here); renderSettings(); }; });
   document.querySelectorAll('[data-limits]').forEach((b) => { b.onclick = () => { S.limitsOn = b.dataset.limits === '1'; store.set('limitsOn', S.limitsOn); if (!S.limitsOn) S.limit = null; renderLimit(true); renderSettings(); }; });
-  document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (!S.autoDrive && S.drive) endDrive(true); renderSettings(); }; });
+  document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (S.autoDrive) { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast('Waiting for your location…'); return; } if (S.drive) endDrive(true); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
