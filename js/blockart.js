@@ -757,26 +757,34 @@ const KIND_SIZE = {
 };
 
 // Building textures come in one version per zoom level so that a window
-// keeps the same size on the ground at every zoom: map patterns are fixed in
-// screen pixels within a zoom level, so without this a window would double
-// in size with every step out. At zoom 19 a texel is 2 CSS px, so a 16-texel
-// wall tile is about one 3 m storey; each level below halves it.
-export const TEXTURE_LEVELS = [16, 17, 18, 19];
+// keeps the same size on the ground at every zoom. Map patterns are fixed in
+// screen pixels within a whole zoom level (and cross-fade between levels), so
+// each level's image is shown twice as large as the one below it. A texel is
+// 1 CSS px at zoom 19, which makes a wall tile's storey 2 m, the window size
+// seen when zoomed right in. Brick Town's roofs and ground studs use 2 CSS px
+// so their stud pitch stays at 1.6 m, the size of the real 3D studs.
+// Zoom 20 and up reuse the same resolution (shown larger) to save memory.
+export const TEXTURE_LEVELS = [16, 17, 18, 19, 20, 21, 22];
+const GRID_KINDS = new Set(['lstud', 'lmosaic', 'lmosaicp']);
+const MAX_TEXEL_CSS = 2;
 
-// Each texel is 2 CSS px (or the zoom level's share of that), drawn at full
-// device resolution. Below one device pixel per texel, texels are averaged.
+// Each texel is shown at a fixed ground size (see above), drawn at full
+// device resolution up to MAX_TEXEL_CSS. Below one device pixel per texel,
+// texels are averaged.
 export function makeTexture(name, baseHex, level = 0) {
   const kind = TEXTURE_KINDS[name] || 'noise';
   const [NW, NH] = KIND_SIZE[kind] || [16, 16];
   const dpr = DPR();
-  const texelCss = level ? 2 * 2 ** (level - 19) : 2;
+  const baseCss = GRID_KINDS.has(kind) ? 2 : 1;
+  const shownCss = level ? baseCss * 2 ** (level - 19) : 2; // how big a texel is drawn on screen
+  const texelCss = Math.min(shownCss, MAX_TEXEL_CSS); // how finely it is painted
   const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
   const W = Math.max(1, Math.round(NW * texelCss * dpr));
   const H = Math.max(1, Math.round(NH * texelCss * dpr));
   if (SMOOTH[kind]) { // painted, anti-aliased look (Brick Town, Wild West)
     const base = hex(baseHex);
     const data = paintSmooth(kind, base, NW, NH, W, H, rand, Math.max(...base) < 120, wordFor(name), level);
-    return { image: { width: W, height: H, data }, pixelRatio: W / (NW * texelCss) };
+    return { image: { width: W, height: H, data }, pixelRatio: W / (NW * shownCss) };
   }
   const paint = painter(kind, baseHex, rand, TEXTURE_OPTS[name]);
   const art = [];
@@ -796,5 +804,5 @@ export function makeTexture(name, baseHex, level = 0) {
     const i = (y * W + x) * 4, n = SS * SS;
     data[i] = r / n; data[i + 1] = g / n; data[i + 2] = b / n; data[i + 3] = 255;
   }
-  return { image: { width: W, height: H, data }, pixelRatio: W / (NW * texelCss) };
+  return { image: { width: W, height: H, data }, pixelRatio: W / (NW * shownCss) };
 }
