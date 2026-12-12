@@ -111,7 +111,7 @@ const map = new maplibregl.Map({
   zoom: lastView?.zoom ?? CONFIG.start.zoom,
   pitch: 0,
   maxPitch: 70,
-  attributionControl: { compact: true },
+  attributionControl: false, // the credits are listed at the end of Settings
   dragRotate: true,
   pitchWithRotate: true,
   // Phones with 3x screens would draw 2.25 times the pixels of 2x for a
@@ -1376,12 +1376,16 @@ function renderSettings() {
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
     <p class="note">Saves the map, place names and fixed speed cameras around you on this phone, so the map still draws and the cameras still warn with a weak or no connection. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
+    <div class="row"><button class="btn small" id="cache-clear">Clear map cache and reload</button></div>
+    <p class="note">Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area above stays.</p>
     <h3>In the car</h3>
     <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
     <h3>About</h3>
-    <p class="note">Map data © OpenStreetMap contributors, tiles by OpenFreeMap, search by Photon, routes by OSRM (FOSSGIS) and Transitous. Long-press the map to drop a pin. Tap the speed to switch units.</p>
+    <p class="note">Long-press the map to drop a pin. Tap the speed to switch units.</p>
     <p class="note" id="scr-info"></p>
-    ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}`);
+    ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}
+    <h3>Credits</h3>
+    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Speed limits and fixed cameras from OpenStreetMap through the Overpass API.</p>`);
   $('open-looks').onclick = (e) => { e.stopPropagation(); setLookMenu(true); };
   document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
@@ -1394,6 +1398,14 @@ function renderSettings() {
   document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast('Close and reopen the app to apply.'); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
+  $('cache-clear').onclick = async () => {
+    $('cache-clear').disabled = true; $('cache-clear').textContent = 'Clearing…';
+    try {
+      for (const k of await caches.keys()) if (k !== offline.SAVED_CACHE) await caches.delete(k);
+      for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    } catch { /* nothing to clear here */ }
+    location.reload();
+  };
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
   renderOffline();
   const vv = window.visualViewport;
