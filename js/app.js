@@ -50,7 +50,7 @@ const S = {
   homeIcon: store.get('homeIcon', 'default'), // 'default', 'match' (follows the map style) or a look id
   autoDrive: store.get('autoDrive', true), // switch to drive mode when fast movement is detected
   drive: false,       // drive mode: follow, heading-up, close and tilted
-  solidBar: store.get('solidBar', false), // opaque status bar in the home-screen app (works round an iOS window-size fault)
+  solidBar: store.get('solidBar', true), // opaque status bar in the home-screen app (works round an iOS window-size fault)
   driveManual: false, // drive mode was switched on by hand: it stays until you switch it off
   driveFree: false,   // the user moved the map, so the drive camera waits for the locate button
   place: null,        // selected place { title, subtitle, coord }
@@ -94,13 +94,13 @@ function fitScreen() {
   root.style.setProperty('--safe-bottom', strip ? '0px' : 'env(safe-area-inset-bottom, 0px)');
   try { map.resize(); } catch { /* the map does not exist yet */ }
 }
-// Behind the map the page shows the map's own background colour, so no seam can show.
-const paintPage = (bg) => { document.documentElement.style.background = bg; document.body.style.background = bg; };
+// Behind the map the page is black: that colour fills the strip iOS leaves at the top in solid status bar mode.
+const paintPage = () => { document.documentElement.style.background = '#000'; document.body.style.background = '#000'; }; // iOS paints its own strip with this colour
 applyStatusBar();
 fitScreen();
 ['resize', 'orientationchange', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => { fitScreen(); setTimeout(fitScreen, 300); }));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) fitScreen(); });
-paintPage(S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg);
+paintPage();
 
 const lastView = store.get('view', null);
 const map = new maplibregl.Map({
@@ -191,7 +191,7 @@ function applyStyle() {
   renderLimit(true);
   const bg = S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg;
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', bg));
-  paintPage(bg);
+  paintPage();
 }
 
 function refreshTheme() {
@@ -1349,7 +1349,7 @@ function renderSettings() {
     <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.</p>
     <h3>Home screen icon</h3>
     <div class="setting"><span>Solid status bar</span>${switchBtn('solidbar', S.solidBar, 'Solid status bar')}</div>
-    <p class="note">For the iPhone home-screen app. If a dark strip shows under the map at the bottom, switch this on and close and reopen the app: iOS then puts the whole window below the status bar and the strip goes. The top bar stays black instead of showing the map.</p>
+    <p class="note">For the iPhone home-screen app. On: a black bar at the top and the map runs to the bottom edge, which works around an iOS fault that otherwise leaves a dark strip at the bottom. Off: the map shows under the clock. Close and reopen the app after changing it.</p>
     <div class="setting"><span>Icon matches the map style</span>${switchBtn('homeicon', S.homeIcon === 'match', 'Icon matches the map style', S.homeIcon === 'match' ? 'default' : 'match')}</div>
     <div class="icon-grid">${['default', ...ICON_LOOKS].map((id) => `<button class="icon-pick ${S.homeIcon === id ? 'on' : ''}" data-homeicon="${id}" aria-label="${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].name)}"><img alt="" width="52" height="52" src="${id === 'default' ? 'icons/icon-192.png' : iconUrl(id, 104)}"><span>${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].short)}</span></button>`).join('')}</div>
     <p class="note">The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.</p>
