@@ -1227,7 +1227,7 @@ function renderFriendsPanel() {
   openSheet('friends', `
     <h2>${escapeHtml(st.profile?.username || 'You')}</h2>
     <div class="setting"><span>Share my location with friends</span>
-      <div class="seg"><button id="sh-on" class="${st.sharing ? 'on' : ''}">On</button><button id="sh-off" class="${st.sharing ? '' : 'on'}">Off</button></div></div>
+      <button id="sh-toggle" class="switch${st.sharing ? ' on' : ''}" role="switch" aria-checked="${st.sharing ? 'true' : 'false'}" aria-label="Share my location with friends"><i></i></button></div>
     <h3>Party</h3>${party}
     ${incoming ? `<h3>Requests</h3><ul class="people">${incoming}</ul>` : ''}
     <h3>Friends</h3>
@@ -1236,8 +1236,7 @@ function renderFriendsPanel() {
     ${!st.friends.length && !outgoing ? '<p class="note">No friends yet. Ask them for their Waybound username.</p>' : ''}
     <div class="row"><button class="btn small" id="sign-out">Sign out</button></div>`);
 
-  $('sh-on').onclick = () => { social.setSharing(true); };
-  $('sh-off').onclick = () => { social.setSharing(false); };
+  $('sh-toggle').onclick = () => { social.setSharing(!st.sharing); };
   $('add-form').onsubmit = async (e) => {
     e.preventDefault();
     const name = $('add-name').value.trim();
@@ -1295,24 +1294,26 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
+// An iOS-style switch. `value` is the data attribute value the click should set (the opposite of now).
+const switchBtn = (attr, on, label, value = on ? '0' : '1') => `<button class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${escapeHtml(label)}" data-${attr}="${escapeHtml(String(value))}"><i></i></button>`;
 function renderSettings() {
   openSheet('settings', `
     <h2>Settings</h2>
     <h3>Driving</h3>
-    <div class="setting"><span>Drive mode</span><div class="seg"><button data-autodrive="1" class="${S.autoDrive ? 'on' : ''}">On</button><button data-autodrive="0" class="${S.autoDrive ? '' : 'on'}">Off</button></div></div>
-    <p class="note">On: drive mode starts by itself when you hold about 15 km/h and gives a close view in your direction of travel. Tapping On starts it right away, even when you stand still, and it then stays until you tap Off or Exit. Off: it never starts, and ends if it is running.</p>
-    <div class="setting"><span>Speed limit bar</span><div class="seg"><button data-limits="1" class="${S.limitsOn ? 'on' : ''}">On</button><button data-limits="0" class="${S.limitsOn ? '' : 'on'}">Off</button></div></div>
+    <div class="setting"><span>Drive mode</span>${switchBtn('autodrive', S.autoDrive, 'Drive mode')}</div>
+    <p class="note">Drive mode starts by itself when you hold about 15 km/h and gives a close view in your direction of travel. Switching it on starts it right away, even when you stand still, and it then stays until you switch it off or tap Exit. Switched off, it never starts, and ends if it is running.</p>
+    <div class="setting"><span>Speed limit bar</span>${switchBtn('limits', S.limitsOn, 'Speed limit bar')}</div>
     <div class="setting"><span>Map style</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
-    <div class="setting"><span>3D buildings</span><div class="seg"><button data-3d="1" class="${S.buildings3d ? 'on' : ''}">On</button><button data-3d="0" class="${S.buildings3d ? '' : 'on'}">Off</button></div></div>
+    <div class="setting"><span>3D buildings</span>${switchBtn('3d', S.buildings3d, '3D buildings')}</div>
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
-    <div class="setting"><span>Voice guidance</span><div class="seg"><button data-voice="1" class="${S.voice ? 'on' : ''}">On</button><button data-voice="0" class="${S.voice ? '' : 'on'}">Off</button></div></div>
-    <div class="setting"><span>Speed trap alerts</span><div class="seg"><button data-alerts="1" class="${S.alerts ? 'on' : ''}">On</button><button data-alerts="0" class="${S.alerts ? '' : 'on'}">Off</button></div></div>
-    <div class="setting"><span>Fixed cameras from OpenStreetMap</span><div class="seg"><button data-osm="1" class="${S.osmCams ? 'on' : ''}">On</button><button data-osm="0" class="${S.osmCams ? '' : 'on'}">Off</button></div></div>
+    <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
+    <div class="setting"><span>Speed trap alerts</span>${switchBtn('alerts', S.alerts, 'Speed trap alerts')}</div>
+    <div class="setting"><span>Fixed cameras from OpenStreetMap</span>${switchBtn('osm', S.osmCams, 'Fixed cameras from OpenStreetMap')}</div>
     <p class="note">The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras). It shows nothing where no limit is tagged.</p>
-    <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and turn alerts off where they are banned.</p>
+    <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.</p>
     <h3>Home screen icon</h3>
-    <div class="setting"><span>Icon matches the map style</span><div class="seg"><button data-homeicon="match" class="${S.homeIcon === 'match' ? 'on' : ''}">On</button><button data-homeicon="${S.homeIcon === 'match' ? 'default' : S.homeIcon}" class="${S.homeIcon === 'match' ? '' : 'on'}">Off</button></div></div>
+    <div class="setting"><span>Icon matches the map style</span>${switchBtn('homeicon', S.homeIcon === 'match', 'Icon matches the map style', S.homeIcon === 'match' ? 'default' : 'match')}</div>
     <div class="icon-grid">${['default', ...ICON_LOOKS].map((id) => `<button class="icon-pick ${S.homeIcon === id ? 'on' : ''}" data-homeicon="${id}" aria-label="${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].name)}"><img alt="" width="52" height="52" src="${id === 'default' ? 'icons/icon-192.png' : iconUrl(id, 104)}"><span>${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].short)}</span></button>`).join('')}</div>
     <p class="note">The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.</p>
     <h3>Offline map</h3>
