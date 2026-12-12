@@ -95,7 +95,10 @@ function fitScreen() {
   try { map.resize(); } catch { /* the map does not exist yet */ }
 }
 // Behind the map the page shows the map's own background colour, so no seam can show.
-const paintPage = (bg) => { document.documentElement.style.background = bg; document.body.style.background = bg; };
+const paintPage = (bg) => {
+  document.documentElement.style.background = bg; document.body.style.background = bg;
+  try { localStorage.setItem('wb.pageBg', bg); } catch { /* private mode */ } // index.html paints it again at the next launch, before anything loads
+};
 applyStatusBar();
 fitScreen();
 ['resize', 'orientationchange', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => { fitScreen(); setTimeout(fitScreen, 300); }));

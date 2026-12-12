@@ -71,7 +71,7 @@ body.t-lego .panel, body.t-lego .fab { border: 2px solid #161616; }
 * { box-sizing: border-box; }
 /* The page is not clipped to the layout viewport: on some iPhones that viewport is shorter than the
    screen, and clipping to it cut the map and the bottom controls off at the same line. */
-html, body { margin: 0; height: 100%; background: #222; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; background: #0b0814; overscroll-behavior: none; }
 body {
   position: fixed; top: 0; left: 0; right: 0; width: 100%; height: var(--app-h, 100%);
   font-family: var(--font);
