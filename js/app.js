@@ -2,7 +2,7 @@
 import { CONFIG, parseFirebaseConfig } from './config.js';
 import { buildStyle, imageFromId, imageIds, palette } from './style.js';
 import { search, reverse } from './search.js';
-import { MODES, planAll, planOne, stepArrow, stepText } from './routing.js';
+import { MODES, planAll, planOne, stepArrow, stepText, legIcon } from './routing.js';
 import {
   distance, bearing, nearestOnLine, cumulative, fmtDistance, fmtDuration, fmtClock, fmtAgo, sunAltitude, escapeHtml,
 } from './geo.js';
@@ -810,14 +810,18 @@ function directions(dest = S.place) {
   renderRoutes();
   S.routeFrom = from;
   S.userPicked = false;
+  S.tabOnly = null;
   S.drawnOnce = false;
   planAll(from, dest.coord, MODE_ORDER, (mode, routes, err) => {
     S.results[mode] = routes || err;
     const fastest = fastestMode();
     // Pick the fastest so far, unless the person already picked one.
     if (!S.userPicked && fastest) S.selected = { mode: fastest, alternative: 0 };
+    // They opened this tab while it was still loading: show it now.
+    let refit = !S.drawnOnce;
+    if (S.tabOnly === mode && Array.isArray(routes) && routes.length) { S.selected = { mode, alternative: 0 }; S.tabOnly = null; refit = true; }
     renderRoutes();
-    drawSelected(!S.drawnOnce);
+    drawSelected(refit);
   });
 }
 
@@ -839,38 +843,89 @@ function routeSub(r) {
   return `${fmtDistance(r.distance, S.imperial)}${r.summary ? ' · via ' + escapeHtml(r.summary) : ''}`;
 }
 
+function activeMode() { return (S.selected && S.selected.mode) || S.tabOnly || fastestMode() || 'car'; }
+function tabTime(m) {
+  const r = S.results[m];
+  if (r === 'loading') return '…';
+  return Array.isArray(r) && r.length ? fmtDuration(r[0].duration) : '–';
+}
+
+// One step list for a public transport trip (also shown from the arrow in the bottom banner while travelling).
+function legsHtml(route, activeIndex = -1) {
+  return `<ul class="legs">${route.legs.map((l, i) => {
+    const walk = l.mode === 'WALK';
+    const color = l.color || (walk ? 'var(--muted)' : 'var(--accent)');
+    const now = activeIndex === i ? ' now' : '';
+    if (walk) {
+      const steps = l.walk && l.walk.steps && l.walk.steps.length
+        ? `<ol class="walk-steps">${l.walk.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>` : '';
+      return `<li class="leg${now}" style="border-color:${color}"><b>🚶 Walk ${l.distance ? fmtDistance(l.distance, S.imperial) + ' · ' : ''}${fmtDuration(l.duration)}</b>to ${escapeHtml(l.to)}${steps}</li>`;
+    }
+    const chip = `<span class="chip" style="${l.color ? `background:${l.color};color:${l.textColor || '#fff'}` : ''}">${escapeHtml(l.label)}</span>`;
+    return `<li class="leg${now}" style="border-color:${color}">
+      <b>${legIcon(l.mode)} ${chip} ${l.headsign ? '→ ' + escapeHtml(l.headsign) : ''}</b>
+      <div class="leg-row"><span>${fmtClock(l.start)}</span><span>Board at <b class="inl">${escapeHtml(l.from)}</b>${l.fromTrack ? ` · platform ${escapeHtml(l.fromTrack)}` : ''}</span></div>
+      <div class="leg-row dim"><span></span><span>${l.stops ? l.stops + ' stop' + (l.stops === 1 ? '' : 's') + ' · ' : ''}${fmtDuration(l.duration)}${l.agency ? ' · ' + escapeHtml(l.agency) : ''}</span></div>
+      <div class="leg-row"><span>${fmtClock(l.end)}</span><span>Get off at <b class="inl">${escapeHtml(l.to)}</b>${l.toTrack ? ` · platform ${escapeHtml(l.toTrack)}` : ''}</span></div></li>`;
+  }).join('')}</ul>`;
+}
+
+// Walking directions for the walking parts of a trip: street by street, from OSRM's foot routes.
+async function loadWalkSteps(route) {
+  if (!route || route.mode !== 'transit' || route.walkLoading) return;
+  route.walkLoading = true;
+  let any = false;
+  for (const leg of route.legs) {
+    if (leg.mode !== 'WALK' || leg.walk || !leg.fromPos || !leg.toPos) continue;
+    try { const r = await planOne('foot', leg.fromPos, leg.toPos); leg.walk = r[0]; any = true; } catch { /* keep "Walk to …" */ }
+  }
+  route.walkLoading = false;
+  if (any) {
+    if (S.panel === 'routes' && selectedRoute() === route) renderRoutes();
+    if (S.nav && S.nav.route === route) { navKey = ''; if (S.navOpen) navUpdate(); }
+  }
+}
+
 function renderRoutes() {
   const fastest = fastestMode();
-  const items = MODE_ORDER.map((m) => {
-    const res = S.results[m];
-    const icon = MODES[m].icon;
-    if (res === 'loading') return `<div class="route loading"><span class="m-icon">${icon}</span><div><div class="m-time">…</div><div class="m-sub">${MODES[m].label}: finding routes</div></div></div>`;
-    if (!Array.isArray(res)) return `<div class="route failed"><span class="m-icon">${icon}</span><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || 'Not available')}</div></div></div>`;
-    return res.slice(0, m === 'transit' ? 3 : 2).map((r, i) => {
-      const sel = S.selected && S.selected.mode === m && S.selected.alternative === i;
-      const tag = m === fastest && i === 0 ? '<span class="m-tag">Fastest</span>' : '';
-      return `<button class="route ${sel ? 'selected' : ''}" data-mode="${m}" data-alt="${i}">
-        <span class="m-icon">${icon}</span>
-        <div><div class="m-time">${fmtDuration(r.duration)}${i ? ' <small class="sub">alt.</small>' : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
-        <div class="m-side">${tag}<span class="m-go" role="button" tabindex="0" data-go>Start</span></div></button>`;
-    }).join('');
+  const active = activeMode();
+  const tabs = MODE_ORDER.map((m) => `<button class="tab ${m === active ? 'on' : ''}" role="tab" aria-selected="${m === active}" data-tab="${m}">
+      <span class="t-icon">${MODES[m].icon}</span><span class="t-time">${tabTime(m)}</span><span class="t-label">${MODES[m].label}</span></button>`).join('');
+  const res = S.results[active];
+  const icon = MODES[active].icon;
+  let items;
+  if (res === 'loading') items = `<div class="route loading"><span class="m-icon">${icon}</span><div><div class="m-time">…</div><div class="m-sub">${MODES[active].label}: finding routes</div></div></div>`;
+  else if (!Array.isArray(res)) items = `<div class="route failed"><span class="m-icon">${icon}</span><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || 'Not available')}</div></div></div>`;
+  else items = res.slice(0, active === 'transit' ? 4 : 3).map((r, i) => {
+    const sel = S.selected && S.selected.mode === active && S.selected.alternative === i;
+    const tag = active === fastest && i === 0 ? '<span class="m-tag">Fastest</span>' : '';
+    return `<button class="route ${sel ? 'selected' : ''}" data-mode="${active}" data-alt="${i}">
+      <span class="m-icon">${icon}</span>
+      <div><div class="m-time">${fmtDuration(r.duration)}${i ? ' <small class="sub">alt.</small>' : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
+      <div class="m-side">${tag}<span class="m-go" role="button" tabindex="0" data-go>Start</span></div></button>`;
   }).join('');
   const sel = selectedRoute();
-  let legs = '';
-  if (sel && sel.mode === 'transit') {
-    legs = `<h3>Steps</h3><ul class="legs">${sel.legs.map((l) => `
-      <li style="border-color:${l.color || (l.mode === 'WALK' ? 'var(--muted)' : 'var(--accent)')}">
-        <b>${l.mode === 'WALK' ? '🚶 Walk' : escapeHtml(l.label)}${l.headsign ? ' → ' + escapeHtml(l.headsign) : ''}</b>
-        ${fmtClock(l.start)} ${escapeHtml(l.from)} → ${fmtClock(l.end)} ${escapeHtml(l.to)} (${fmtDuration(l.duration)})
-      </li>`).join('')}</ul>`;
+  let detail = '';
+  if (sel && sel.mode === 'transit') detail = `<h3>Lines to take</h3>${legsHtml(sel)}`;
+  else if (sel && sel.mode === 'foot' && sel.steps.length) {
+    detail = `<h3>Walking directions</h3><ol class="walk-steps open">${sel.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
   }
   openSheet('routes', `
     <h2>To ${escapeHtml(S.place.title)}</h2>
-    <div class="sub">Fastest way first. Tap an option to see it on the map.</div>
+    <div class="tabs" role="tablist">${tabs}</div>
     <div class="routes">${items}</div>
-    ${legs}
+    ${detail}
     <div class="row"><button class="btn primary" id="rt-start" ${sel ? '' : 'disabled'}>Start</button>
       <button class="btn" id="rt-back">Back</button></div>`);
+  document.querySelectorAll('.tab[data-tab]').forEach((b) => {
+    b.onclick = () => {
+      const m = b.dataset.tab, r = S.results[m];
+      S.userPicked = true;
+      if (Array.isArray(r) && r.length) { S.selected = { mode: m, alternative: 0 }; S.tabOnly = null; }
+      else { S.selected = null; S.tabOnly = m; }
+      renderRoutes(); drawSelected(true);
+    };
+  });
   document.querySelectorAll('.route[data-mode]').forEach((b) => {
     const pick = () => {
       S.selected = { mode: b.dataset.mode, alternative: Number(b.dataset.alt) };
@@ -885,6 +940,7 @@ function renderRoutes() {
   });
   $('rt-start').onclick = () => startNav();
   $('rt-back').onclick = () => { clearRoute(); showPlaceSheet(); };
+  if (sel && sel.mode === 'transit') loadWalkSteps(sel);
 }
 
 function selectedRoute() {
@@ -905,14 +961,16 @@ function routeFeatures(r) {
 
 function drawSelected(fit) {
   const r = selectedRoute();
-  if (!r) return;
+  if (!r) { setOverlay('wb-route', EMPTY); setOverlay('wb-alt', EMPTY); return; }
   setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(r) });
-  const alts = (S.results[r.mode] || []).filter((x, i) => i !== S.selected.alternative && r.mode !== 'transit');
+  // The other options of this mode stay on the map, dimmer, so you see them all at once.
+  const all = (S.results[r.mode] || []).filter((x) => Array.isArray(x.geometry));
+  const alts = all.filter((x, i) => i !== S.selected.alternative);
   setOverlay('wb-alt', { type: 'FeatureCollection', features: alts.map((a) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: a.geometry } })) });
   if (fit && r.geometry.length) {
     S.drawnOnce = true;
     const b = new maplibregl.LngLatBounds(r.geometry[0], r.geometry[0]);
-    r.geometry.forEach((c) => b.extend(c));
+    all.forEach((x) => x.geometry.forEach((c) => b.extend(c))); // zoomed out to take in every option
     const mobile = window.innerWidth < 760;
     map.fitBounds(b, { padding: mobile ? { top: 80, bottom: window.innerHeight * 0.5, left: 40, right: 90 } : { top: 80, bottom: 60, left: 460, right: 90 }, maxZoom: 17, duration: 900 });
   }
@@ -936,6 +994,8 @@ async function keepAwake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (S.nav && document.visibilityState === 'visible') keepAwake(true); });
 
+let navKey = '';
+
 function prepareNav(route) {
   const geometry = route.geometry;
   const cum = cumulative(geometry);
@@ -958,7 +1018,9 @@ function startNav() {
   $('nav-banner').classList.remove('hidden');
   $('nav-footer').classList.remove('hidden');
   $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
-  if (route.mode === 'transit') renderRoutes(); else closeSheet();
+  closeSheet(); // pressing Start closes the route menu for every kind of trip
+  S.navOpen = false; navKey = ''; $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
+  if (route.mode === 'transit') loadWalkSteps(route);
   keepAwake(true);
   if (route.mode !== 'transit' && S.voice) speak(stepText(route.steps[0]));
   if (S.here) navUpdate();
@@ -971,6 +1033,8 @@ function endNav(msg) {
   document.body.classList.remove('navigating');
   $('nav-banner').classList.add('hidden');
   $('nav-footer').classList.add('hidden');
+  $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
+  S.navOpen = false; navKey = '';
   keepAwake(false);
   map.easeTo({ pitch: 0, bearing: 0, duration: 800 });
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
@@ -990,6 +1054,76 @@ function speak(text) {
   speechSynthesis.cancel();
   speechSynthesis.speak(u);
 }
+
+// Banner while travelling by public transport: the street-by-street walking steps, or the vehicle to take.
+function transitBanner(n) {
+  const route = n.route, now = Date.now();
+  let idx = route.legs.findIndex((l) => l.end.getTime() > now);
+  if (idx < 0) idx = route.legs.length - 1;
+  const leg = route.legs[idx];
+  const next = route.legs[idx + 1];
+  const arrow = $('nav-arrow'), dist = $('nav-dist'), instr = $('nav-instr');
+  dist.classList.add('long');
+  if (leg.mode === 'WALK') {
+    const then = next ? `, then ${next.label || 'your connection'} at ${fmtClock(next.start)}` : '';
+    const toGo = leg.toPos ? distance(S.here, leg.toPos) : null;
+    if (leg.walk && leg.walk.steps.length && leg.walk.geometry.length > 1) {
+      if (!leg.walkNav) leg.walkNav = prepareNav(leg.walk);
+      const w = leg.walkNav, near = nearestOnLine(w.geometry, w.cum, S.here);
+      let i = 0;
+      while (i + 1 < w.starts.length && w.starts[i + 1] <= near.along) i++;
+      const st = w.route.steps[i + 1] || w.route.steps[i];
+      const toNext = Math.max(0, (w.starts[i + 1] ?? w.total) - near.along);
+      const last = st.maneuver.type === 'arrive';
+      arrow.textContent = last ? '🚶' : stepArrow(st);
+      dist.textContent = last ? `Walk to ${leg.to}` : fmtDistance(toNext, S.imperial);
+      instr.textContent = last ? `${fmtDistance(Math.max(toNext, 0), S.imperial)} to go${then}` : stepText(st);
+      if (S.navOpen) renderNavSteps(idx, i);
+    } else {
+      arrow.textContent = '🚶';
+      dist.textContent = `Walk to ${leg.to}`;
+      instr.textContent = `${toGo !== null ? fmtDistance(toGo, S.imperial) + ' to go' : 'Arrive ' + fmtClock(leg.end)}${then}`;
+      if (S.navOpen) renderNavSteps(idx, -1);
+    }
+    return;
+  }
+  arrow.textContent = legIcon(leg.mode);
+  dist.textContent = `${leg.label}${leg.headsign ? ' → ' + leg.headsign : ''}`;
+  if (now < leg.start.getTime()) {
+    instr.textContent = `Board at ${leg.from}${leg.fromTrack ? ', platform ' + leg.fromTrack : ''} · ${fmtClock(leg.start)}`;
+  } else {
+    instr.textContent = `${leg.stops ? leg.stops + (leg.stops === 1 ? ' stop' : ' stops') + ' · ' : ''}Get off at ${leg.to}${leg.toTrack ? ', platform ' + leg.toTrack : ''} · ${fmtClock(leg.end)}`;
+  }
+  if (S.navOpen) renderNavSteps(idx, -1);
+}
+
+// The arrow at the side of the bottom banner opens what is still to come.
+function renderNavSteps(i = 0, extra = 0) {
+  const n = S.nav, box = $('nav-steps');
+  if (!n) return;
+  const key = `${n.mode}:${i}:${n.mode === 'transit' ? extra : ''}`;
+  if (key === navKey) return;
+  navKey = key;
+  let html;
+  if (n.mode === 'transit') {
+    html = `<h3>Your trip</h3>${legsHtml(n.route, i)}`;
+  } else {
+    const rest = n.route.steps.slice(i + 1);
+    html = `<h3>Coming up</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
+  }
+  const keep = box.scrollTop;
+  box.innerHTML = html;
+  box.scrollTop = keep;
+  const now = box.querySelector('.leg.now');
+  if (now && n.mode === 'transit') now.scrollIntoView({ block: 'nearest' });
+}
+$('nav-more').onclick = () => {
+  S.navOpen = !S.navOpen;
+  $('nav-more').classList.toggle('open', S.navOpen);
+  $('nav-steps').classList.toggle('hidden', !S.navOpen);
+  navKey = '';
+  if (S.navOpen) navUpdate();
+};
 
 async function navUpdate() {
   const n = S.nav;
@@ -1022,14 +1156,7 @@ async function navUpdate() {
     }
   }
 
-  if (n.route.mode === 'transit') {
-    const now = Date.now();
-    const leg = n.route.legs.find((l) => l.end.getTime() > now) || n.route.legs[n.route.legs.length - 1];
-    $('nav-arrow').textContent = leg.mode === 'WALK' ? '🚶' : '🚆';
-    $('nav-dist').textContent = leg.mode === 'WALK' ? `Walk to ${leg.to}` : `${leg.label}${leg.headsign ? ' → ' + leg.headsign : ''}`;
-    $('nav-instr').textContent = leg.mode === 'WALK' ? `Arrive ${fmtClock(leg.end)}` : `Departs ${fmtClock(leg.start)} from ${leg.from}, get off at ${leg.to}`;
-    return;
-  }
+  if (n.route.mode === 'transit') { transitBanner(n); return; }
 
   // Off route? Ask for a new route after a few bad fixes.
   const tolerance = Math.max(40, (S.pos?.coords.accuracy || 0) * 1.5);
@@ -1060,6 +1187,8 @@ async function navUpdate() {
   $('nav-arrow').textContent = stepArrow(next);
   $('nav-dist').textContent = fmtDistance(toNext, S.imperial);
   $('nav-instr').textContent = stepText(next);
+  $('nav-dist').classList.remove('long');
+  if (S.navOpen) renderNavSteps(i, toNext);
 
   const marks = n.mode === 'car' ? [800, 250, 40] : [150, 30];
   for (const m of marks) {
@@ -1483,7 +1612,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Handy for debugging in the console.
-window.waybound = { map, S, social, compass, me: meMarker };
+window.waybound = { map, S, social, compass, me: meMarker, directions };
 
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports
