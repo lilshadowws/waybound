@@ -56,6 +56,13 @@ async function transit(from, to, signal) {
       headsign: l.headsign || '',
       from: l.from?.name || '',
       to: l.to?.name || '',
+      fromPos: Number.isFinite(l.from?.lon) ? [l.from.lon, l.from.lat] : null,
+      toPos: Number.isFinite(l.to?.lon) ? [l.to.lon, l.to.lat] : null,
+      fromTrack: l.from?.track || l.from?.scheduledTrack || '',
+      toTrack: l.to?.track || l.to?.scheduledTrack || '',
+      stops: Array.isArray(l.intermediateStops) ? l.intermediateStops.length + 1 : 0, // stops you ride through, counting the last
+      agency: l.agencyName || '',
+      longName: l.routeLongName || '',
       start: new Date(l.startTime),
       end: new Date(l.endTime),
       duration: l.duration,
@@ -79,6 +86,20 @@ async function transit(from, to, signal) {
       summary: legs.filter((l) => l.mode !== 'WALK').map((l) => l.label).join(' → '),
     };
   });
+}
+
+// An emoji for a public transport leg.
+export function legIcon(mode) {
+  const m = String(mode || '').toUpperCase();
+  if (m === 'WALK') return '🚶';
+  if (m === 'BIKE') return '🚲';
+  if (m === 'CAR') return '🚗';
+  if (m === 'BUS' || m === 'COACH') return '🚌';
+  if (m === 'TRAM' || m === 'CABLE_CAR') return '🚊';
+  if (m === 'SUBWAY' || m === 'METRO') return '🚇';
+  if (m === 'FERRY') return '⛴';
+  if (m === 'AIRPLANE') return '✈';
+  return '🚆'; // rail of every kind
 }
 
 let controller = null;
