@@ -1,0 +1,294 @@
+// Smooth, painted building textures for Brick Town and Wild West.
+// The other looks use chunky pixel art (blockart.js); these two draw with
+// anti-aliased shapes and gradients: glossy plastic bricks, weathered timber.
+// Each painter draws one tile on a canvas whose units are texels (the same
+// tile sizes as the pixel textures), so storeys and windows line up exactly.
+
+const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+
+// o: { c: [r, g, b] base colour, night, rand, word }
+function tools(g, o) {
+  const { c, night, rand } = o;
+  const rgb = (f = 1, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})`;
+  const K = night ? 0.5 : 1; // fixed colours dim at night, like the palette
+  const fix = (r, gg, b, a = 1) => `rgba(${clamp(r * K)},${clamp(gg * K)},${clamp(b * K)},${a})`;
+  const rect = (x, y, w, h, fill) => { g.fillStyle = fill; g.fillRect(x, y, w, h); };
+  const rr = (x, y, w, h, r, fill) => {
+    g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill();
+  };
+  const vgrad = (y0, y1, stops) => {
+    const gr = g.createLinearGradient(0, y0, 0, y1);
+    for (const [t, col] of stops) gr.addColorStop(t, col);
+    return gr;
+  };
+  // Window glass: lit at night, a sky reflection by day.
+  const glass = (x, y, w, h, warm) => {
+    const gr = g.createLinearGradient(x, y, x, y + h);
+    if (night) { gr.addColorStop(0, 'rgb(255,226,140)'); gr.addColorStop(1, 'rgb(240,170,80)'); }
+    else if (warm) { gr.addColorStop(0, 'rgb(196,200,190)'); gr.addColorStop(1, 'rgb(122,128,120)'); }
+    else { gr.addColorStop(0, 'rgb(190,226,250)'); gr.addColorStop(1, 'rgb(96,156,214)'); }
+    g.fillStyle = gr; g.fillRect(x, y, w, h);
+    if (!night) { // a diagonal reflection
+      g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+      g.fillStyle = 'rgba(255,255,255,0.28)';
+      g.beginPath(); g.moveTo(x + w * 0.15, y + h); g.lineTo(x + w * 0.55, y); g.lineTo(x + w * 0.8, y); g.lineTo(x + w * 0.4, y + h); g.fill();
+      g.restore();
+    }
+  };
+  const WHITE = night ? 'rgb(176,176,186)' : 'rgb(246,246,244)';
+  return { c, rgb, fix, rect, rr, vgrad, glass, WHITE, night, rand, K };
+}
+
+// ---------- Brick Town: glossy plastic ----------
+
+function bricks(g, t, w, h) {
+  const { rgb, rr, rect } = t;
+  rect(0, 0, w, h, rgb(0.55));
+  for (let row = 0; row < h / 8; row++) {
+    const off = row % 2 ? 8 : 0;
+    for (let bx = -1; bx * 16 + off < w; bx++) {
+      const x = bx * 16 + off, y = row * 8;
+      rr(x + 0.3, y + 0.35, 15.4, 7.3, 0.7, t.vgrad(y, y + 8, [[0, rgb(1.22)], [0.18, rgb(1.08)], [0.7, rgb(1)], [1, rgb(0.86)]]));
+      rect(x + 1, y + 0.55, 13.4, 0.45, 'rgba(255,255,255,0.22)'); // gloss on the top edge
+    }
+  }
+}
+
+function lwindow(g, t, x, y, w, h) {
+  const { rect, rr, glass, WHITE } = t;
+  rr(x, y, w, h, 0.5, WHITE);
+  const gw = (w - 3) / 2, gh = (h - 3) / 2;
+  for (const dx of [1, 2 + gw]) for (const dy of [1, 2 + gh]) glass(x + dx, y + dy, gw, gh);
+  rect(x - 0.7, y + h, w + 1.4, 0.9, WHITE); // sill plate
+  rect(x - 0.7, y + h + 0.9, w + 1.4, 0.35, 'rgba(0,0,0,0.25)');
+}
+
+function stud(g, t, cx, cy, r) {
+  const { rgb } = t;
+  g.fillStyle = 'rgba(0,0,0,0.28)';
+  g.beginPath(); g.ellipse(cx + 0.35, cy + 0.5, r + 0.25, r, 0, 0, Math.PI * 2); g.fill();
+  const gr = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+  gr.addColorStop(0, rgb(1.4)); gr.addColorStop(0.6, rgb(1.08)); gr.addColorStop(1, rgb(0.86));
+  g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+}
+
+// ---------- Wild West: weathered timber ----------
+
+function board(g, t, x, y, w, h, f = 1) {
+  const { rgb, vgrad } = t;
+  g.fillStyle = vgrad(y, y + h, [[0, rgb(1.08 * f)], [0.55, rgb(0.98 * f)], [1, rgb(0.8 * f)]]);
+  g.fillRect(x, y, w, h);
+}
+
+// Weather streaks and grain over a rectangle.
+function weather(g, t, w, h, n, vertical = true) {
+  const { rand } = t;
+  g.lineWidth = 0.12;
+  for (let i = 0; i < n; i++) {
+    const x = rand() * w, y = rand() * h, l = 1 + rand() * 4;
+    g.strokeStyle = rand() < 0.5 ? 'rgba(0,0,0,0.10)' : 'rgba(255,240,210,0.07)';
+    g.beginPath(); g.moveTo(x, y); g.lineTo(vertical ? x : x + l, vertical ? y + l : y); g.stroke();
+  }
+}
+
+const WORDS = ['SALOON', 'HOTEL', 'BANK', 'STORE', 'SMITH', 'DINER', 'MERCANTILE', 'BARBER'];
+
+function sign(g, t, x, y, w, h, word) {
+  const { rect, rr, fix } = t;
+  rr(x, y, w, h, 0.3, fix(52, 38, 24));
+  rect(x + 0.35, y + 0.35, w - 0.7, h - 0.7, fix(224, 204, 160));
+  rect(x + 0.7, y + 0.7, w - 1.4, h - 1.4, fix(52, 38, 24));
+  g.fillStyle = fix(236, 216, 168);
+  g.font = `bold ${Math.max(1.4, h - 1.9).toFixed(2)}px Georgia, "Times New Roman", serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(word, x + w / 2, y + h / 2 + 0.1, w - 1.8);
+}
+
+function wwindow(g, t, x, y, w, h, shutters) {
+  const { rect, rr, glass, WHITE, fix, rand } = t;
+  if (shutters) {
+    const col = rand() < 0.5 ? [64, 84, 66] : [96, 58, 42];
+    const sw = 2.2;
+    for (const sx of [x - sw - 0.15, x + w + 0.15]) {
+      rect(sx, y - 0.2, sw, h + 0.4, fix(col[0], col[1], col[2]));
+      for (let ly = y + 0.3; ly < y + h; ly += 0.7) rect(sx + 0.2, ly, sw - 0.4, 0.14, 'rgba(0,0,0,0.3)');
+    }
+  }
+  rr(x - 0.35, y - 0.35, w + 0.7, h + 0.7, 0.2, WHITE);
+  glass(x, y, w, h, true);
+  rect(x, y + h / 2 - 0.15, w, 0.3, WHITE); // sash
+  rect(x + w / 2 - 0.12, y, 0.24, h, WHITE);
+  rect(x - 0.6, y + h + 0.35, w + 1.2, 0.5, WHITE); // sill
+}
+
+function wdoor(g, t, x, y, w, h, fine) {
+  const { rect, rr, fix, WHITE, c } = t;
+  rr(x - 0.4, y - 0.4, w + 0.8, h + 0.4, 0.2, WHITE);
+  rect(x, y, w, h, fix(c[0] * 0.5 + 20, c[1] * 0.42 + 14, c[2] * 0.36 + 8));
+  if (fine) { // panelled
+    for (const [px, py, pw, ph] of [[x + 0.6, y + 0.6, w / 2 - 0.9, 2.6], [x + w / 2 + 0.3, y + 0.6, w / 2 - 0.9, 2.6], [x + 0.6, y + 3.8, w / 2 - 0.9, h - 4.6], [x + w / 2 + 0.3, y + 3.8, w / 2 - 0.9, h - 4.6]]) {
+      rect(px, py, pw, ph, 'rgba(0,0,0,0.22)'); rect(px + 0.2, py + 0.2, pw - 0.4, ph - 0.4, 'rgba(255,255,255,0.07)');
+    }
+  } else { // planks with strap hinges
+    for (let px = x + w / 4; px < x + w; px += w / 4) rect(px - 0.06, y, 0.12, h, 'rgba(0,0,0,0.35)');
+    rect(x, y + 1.4, w, 0.35, fix(30, 28, 26)); rect(x, y + h - 2.2, w, 0.35, fix(30, 28, 26));
+  }
+  g.fillStyle = fix(226, 190, 90); g.beginPath(); g.arc(x + w - 0.9, y + h * 0.56, 0.32, 0, Math.PI * 2); g.fill();
+}
+
+// ---------- the painters ----------
+
+export const SMOOTH = {
+  // Brick Town
+  lwall(g, t) { // two courses a storey, a white four-pane window
+    bricks(g, t, 32, 16);
+    lwindow(g, t, 10, 2.2, 12, 10.4);
+  },
+  lplain(g, t) { bricks(g, t, 16, 16); },
+  lslope(g, t) { // slope bricks: glossy, fine ribs
+    const { rgb, rect, vgrad } = t;
+    rect(0, 0, 16, 16, vgrad(0, 16, [[0, rgb(1.1)], [0.5, rgb(1)], [1, rgb(0.9)]]));
+    for (let y = 0; y < 16; y += 2) { rect(0, y, 16, 0.18, 'rgba(0,0,0,0.16)'); rect(0, y + 0.18, 16, 0.14, 'rgba(255,255,255,0.14)'); }
+  },
+  lstud(g, t) { // plate with 2 x 2 studs
+    const { rgb, rect } = t;
+    rect(0, 0, 16, 16, rgb(0.92));
+    for (const cx of [4, 12]) for (const cy of [4, 12]) stud(g, t, cx, cy, 2.7);
+  },
+
+  // Wild West
+  wlog(g, t) { // log cabin
+    const { rect, rr, rgb, fix, glass } = t;
+    rect(0, 0, 36, 16, rgb(0.45));
+    for (let y = 0; y < 16; y += 2) board(g, t, 0, y + 0.08, 36, 1.84, 1);
+    weather(g, t, 36, 16, 70, false);
+    for (let i = 0; i < 7; i++) { // knots
+      const kx = t.rand() * 36, ky = Math.floor(t.rand() * 8) * 2 + 1;
+      g.fillStyle = 'rgba(0,0,0,0.22)'; g.beginPath(); g.ellipse(kx, ky, 0.5, 0.32, 0, 0, Math.PI * 2); g.fill();
+    }
+    for (const x0 of [5, 26]) { // small windows with dark frames
+      rr(x0 - 0.45, 3.55, 6.9, 7.9, 0.2, fix(38, 28, 20));
+      glass(x0, 4, 6, 7, true);
+      rect(x0, 7.35, 6, 0.3, fix(38, 28, 20)); rect(x0 + 2.85, 4, 0.3, 7, fix(38, 28, 20));
+      rect(x0 - 0.7, 11.5, 7.4, 0.6, fix(38, 28, 20));
+    }
+    wdoor(g, t, 15, 3.2, 6, 12.8, false);
+  },
+  wclap(g, t) { // clapboard house with shutters and a panelled door
+    const { rect } = t;
+    rect(0, 0, 36, 16, t.rgb(0.6));
+    for (let y = 0; y < 16; y += 1.6) { board(g, t, 0, y, 36, 1.6, 1); rect(0, y + 1.38, 36, 0.22, 'rgba(0,0,0,0.3)'); }
+    weather(g, t, 36, 16, 90, true);
+    wwindow(g, t, 6, 3.4, 4, 8.6, true);
+    wwindow(g, t, 27, 3.4, 4, 8.6, true);
+    wdoor(g, t, 15, 3.4, 6, 12.6, true);
+  },
+  wstore(g, t) { // store front: sign board, shop windows, a glazed door
+    const { rect, rr, rgb, WHITE, glass, fix } = t;
+    rect(0, 0, 30, 16, rgb(0.6));
+    for (let y = 0; y < 16; y += 1.6) { board(g, t, 0, y, 30, 1.6, 1); rect(0, y + 1.38, 30, 0.22, 'rgba(0,0,0,0.28)'); }
+    weather(g, t, 30, 16, 60, true);
+    sign(g, t, 3, 0.35, 24, 3, t.word);
+    for (const x0 of [2, 20]) {
+      rr(x0, 4.6, 8.4, 8, 0.2, WHITE);
+      glass(x0 + 0.5, 5.1, 7.4, 6.2, true); rect(x0 + 4, 5.1, 0.4, 6.2, WHITE);
+      rect(x0, 12.6, 8.4, 3.4, rgb(0.55)); rect(x0 + 0.5, 13.1, 7.4, 2.4, 'rgba(0,0,0,0.18)'); // kick panel
+    }
+    rr(12.8, 4.6, 5.4, 11.4, 0.2, WHITE);
+    glass(13.4, 5.2, 4.2, 5.4, true);
+    rect(13.4, 10.9, 4.2, 5, fix(70, 52, 36));
+  },
+  wfront(g, t) { // false front board
+    const { rect } = t;
+    rect(0, 0, 32, 16, t.rgb(0.6));
+    for (let y = 0; y < 16; y += 1.6) { board(g, t, 0, y, 32, 1.6, 1); rect(0, y + 1.38, 32, 0.22, 'rgba(0,0,0,0.25)'); }
+    weather(g, t, 32, 16, 60, true);
+    sign(g, t, 3, 7.3, 26, 5, t.word);
+  },
+  wchim(g, t) { // fieldstone chimney
+    const { rect, rr, rgb, rand } = t;
+    rect(0, 0, 16, 16, rgb(0.5));
+    for (let row = 0; row < 4; row++) {
+      let x = -((row * 3) % 5);
+      while (x < 16) {
+        const w = 3.4 + rand() * 2.4, f = 0.86 + rand() * 0.3;
+        rr(x + 0.2, row * 4 + 0.25, w - 0.4, 3.5, 0.9, t.vgrad(row * 4, row * 4 + 4, [[0, rgb(f * 1.1)], [1, rgb(f * 0.85)]]));
+        x += w;
+      }
+    }
+  },
+  wbarn(g, t) { // board-and-batten barn with braced doors
+    const { rect, rgb, WHITE, fix } = t;
+    rect(0, 0, 32, 16, rgb(0.55));
+    for (let x = 0; x < 32; x += 1.1) { rect(x, 0, 1, 16, rgb(0.9 + ((x * 7) % 5) * 0.03)); rect(x + 0.95, 0, 0.18, 16, 'rgba(0,0,0,0.3)'); }
+    weather(g, t, 32, 16, 80, true);
+    rect(9.4, 2.4, 13.2, 14, WHITE);
+    rect(10.2, 3.2, 5.4, 12.8, rgb(0.7)); rect(16.4, 3.2, 5.4, 12.8, rgb(0.7));
+    g.strokeStyle = WHITE; g.lineWidth = 0.7;
+    for (const x0 of [10.2, 16.4]) { g.beginPath(); g.moveTo(x0, 3.2); g.lineTo(x0 + 5.4, 16); g.moveTo(x0 + 5.4, 3.2); g.lineTo(x0, 16); g.stroke(); }
+    rect(9.4, 2.4, 13.2, 0.7, fix(80, 60, 44));
+  },
+  wbrick(g, t) { // brick hall: cornice, stone surrounds, arched windows
+    const { rect, rgb, rand, glass } = t;
+    const STONE = t.night ? 'rgb(120,112,100)' : 'rgb(214,204,184)';
+    rect(0, 0, 30, 16, rgb(0.62));
+    for (let row = 0; row < 16 / 1.3; row++) {
+      const off = row % 2 ? 1.4 : 0;
+      for (let x = -off; x < 30; x += 2.8) {
+        const f = 0.9 + rand() * 0.2;
+        rect(x + 0.1, row * 1.3 + 0.08, 2.6, 1.14, rgb(f));
+      }
+    }
+    rect(0, 0, 30, 1.7, STONE); rect(0, 1.7, 30, 0.35, 'rgba(0,0,0,0.3)'); // cornice
+    for (const x0 of [3, 12.5, 22]) {
+      g.fillStyle = STONE; g.beginPath(); g.moveTo(x0 - 0.7, 14.9); g.lineTo(x0 - 0.7, 6.2); g.arc(x0 + 2.5, 6.2, 3.2, Math.PI, 0); g.lineTo(x0 + 5.7, 14.9); g.fill();
+      g.save(); g.beginPath(); g.moveTo(x0, 14); g.lineTo(x0, 6.2); g.arc(x0 + 2.5, 6.2, 2.5, Math.PI, 0); g.lineTo(x0 + 5, 14); g.clip();
+      glass(x0, 3.6, 5, 10.4, true); rect(x0, 9.1, 5, 0.3, STONE); rect(x0 + 2.4, 3.6, 0.3, 10.4, STONE);
+      g.restore();
+      rect(x0 - 1, 14.9, 7, 0.55, STONE);
+    }
+  },
+  wshingle(g, t) { // wood shingles, staggered rows
+    const { rgb, rand, rect } = t;
+    rect(0, 0, 16, 16, rgb(0.5));
+    for (let row = 0; row < 8; row++) {
+      const off = row % 2 ? 1 : 0;
+      for (let x = -off; x < 16; x += 2) {
+        const f = 0.82 + rand() * 0.34;
+        g.beginPath(); g.roundRect(x + 0.08, row * 2, 1.84, 2.1, [0, 0, 0.5, 0.5]);
+        g.fillStyle = t.vgrad(row * 2, row * 2 + 2, [[0, rgb(f * 1.05)], [1, rgb(f * 0.8)]]); g.fill();
+      }
+    }
+  },
+  wedge(g, t) { // roof trim and porch boards
+    const { rect } = t;
+    for (let y = 0; y < 16; y += 4) { board(g, t, 0, y, 16, 4, 1); rect(0, y + 3.7, 16, 0.3, 'rgba(0,0,0,0.3)'); }
+    weather(g, t, 16, 16, 30, false);
+  },
+  wflat(g, t) { // flat roofs: tarred boards
+    const { rect, rgb } = t;
+    rect(0, 0, 16, 16, rgb(1));
+    for (let x = 0; x < 16; x += 4) rect(x, 0, 0.2, 16, 'rgba(0,0,0,0.22)');
+    weather(g, t, 16, 16, 40, true);
+  },
+};
+
+// Names the painter needs beyond colour (the sign word).
+export function wordFor(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return WORDS[Math.abs(h) % WORDS.length];
+}
+
+// Paints one tile at W x H device pixels; returns RGBA pixels.
+export function paintSmooth(kind, base, NW, NH, W, H, rand, night, word) {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  if (!g.roundRect) g.roundRect = function (x, y, w, h) { this.rect(x, y, w, h); }; // older browsers: square corners
+  g.scale(W / NW, H / NH);
+  const t = tools(g, { c: base, night, rand });
+  t.word = word;
+  SMOOTH[kind](g, t);
+  return g.getImageData(0, 0, W, H).data;
+}

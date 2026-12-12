@@ -40,6 +40,7 @@ js/style.js           map style for normal/block × day/night, pixel textures
 js/blocks.js          3D buildings for both looks: splits tile buildings, picks walls, builds roofs
 js/badges.js          place badges per look (discs, radar blips, diamonds, hexagons, stamps, item boxes, bricks)
 js/palettes.js        colours of the Classic looks
+js/smoothart.js       smooth painted textures for Brick Town and Wild West
 js/themes.js          the six game-inspired looks: palettes, walls, labels, menu groups
 js/previews.js        the little scene drawn on each menu tile
 js/limits.js          speed limit of the road you are on (OpenStreetMap)
@@ -91,9 +92,9 @@ The themes are original art in the mood of each game; they use no logos, charact
 | Los Santos | sunset-bright city with sand, teal water, flat-colour buildings and radar-style blips |
 | Ashen Kingdom | ash and ember palette; ruined fortress buildings: dark ashlar stone, battlements, corner turrets, slate spires, hovels and broken roofless walls; gold diamond markers |
 | Neon City | dark streets with neon outlines, lit windows and glowing hexagon markers |
-| Wild West | parchment map; a low frontier town: clapboard, false-front stores with porches, barns and adobe, ink-stamp markers |
+| Wild West | parchment map; painted (not pixel) weathered timber: log cabins and clapboard houses with shuttered windows, doors, porches, stone chimneys and gabled shingle roofs; stores with sign boards and false fronts; brick halls, red barns; ink-stamp markers |
 | Kart Circuit | saturated toy-track colours, kerbs on roads; colourful houses with round mushroom-style caps, striped cone towers, chequered grandstand tops, item-box markers |
-| Brick Town | studded plastic bricks everywhere; many brick colours, chimneys, ribbed slope roofs and stud-covered flat roofs, brick-shaped markers |
+| Brick Town | smooth glossy plastic bricks in primary colours: big brick courses, white-framed windows, gabled slope-brick roofs, studded roof plates, brick chimneys, studded baseplate ground, brick-shaped markers |
 
 ## Satellite imagery
 

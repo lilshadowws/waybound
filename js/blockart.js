@@ -2,6 +2,8 @@
 // Everything is drawn here at the device's pixel density so it stays crisp
 // (each art pixel becomes a whole block of screen pixels, never blurred).
 
+import { SMOOTH, paintSmooth, wordFor } from './smoothart.js';
+
 // Matches the map's render resolution, which app.js caps at 2x.
 const DPR = () => Math.max(1, Math.min(2, Math.round(window.devicePixelRatio || 1)));
 
@@ -573,16 +575,6 @@ function painter(kind, base, rand, opts = {}) {
         if (y <= 1) return tone(1.15);
         return tone(1);
       };
-    case 'legowall': // plastic bricks: lit top edge, dark seam, one window
-      return (x, y) => {
-        const w = win(x, y, 9, 16, 3, 11);
-        if (w) return (x === 12 || x === 13 || y === 7) ? [240, 240, 240] : w;
-        const row = Math.floor(y / 4), off = row % 2 ? 4 : 0;
-        if (y % 4 === 3) return tone(0.72);
-        if ((x + off) % 8 === 7) return tone(0.78);
-        if (y % 4 === 0) return tone(1.12);
-        return tone(1);
-      };
     // ---- Ashen Kingdom: weathered gothic stone ----
     case 'gothic': {
       const st = opts.style || 'house';
@@ -649,54 +641,6 @@ function painter(kind, base, rand, opts = {}) {
       };
     }
 
-    // ---- Wild West ----
-    case 'westclap': // clapboard house: horizontal boards, shuttered window
-      return (x, y) => {
-        if (x >= 9 && x <= 14 && y >= 4 && y <= 11) {
-          return (x === 9 || x === 14 || y === 4 || y === 11 || x === 11 || y === 7) ? tone(1.55) : glass(x, y);
-        }
-        if ((x === 7 || x === 8 || x === 15 || x === 16) && y >= 4 && y <= 11) return tone(0.55);
-        if (y === 12 && x >= 8 && x <= 15) return tone(1.4);
-        if (y % 3 === 2) return tone(0.74);
-        if (x === 0 || x === 23) return tone(0.82);
-        return tone(noise(0.2) * ((x + Math.floor(y / 3) * 5) % 9 === 0 ? 0.92 : 1) * ((x * 13 + y * 7) % 31 === 0 ? 0.8 : 1));
-      };
-    case 'weststore': // store front: painted sign band, tall two-pane windows
-      return (x, y) => {
-        if (y <= 2) {
-          if (y === 1 && x >= 3 && x <= 20 && x % 3 !== 2) return tone(0.5);
-          return tone(y === 2 ? 0.8 : 1.28);
-        }
-        for (const x0 of [4, 14]) {
-          if (x >= x0 && x <= x0 + 5 && y >= 5 && y <= 13) {
-            return (x === x0 || x === x0 + 5 || y === 5 || y === 13 || y === 8 || x === x0 + 2 || x === x0 + 3) ? tone(1.5) : glass(x, y);
-          }
-        }
-        if (y === 14) return tone(0.65);
-        if (y % 4 === 3 || ((Math.floor(y / 4)) % 2 ? x % 8 === 3 : x % 8 === 7)) return tone(0.78);
-        return tone(noise(0.18));
-      };
-    case 'westbarn': // barn: vertical boards, big braced doors
-      return (x, y) => {
-        if (x >= 10 && x <= 21 && y >= 3) {
-          const edge = x === 10 || x === 21 || x === 15 || x === 16 || y === 3;
-          const diag = y >= 4 && ((Math.round(4 + (x - 11) * 1.1) === y && x <= 15) || (Math.round(4 + (20 - x) * 1.1) === y && x >= 16));
-          if (edge || diag) return tone(1.5);
-          return tone(0.72 * noise(0.14));
-        }
-        if (x % 4 === 3) return tone(0.7);
-        return tone(noise(0.22));
-      };
-    case 'westadobe': // adobe: smooth stucco, round beam ends, arched window
-      return (x, y) => {
-        if (x >= 8 && x <= 13 && y >= 6 && y <= 13) return (x === 8 || x === 13) ? tone(0.5) : glass(x, y);
-        if (y === 5 && x >= 9 && x <= 12) return tone(0.5);
-        if (y === 4 && x >= 10 && x <= 11) return tone(0.5);
-        if (y === 14 && x >= 7 && x <= 14) return tone(1.25);
-        if (y === 1 && x % 6 < 2) return tone(0.45);
-        return tone(noise(0.2) * ((x * 5 + y * 11) % 23 === 0 ? 0.88 : 1));
-      };
-
     // ---- Kart Circuit ----
     case 'kartwall': {
       const st = opts.style || 'house';
@@ -746,32 +690,6 @@ function painter(kind, base, rand, opts = {}) {
       return (x, y) => (((x >> 2) + (y >> 2)) % 2 ? [20, 20, 24] : WH);
 
     // ---- Brick Town ----
-    case 'legoplain': // plain bricks (chimneys)
-      return (x, y) => {
-        const row = Math.floor(y / 4), off = row % 2 ? 4 : 0;
-        if (y % 4 === 3) return tone(0.72);
-        if ((x + off) % 8 === 7) return tone(0.78);
-        if (y % 4 === 0) return tone(1.12);
-        return tone(1);
-      };
-    case 'legoslope': // slope bricks: smooth ribs
-      return (x, y) => tone(y % 4 === 0 ? 1.18 : y % 4 === 3 ? 0.8 : 1);
-
-    case 'studs': { // baseplate studs, one per 8 x 8 texels
-      return (x, y) => {
-        const dx = (x % 8) - 3.5, dy = (y % 8) - 3.5, d = Math.hypot(dx, dy);
-        if (d < 2.6) return tone(dx + dy < -1.5 ? 1.32 : 1.1);
-        if (d < 3.4) return tone(0.72);
-        return tone(0.93);
-      };
-    }
-    case 'roofstuds': // plate with 2 x 2 studs, lighter top edge
-      return (x, y) => {
-        const dx = (x % 8) - 3.5, dy = (y % 8) - 3.5, d = Math.hypot(dx, dy);
-        if (d < 2.4) return tone(dx + dy < -1.5 ? 1.35 : 1.12);
-        if (d < 3.2) return tone(0.7);
-        return tone(0.92);
-      };
     case 'rooftile': // dark roof tiles in rows
       return (x, y) => tone((y % 4 === 0 ? 0.7 : 1) * ((x + (y >> 2) * 3) % 6 === 0 ? 0.85 : 1) * noise(0.16));
     case 'roofslab': // flat roof: gravel with seams
@@ -810,24 +728,23 @@ const TEXTURE_KINDS = {
   rooftile: 'rooftile', roofslab: 'roofslab', wallhall: 'wallhall', roofedge: 'roofedge', roofbox: 'roofbox', roofslate: 'rooftile',
   // Game-inspired looks (see themes.js).
   ashhovel: 'gothic', ashhouse: 'gothic', ashtower: 'gothic', ashkeep: 'gothic', ashspire: 'gothic',
-  westclap: 'westclap', westclapb: 'westclap', westclapc: 'westclap', westclapd: 'westclap',
-  weststore: 'weststore', weststoreb: 'weststore', westbarn: 'westbarn', westadobe: 'westadobe',
+  westlog: 'wlog', westclap: 'wclap', westclapb: 'wclap', westclapc: 'wclap', westclapd: 'wclap',
+  weststore: 'wstore', weststoreb: 'wstore', westbarn: 'wbarn', westbrick: 'wbrick', westfront: 'wfront', westchim: 'wchim',
+  westshingle: 'wshingle', westedge: 'wedge', westflat: 'wflat',
   neonplank: 'wallneon', neonbrick: 'wallneon', neonstone: 'wallneon', neonhall: 'wallneon', neonquartz: 'wallneon',
   kartfront: 'kartwall', kartfrontb: 'kartwall', kartfrontc: 'kartwall', kartfrontd: 'kartwall',
   kartcastle: 'kartwall', kartcastleb: 'kartwall', kartstand: 'kartwall', kartglass: 'kartwall',
   kartcap: 'kartcap', kartcapb: 'kartcap', kartcapc: 'kartcap', kartcone: 'kartstripe', kartcheck: 'kartcheck',
-  legoplank: 'legowall', legoplankb: 'legowall', legoplankc: 'legowall', legoplankd: 'legowall',
-  legobrick: 'legowall', legobrickb: 'legowall', legobrickc: 'legowall', legohall: 'legowall',
-  legostone: 'legowall', legostoneb: 'legowall', legoquartz: 'legowall', legochim: 'legoplain',
-  legoslope: 'legoslope', legoslopeb: 'legoslope', legoslopec: 'legoslope', legoslopes: 'legoslope', legoedge: 'roofedge', legoplate: 'roofstuds', legobox: 'roofstuds',
-  studbg: 'studs', studwater: 'studs', studpark: 'studs', studwood: 'studs', studgrass: 'studs',
+  legoplank: 'lwall', legoplankb: 'lwall', legoplankc: 'lwall', legoplankd: 'lwall',
+  legobrick: 'lwall', legobrickb: 'lwall', legobrickc: 'lwall', legohall: 'lwall',
+  legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall', legochim: 'lplain',
+  legoslope: 'lslope', legoslopeb: 'lslope', legoslopec: 'lslope', legoslopes: 'lslope', legoedge: 'lslope', legoplate: 'lstud', legobox: 'lstud',
+  studbg: 'lstud', studwater: 'lstud', studpark: 'lstud', studwood: 'lstud', studgrass: 'lstud',
 };
 // Window glass by texture: lit amber (ruins), dusty (old town). Default is day/night glass.
 const TEXTURE_OPTS = {
   ashhovel: { glass: 'amber', style: 'hovel' }, ashhouse: { glass: 'amber', style: 'house' }, ashtower: { glass: 'amber', style: 'tower' },
   ashkeep: { glass: 'amber', style: 'keep' }, ashspire: { glass: 'amber', style: 'spire' },
-  westclap: { glass: 'dusty' }, westclapb: { glass: 'dusty' }, westclapc: { glass: 'dusty' }, westclapd: { glass: 'dusty' },
-  weststore: { glass: 'dusty' }, weststoreb: { glass: 'dusty' }, westbarn: { glass: 'dusty' }, westadobe: { glass: 'dusty' },
   kartfront: { style: 'house' }, kartfrontb: { style: 'house' }, kartfrontc: { style: 'house' }, kartfrontd: { style: 'house' },
   kartcastle: { style: 'castle' }, kartcastleb: { style: 'castle' }, kartstand: { style: 'stand' }, kartglass: { style: 'glass' },
 };
@@ -835,8 +752,8 @@ const TEXTURE_OPTS = {
 // Texture size in texels (width, height) by painter; everything else is 16 x 16.
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
-  wallneon: [24, 16], wallkart: [20, 16], legowall: [24, 16],
-  gothic: [24, 16], westclap: [24, 16], weststore: [24, 16], westbarn: [32, 16], westadobe: [24, 16], kartwall: [20, 16],
+  wallneon: [24, 16], wallkart: [20, 16], lwall: [32, 16],
+  gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], kartwall: [20, 16],
 };
 
 // Building textures come in one version per zoom level so that a window
@@ -854,11 +771,16 @@ export function makeTexture(name, baseHex, level = 0) {
   const dpr = DPR();
   const texelCss = level ? 2 * 2 ** (level - 19) : 2;
   const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
+  const W = Math.max(1, Math.round(NW * texelCss * dpr));
+  const H = Math.max(1, Math.round(NH * texelCss * dpr));
+  if (SMOOTH[kind]) { // painted, anti-aliased look (Brick Town, Wild West)
+    const base = hex(baseHex);
+    const data = paintSmooth(kind, base, NW, NH, W, H, rand, Math.max(...base) < 120, wordFor(name));
+    return { image: { width: W, height: H, data }, pixelRatio: W / (NW * texelCss) };
+  }
   const paint = painter(kind, baseHex, rand, TEXTURE_OPTS[name]);
   const art = [];
   for (let ty = 0; ty < NH; ty++) for (let tx = 0; tx < NW; tx++) art.push(paint(tx, ty));
-  const W = Math.max(1, Math.round(NW * texelCss * dpr));
-  const H = Math.max(1, Math.round(NH * texelCss * dpr));
   const data = new Uint8ClampedArray(W * H * 4);
   // Samples per axis per output pixel: one when texels land on whole pixels.
   const per = texelCss * dpr;
