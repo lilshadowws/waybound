@@ -264,9 +264,10 @@ function disc(ctx, c, R, z0, steps, dz, kind, round) {
 // Gabled roof on a rectangular building: many thin steps across the short
 // side read as one smooth slope. e is the long edge (the ridge runs along it),
 // L and W the building's length and depth. Returns the ridge height.
-function gable(ctx, e, L, W, { ov, kind, maxH, slope }) {
+function gable(ctx, e, L, W, { ov, kind, maxH, slope, inset = 0 }) {
   const { add, toLL, top } = ctx;
   const q = (s0, s1, d0, d1) => [toLL(close(quadOn(e, s0, s1, d0, d1)))];
+  W -= 2 * inset; L -= 2 * inset; // the roof sits on a stepped-back tier
   const half = W / 2 + ov;
   const n = Math.max(4, Math.min(16, Math.round(half / 0.4)));
   const stepD = half / n;
@@ -275,7 +276,7 @@ function gable(ctx, e, L, W, { ov, kind, maxH, slope }) {
   for (let i = 0; i < n; i++) {
     const d = -ov + stepD * i;
     if (W - 2 * d < 0.3) break;
-    add(kind, z, z + rise, q(-ov, L + ov, d, W - d));
+    add(kind, z, z + rise, q(inset - ov, inset + L + ov, inset + d, inset + W - d));
     z += rise;
   }
   return z - top;
@@ -406,9 +407,25 @@ const DECOR = {
     });
     const W = rect ? edges[(ei + 1) % 4].len : 0;
     if (!rect || L < 4 || W < 3) return false;
-    const hr = gable(ctx, e, L, W, { ov: 0.25, kind: ROOF_OF.lego(top, ctx.h2), maxH: 4.2, slope: 1 });
+    // A stack of bricks: every storey above the first steps back a little,
+    // leaving a studded ledge on the tier below.
+    const n = Math.round((top - ctx.base) / STOREY);
+    const tiers = Math.max(1, Math.min(n, 5, Math.floor((Math.min(L, W) / 2 - 1.2) / 0.5) + 1));
+    const step = 0.5;
+    if (n >= 2 && tiers >= 2 && ctx.poly.length === 1) {
+      const wallRec = ctx.out[0];
+      wallRec.properties.top = ctx.base + STOREY;
+      const ring = (d) => toLL(close(quadOn(e, d, L - d, d, W - d)));
+      for (let k = 1; k < n; k++) {
+        const z = ctx.base + k * STOREY, dPrev = Math.min(k - 1, tiers - 1) * step, d = Math.min(k, tiers - 1) * step;
+        if (d > dPrev || k < tiers) add('slab', z, z + 0.35, [k === 1 ? ctx.poly[0] : ring(dPrev)]);
+        add(wall, z, z + STOREY, [ring(d)]);
+      }
+    }
+    const inset = n >= 2 && tiers >= 2 ? (tiers - 1) * step : 0;
+    const hr = gable(ctx, e, L, W, { ov: 0.25, kind: ROOF_OF.lego(top, ctx.h2), maxH: 4.2, slope: 1, inset });
     if (/^(plank|brick)/.test(wall) && h2 > 0.45 && L > 5) { // brick chimney near the ridge
-      const x = L * (0.2 + 0.2 * ctx.h1), m = W / 2;
+      const x = inset + (L - 2 * inset) * (0.2 + 0.2 * ctx.h1), m = W / 2;
       add('chim', top, top + hr + 1.4, [toLL(close(quadOn(e, x - 0.7, x + 0.7, m - 0.7, m + 0.7)))]);
     }
     return true;
@@ -463,7 +480,7 @@ export function blockFeatures(poly, props, look = 'block') {
   if (dec && !clipped && outer.length <= 60) {
     const m = ccwRing(openRing(om));
     if (m.length >= 3) {
-      const done = dec({ add, poly, om: m, toLL, top, area, c, S, wall, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m) });
+      const done = dec({ add, poly, om: m, toLL, top, area, c, S, wall, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m), out, base });
       if (done) return out;
     }
   }

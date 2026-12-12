@@ -738,7 +738,7 @@ const TEXTURE_KINDS = {
   legoplank: 'lwall', legoplankb: 'lwall', legoplankc: 'lwall', legoplankd: 'lwall',
   legobrick: 'lwall', legobrickb: 'lwall', legobrickc: 'lwall', legohall: 'lwall',
   legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall', legochim: 'lplain',
-  legoslope: 'lslope', legoslopeb: 'lslope', legoslopec: 'lslope', legoslopes: 'lslope', legoedge: 'lslope', legoplate: 'lstud', legobox: 'lstud',
+  legoslope: 'lmosaic', legoslopeb: 'lmosaic', legoslopec: 'lmosaic', legoslopes: 'lmosaic', legoedge: 'lmosaic', legoplate: 'lmosaic', legobox: 'lmosaic',
   studbg: 'lstud', studwater: 'lstud', studpark: 'lstud', studwood: 'lstud', studgrass: 'lstud',
 };
 // Window glass by texture: lit amber (ruins), dusty (old town). Default is day/night glass.
@@ -752,7 +752,7 @@ const TEXTURE_OPTS = {
 // Texture size in texels (width, height) by painter; everything else is 16 x 16.
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
-  wallneon: [24, 16], wallkart: [20, 16], lwall: [32, 16],
+  wallneon: [24, 16], wallkart: [20, 16], lwall: [32, 16], lmosaic: [32, 32],
   gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], kartwall: [20, 16],
 };
 

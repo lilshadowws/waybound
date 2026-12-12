@@ -41,16 +41,41 @@ function tools(g, o) {
 
 // ---------- Brick Town: glossy plastic ----------
 
-function bricks(g, t, w, h) {
-  const { rgb, rr, rect } = t;
-  rect(0, 0, w, h, rgb(0.55));
+const PALETTE = [[201, 26, 9], [0, 85, 191], [242, 205, 55], [35, 120, 65], [254, 138, 24], [236, 236, 230]];
+
+// A brick colour: the building's own colour most of the time, otherwise one of
+// the primary plastic colours (dimmed at night like the rest of the palette).
+function pickColour(t, own) {
+  if (t.rand() < own) return t.c;
+  const p = PALETTE[Math.floor(t.rand() * PALETTE.length)];
+  const k = t.night ? 0.3 : 1;
+  return [p[0] * k, p[1] * k, p[2] * k];
+}
+
+// One glossy brick: rounded body, bright top edge, dark outline.
+function brick(g, c, x, y, w, h) {
+  const col = (f, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})`;
+  const gr = g.createLinearGradient(0, y, 0, y + h);
+  gr.addColorStop(0, col(1.3)); gr.addColorStop(0.2, col(1.1)); gr.addColorStop(0.75, col(0.98)); gr.addColorStop(1, col(0.8));
+  g.beginPath(); g.roundRect(x + 0.2, y + 0.25, w - 0.4, h - 0.5, 0.7);
+  g.fillStyle = gr; g.fill();
+  g.lineWidth = 0.2; g.strokeStyle = 'rgba(0,0,0,0.32)'; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(x + 0.9, y + 0.55, w - 1.8, 0.42); // gloss
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 0.45, y + 1, 0.4, h - 2.4);
+}
+
+// Walls: courses of bricks, offset row by row, in mixed primary colours.
+function bricks(g, t, w, h, own = 1) {
+  t.rect(0, 0, w, h, 'rgb(20,20,22)');
   for (let row = 0; row < h / 8; row++) {
-    const off = row % 2 ? 8 : 0;
-    for (let bx = -1; bx * 16 + off < w; bx++) {
-      const x = bx * 16 + off, y = row * 8;
-      rr(x + 0.3, y + 0.35, 15.4, 7.3, 0.7, t.vgrad(y, y + 8, [[0, rgb(1.22)], [0.18, rgb(1.08)], [0.7, rgb(1)], [1, rgb(0.86)]]));
-      rect(x + 1, y + 0.55, 13.4, 0.45, 'rgba(255,255,255,0.22)'); // gloss on the top edge
-    }
+    const widths = row % 2 ? [8, 16, 8] : [16, 16];
+    let x = 0;
+    const first = pickColour(t, own);
+    widths.forEach((bw, i) => {
+      const c = i === 0 || i === widths.length - 1 ? first : pickColour(t, own); // the ends join across the tile edge
+      brick(g, c, x, row * 8, bw, 8);
+      x += bw;
+    });
   }
 }
 
@@ -140,15 +165,20 @@ function wdoor(g, t, x, y, w, h, fine) {
 
 export const SMOOTH = {
   // Brick Town
-  lwall(g, t) { // two courses a storey, a white four-pane window
-    bricks(g, t, 32, 16);
+  lwall(g, t) { // two courses a storey, mixed colours, a white four-pane window
+    bricks(g, t, 32, 16, 0.5);
     lwindow(g, t, 10, 2.2, 12, 10.4);
   },
-  lplain(g, t) { bricks(g, t, 16, 16); },
-  lslope(g, t) { // slope bricks: glossy, fine ribs
-    const { rgb, rect, vgrad } = t;
-    rect(0, 0, 16, 16, vgrad(0, 16, [[0, rgb(1.1)], [0.5, rgb(1)], [1, rgb(0.9)]]));
-    for (let y = 0; y < 16; y += 2) { rect(0, y, 16, 0.18, 'rgba(0,0,0,0.16)'); rect(0, y + 0.18, 16, 0.14, 'rgba(255,255,255,0.14)'); }
+  lplain(g, t) { bricks(g, t, 16, 16, 1); },
+  lmosaic(g, t) { // top of a brick build: studded bricks of 2 x 2, 2 x 1, 3 x 1 ... studs in mixed colours
+    const LAYOUT = [[0, 0, 2, 2], [2, 0, 2, 1], [2, 1, 1, 2], [3, 1, 1, 1], [0, 2, 2, 1], [3, 2, 1, 2], [0, 3, 3, 1]];
+    t.rect(0, 0, 32, 32, 'rgb(20,20,22)');
+    for (const [cx, cy, cw, ch] of LAYOUT) {
+      const c = pickColour(t, 0.55);
+      brick(g, c, cx * 8, cy * 8, cw * 8, ch * 8);
+      const tt = { ...t, rgb: (f = 1, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})` };
+      for (let i = 0; i < cw; i++) for (let j = 0; j < ch; j++) stud(g, tt, cx * 8 + i * 8 + 4, cy * 8 + j * 8 + 4, 2.7);
+    }
   },
   lstud(g, t) { // plate with 2 x 2 studs
     const { rgb, rect } = t;
