@@ -756,35 +756,35 @@ const KIND_SIZE = {
   gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], kartwall: [20, 16],
 };
 
-// Building textures come in one version per zoom level so that a window
-// keeps the same size on the ground at every zoom. Map patterns are fixed in
-// screen pixels within a whole zoom level (and cross-fade between levels), so
-// each level's image is shown twice as large as the one below it. A texel is
-// 1 CSS px at zoom 19, which makes a wall tile's storey 2 m, the window size
-// seen when zoomed right in. Brick Town's roofs and ground studs use 2 CSS px
-// so their stud pitch stays at 1.6 m, the size of the real 3D studs.
-// Zoom 20 and up reuse the same resolution (shown larger) to save memory.
-export const TEXTURE_LEVELS = [16, 17, 18, 19, 20, 21, 22];
+// Building textures have one fixed ground size at every zoom: a texel is
+// 1 CSS px at zoom 19 (Brick Town's studs 2 CSS px), which makes a wall tile's
+// storey 2 m, and the patched map library (vendor/maplibre-gl.js, see the
+// README) draws building patterns at that world size instead of the stock
+// "fixed in screen pixels within a zoom level" size. So windows never change
+// size or position when you zoom. The image is painted 4 CSS px per texel
+// so it stays sharp at the closest zoom, and the library's shader averages
+// several samples when the texels get smaller than a pixel.
+// Ids end in "-z19", the zoom the size is defined at (ground patterns have no suffix).
+export const TEXTURE_LEVELS = [19];
 const GRID_KINDS = new Set(['lstud', 'lmosaic', 'lmosaicp']);
-const MAX_TEXEL_CSS = 2;
+const PAINT_CSS = 4;
 
-// Each texel is shown at a fixed ground size (see above), drawn at full
-// device resolution up to MAX_TEXEL_CSS. Below one device pixel per texel,
-// texels are averaged.
+// level 0: a texel is 2 CSS px on screen, drawn 1:1 (ground patterns).
+// level 19: the fixed ground size above, painted PAINT_CSS per texel.
 export function makeTexture(name, baseHex, level = 0) {
   const kind = TEXTURE_KINDS[name] || 'noise';
   const [NW, NH] = KIND_SIZE[kind] || [16, 16];
   const dpr = DPR();
   const baseCss = GRID_KINDS.has(kind) ? 2 : 1;
-  const shownCss = level ? baseCss * 2 ** (level - 19) : 2; // how big a texel is drawn on screen
-  const texelCss = Math.min(shownCss, MAX_TEXEL_CSS); // how finely it is painted
+  const shownCss = level ? baseCss : 2; // how big a texel is drawn on screen (at zoom 19 for level 19)
+  const texelCss = level ? PAINT_CSS : 2; // how finely it is painted
   const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
   const W = Math.max(1, Math.round(NW * texelCss * dpr));
   const H = Math.max(1, Math.round(NH * texelCss * dpr));
   if (SMOOTH[kind]) { // painted, anti-aliased look (Brick Town, Wild West)
     const base = hex(baseHex);
     const data = paintSmooth(kind, base, NW, NH, W, H, rand, Math.max(...base) < 120, wordFor(name), level);
-    if (!GRID_KINDS.has(kind)) bandLimit(data, W, H, texelCss * dpr);
+    if (!GRID_KINDS.has(kind) && !level) bandLimit(data, W, H, texelCss * dpr);
     return { image: { width: W, height: H, data }, pixelRatio: W / (NW * shownCss) };
   }
   const paint = painter(kind, baseHex, rand, TEXTURE_OPTS[name]);
@@ -805,7 +805,7 @@ export function makeTexture(name, baseHex, level = 0) {
     const i = (y * W + x) * 4, n = SS * SS;
     data[i] = r / n; data[i + 1] = g / n; data[i + 2] = b / n; data[i + 3] = 255;
   }
-  bandLimit(data, W, H, per);
+  if (!level) bandLimit(data, W, H, per);
   return { image: { width: W, height: H, data }, pixelRatio: W / (NW * shownCss) };
 }
 

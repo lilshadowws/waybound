@@ -198,10 +198,9 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       looks.push(k, textured ? textureId(texOf(k), hexOf(k)) : hexOf(k));
     }
     looks.push(textured ? textureId(texOf('slab'), hexOf('slab')) : hexOf('slab'));
-    // Zoom must be the outermost input, so the per-zoom texture versions wrap
-    // the whole match.
-    const pattern = ['step', ['zoom'], levelled(looks, TEXTURE_LEVELS[0])];
-    for (const z of TEXTURE_LEVELS.slice(1)) pattern.push(z, levelled(looks, z));
+    // One fixed-size image per kind: the patched map library keeps its ground size
+    // the same at every zoom (see blockart.js), so nothing depends on the zoom.
+    const pattern = levelled(looks, TEXTURE_LEVELS[0]);
     layers.push({
       id: 'building-3d', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 14,
       ...(T && T.studs ? { filter: ['!', ['in', ['get', 't'], ['literal', ['stud', 'rbrick']]]] } : {}),
