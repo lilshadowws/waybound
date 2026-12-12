@@ -17,6 +17,11 @@ const circle = (cx, cy, r, n = 24) => Array.from({ length: n }, (_, i) => {
   return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
 });
 const rect = (cx, cy, w, h) => [[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2]];
+// A straight bar of width w between two points.
+const bar = ([x0, y0], [x1, y1], w) => {
+  const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * w / 2, ny = (dx / l) * w / 2;
+  return [[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny]];
+};
 const scaleAbout = (pts, k, cx = 0, cy = 0) => pts.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
 // A piece: outer ring, optional holes, heights and colour.
 const P = (ring, z0, z1, col, holes) => ({ ring, z0, z1, col, holes });
@@ -76,22 +81,32 @@ function chevronLosSantos() { // Los Santos: a small green arrow
   return chevron('#2fd35f', '#06220f');
 }
 
-function neonCursor() { // Neon City: just a thin neon chevron outline, nothing else
-  const a = [[0, 1], [-0.7, -0.88], [0, -0.46], [0.7, -0.88]];
-  const inner = [[0, 0.7], [-0.46, -0.6], [0, -0.28], [0.46, -0.6]];
-  return [P(a, 0, 0.14, '#00f0ff', [inner.slice().reverse()])];
+function neonCursor() { // Neon City: a yellow angular arrowhead with a dark inlay and cyan light bars
+  const HULL = '#0b0f14', YEL = '#fff04c', YEL_HI = '#fffab0', CYAN = '#a4fbff';
+  const body = [[0, 1], [-0.78, -0.94], [0, -0.42], [0.78, -0.94]];
+  const rim = [[0, 1.12], [-0.9, -1.04], [0, -0.5], [0.9, -1.04]];
+  const inlay = [[0, -0.02], [-0.3, -0.62], [0, -0.74], [0.3, -0.62]];
+  return [
+    P(rim, 0, 0.12, HULL),
+    P(body, 0.12, 0.34, YEL),
+    P([[0, 0.86], [-0.22, 0.3], [0, 0.2]], 0.34, 0.4, YEL_HI), // lit left facet of the nose
+    P(inlay, 0.34, 0.44, HULL),
+    P(bar([-0.3, 0.12], [-0.5, -0.54], 0.075), 0.34, 0.5, CYAN), // the two light bars
+    P(bar([0.3, 0.12], [0.5, -0.54], 0.075), 0.34, 0.5, CYAN),
+  ];
 }
 
-function sheriffStar() { // Wild West: a sheriff's badge with ball tips, longest point forward
-  const BRASS = '#d9a53c', DARK = '#5a3a1a', RED = '#9b2f1a';
-  const s = star(5, 0.95, 0.42, 1.12), out = [P(scaleAbout(s, 1.14), 0, 0.1, DARK), P(s, 0.1, 0.3, BRASS)];
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2, r = (i === 0 ? 0.95 * 1.12 : 0.95) * 0.98;
-    out.push(P(circle(Math.sin(a) * r, Math.cos(a) * r, 0.13, 10), 0.1, 0.38, '#f0c860'));
-  }
-  out.push(ringOf(0, 0, 0.24, 0.16, 0.3, 0.44, '#f0c860'));
-  out.push(P(circle(0, 0, 0.16, 12), 0.3, 0.34, RED));
-  return out;
+function sheriffStar() { // Wild West: a cream arrowhead cut from two tones of weathered paper, with a notch
+  const INK = '#1c130c', LIGHT = '#efe3c8', SHADE = '#cdbb94';
+  const rim = [[0, 1.2], [-0.94, -1.12], [0, -0.58], [0.94, -1.12]];
+  return [
+    P(rim, 0, 0.16, INK),
+    P([[0, 1], [-0.74, -0.92], [0, -0.42]], 0.16, 0.34, LIGHT),
+    P([[0, 1], [0.74, -0.92], [0, -0.42]], 0.16, 0.34, SHADE),
+    P(bar([0, -0.42], [-0.74, -0.92], 0.09), 0.34, 0.4, INK),
+    P(bar([0, -0.42], [0.74, -0.92], 0.09), 0.34, 0.4, INK),
+    P(bar([0, 0.98], [0, -0.42], 0.025), 0.34, 0.37, '#a8956b'), // the crease down the middle
+  ];
 }
 
 function kart() { // Kart Circuit: a little racing kart seen from above
@@ -108,12 +123,12 @@ function kart() { // Kart Circuit: a little racing kart seen from above
   ];
 }
 
-function brick() { // Brick Town: a red 2 x 3 brick with studs and a yellow arrow plate
-  const out = [
-    P([[0, 1.06], [-0.5, 0.58], [0.5, 0.58]], 0, 0.34, '#f2cd37'),
-    P(rect(0, -0.1, 1.0, 1.36), 0, 0.5, '#c91a09'),
-  ];
-  for (const x of [-0.25, 0.25]) for (const y of [-0.5, -0.1, 0.3]) out.push(P(circle(x, y, 0.15, 10), 0.5, 0.64, '#e8402a'));
+function brick() { // Brick Town: a yellow arrowhead brick with round studs on top
+  const YEL = '#f6c90e', STUD = '#ffdc3a', STUD_SIDE = '#d9aa00';
+  const body = [[0, 1], [-0.8, -0.94], [-0.4, -0.94], [0, -0.28], [0.4, -0.94], [0.8, -0.94]];
+  const out = [P(body, 0, 0.5, YEL)];
+  const studs = [[0, 0.58], [-0.22, 0.14], [0.22, 0.14], [-0.4, -0.34], [0.4, -0.34], [-0.6, -0.76], [0.6, -0.76]];
+  for (const [x, y] of studs) { out.push(P(circle(x, y, 0.15, 12), 0.5, 0.66, STUD_SIDE)); out.push(P(circle(x, y, 0.115, 12), 0.66, 0.68, STUD)); }
   return out;
 }
 
@@ -132,7 +147,7 @@ const DESIGNS = {
 // ---- drawing it ----------------------------------------------------------------
 
 // Some designs are drawn smaller than the standard size.
-const SIZE = { la: 0.68, cyber: 0.9 };
+const SIZE = { la: 0.68 };
 
 function toFeatures(look, lngLat, courseDeg, metresPerUnit) {
   metresPerUnit *= SIZE[look] ?? 1;
