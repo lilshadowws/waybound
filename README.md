@@ -42,6 +42,7 @@ js/badges.js          place badges per look (discs, radar blips, diamonds, hexag
 js/palettes.js        colours of the Classic looks
 js/smoothart.js       smooth painted textures for Brick Town and Wild West
 js/brickgrid.js       Brick Town's shared stud grid and brick mosaic (texture and 3D studs line up)
+js/locmark.js         the 3D "you are here" marker, one design per look, with a heading glow
 js/themes.js          the six game-inspired looks: palettes, walls, labels, menu groups
 js/previews.js        the little scene drawn on each menu tile
 js/limits.js          speed limit of the road you are on (OpenStreetMap)

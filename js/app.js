@@ -12,6 +12,7 @@ import * as limits from './limits.js';
 import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
+import { createLocationMarker } from './locmark.js';
 import { loadSprite, badgeImage } from './badges.js';
 import { LOOKS, LOOK_GROUPS, THEMES, isLook } from './themes.js';
 import { drawPreview } from './previews.js';
@@ -278,8 +279,9 @@ if (!store.get('lookHintSeen', false)) {
 // ---------------------------------------------------------------------------
 const meEl = document.createElement('div');
 meEl.className = 'me-marker';
-meEl.innerHTML = '<div class="halo"></div><div class="cone hidden"></div><div class="dot"></div>';
+meEl.innerHTML = '<div class="halo"></div><div class="cone hidden"></div>';
 const meMarker = new maplibregl.Marker({ element: meEl, rotationAlignment: 'map', pitchAlignment: 'map' });
+const locMark = createLocationMarker(map, () => S.look); // the 3D "you" object
 let meAdded = false;
 let prevFix = null;
 let firstFix = true;
@@ -299,6 +301,7 @@ function onPosition(pos) {
   renderSpeed();
 
   meMarker.setLngLat(here);
+  locMark.set(here, S.course);
   if (!meAdded) { meMarker.addTo(map); meAdded = true; }
   const cone = meEl.querySelector('.cone');
   if (S.course !== null && S.speed > 0.8) { cone.classList.remove('hidden'); meMarker.setRotation(S.course); }
