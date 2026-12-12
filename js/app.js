@@ -50,6 +50,7 @@ const S = {
   homeIcon: store.get('homeIcon', 'default'), // 'default', 'match' (follows the map style) or a look id
   autoDrive: store.get('autoDrive', true), // switch to drive mode when fast movement is detected
   drive: false,       // drive mode: follow, heading-up, close and tilted
+  solidBar: store.get('solidBar', false), // opaque status bar in the home-screen app (works round an iOS window-size fault)
   driveManual: false, // drive mode was switched on by hand: it stays until you switch it off
   driveFree: false,   // the user moved the map, so the drive camera waits for the locate button
   place: null,        // selected place { title, subtitle, coord }
@@ -70,22 +71,32 @@ function effectiveTheme() {
 }
 S.theme = effectiveTheme();
 
-// Fill the whole screen. A home-screen app on iPhone can report a window about 60 px shorter than
-// the screen, which left a grey strip at the bottom; size the page to the real screen instead.
+// Fit the page to the window iOS actually gives it. In the iPhone home-screen app the window can end
+// about 60 px above the bottom of the screen (an iOS fault); that strip belongs to iOS and a page can
+// not draw in it, so the bottom controls are kept above the strip's edge instead of the home indicator.
+function applyStatusBar() {
+  const m = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (m) m.setAttribute('content', S.solidBar ? 'black' : 'black-translucent');
+}
 function fitScreen() {
-  let h = window.innerHeight;
+  const root = document.documentElement;
+  root.style.setProperty('--app-h', `${window.innerHeight}px`);
   const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  if (standalone) {
-    const portrait = matchMedia('(orientation: portrait)').matches;
-    const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
-    const sh = portrait ? long : short;
-    if (sh > h && sh - h < 140) h = sh;
-  }
-  document.documentElement.style.setProperty('--app-h', `${h}px`);
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top,0px)';
+  document.body.appendChild(probe);
+  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+  probe.remove();
+  const portrait = matchMedia('(orientation: portrait)').matches;
+  const gap = portrait ? Math.max(screen.width, screen.height) - window.innerHeight : 0;
+  // Content reaches under the status bar (top inset > 0) yet the window is that much shorter: the strip.
+  const strip = standalone && top >= 20 && gap >= 20;
+  root.style.setProperty('--safe-bottom', strip ? '0px' : 'env(safe-area-inset-bottom, 0px)');
   try { map.resize(); } catch { /* the map does not exist yet */ }
 }
 // Behind the map the page shows the map's own background colour, so no seam can show.
 const paintPage = (bg) => { document.documentElement.style.background = bg; document.body.style.background = bg; };
+applyStatusBar();
 fitScreen();
 ['resize', 'orientationchange', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => { fitScreen(); setTimeout(fitScreen, 300); }));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) fitScreen(); });
@@ -1337,6 +1348,8 @@ function renderSettings() {
     <p class="note">The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras). It shows nothing where no limit is tagged.</p>
     <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.</p>
     <h3>Home screen icon</h3>
+    <div class="setting"><span>Solid status bar</span>${switchBtn('solidbar', S.solidBar, 'Solid status bar')}</div>
+    <p class="note">For the iPhone home-screen app. If a dark strip shows under the map at the bottom, switch this on and close and reopen the app: iOS then puts the whole window below the status bar and the strip goes. The top bar stays black instead of showing the map.</p>
     <div class="setting"><span>Icon matches the map style</span>${switchBtn('homeicon', S.homeIcon === 'match', 'Icon matches the map style', S.homeIcon === 'match' ? 'default' : 'match')}</div>
     <div class="icon-grid">${['default', ...ICON_LOOKS].map((id) => `<button class="icon-pick ${S.homeIcon === id ? 'on' : ''}" data-homeicon="${id}" aria-label="${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].name)}"><img alt="" width="52" height="52" src="${id === 'default' ? 'icons/icon-192.png' : iconUrl(id, 104)}"><span>${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].short)}</span></button>`).join('')}</div>
     <p class="note">The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.</p>
@@ -1359,12 +1372,13 @@ function renderSettings() {
   document.querySelectorAll('[data-limits]').forEach((b) => { b.onclick = () => { S.limitsOn = b.dataset.limits === '1'; store.set('limitsOn', S.limitsOn); if (!S.limitsOn) S.limit = null; renderLimit(true); renderSettings(); }; });
   document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (S.autoDrive) driveSuppressed = false; renderSettings(); }; });
   document.querySelectorAll('[data-drivenow]').forEach((b) => { b.onclick = () => { if (b.dataset.drivenow === '1') { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast('Waiting for your location…'); return; } endDrive(true); renderSettings(); }; });
+  document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast('Close and reopen the app to apply.'); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
   renderOffline();
   const vv = window.visualViewport;
-  $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.body).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}`;
+  $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}`;
 }
 
 // Offline map section of the settings (updates its own lines so a running save is not redrawn away).
