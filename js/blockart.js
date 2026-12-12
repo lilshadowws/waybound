@@ -784,6 +784,7 @@ export function makeTexture(name, baseHex, level = 0) {
   if (SMOOTH[kind]) { // painted, anti-aliased look (Brick Town, Wild West)
     const base = hex(baseHex);
     const data = paintSmooth(kind, base, NW, NH, W, H, rand, Math.max(...base) < 120, wordFor(name), level);
+    if (!GRID_KINDS.has(kind)) bandLimit(data, W, H, texelCss * dpr);
     return { image: { width: W, height: H, data }, pixelRatio: W / (NW * shownCss) };
   }
   const paint = painter(kind, baseHex, rand, TEXTURE_OPTS[name]);
@@ -804,5 +805,34 @@ export function makeTexture(name, baseHex, level = 0) {
     const i = (y * W + x) * 4, n = SS * SS;
     data[i] = r / n; data[i + 1] = g / n; data[i + 2] = b / n; data[i + 3] = 255;
   }
+  bandLimit(data, W, H, per);
   return { image: { width: W, height: H, data }, pixelRatio: W / (NW * shownCss) };
+}
+
+// Map textures have no mipmaps, so detail smaller than a device pixel shimmers
+// (moire) on walls seen at a slant, worst when you move. Far-out levels, where
+// a texel is under about a pixel and a half, are therefore softened: a 3 x 3
+// blur (twice when really small) and a pull towards the tile's average colour,
+// so windows fade out gracefully instead of flickering. `px` is device pixels
+// per texel at that level. The tile wraps, so it stays seamless.
+function bandLimit(data, W, H, px) {
+  if (px >= 1.5 || W < 3 || H < 3) return;
+  const passes = px < 0.8 ? 2 : 1;
+  const tmp = new Uint8ClampedArray(data.length);
+  for (let n = 0; n < passes; n++) {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // horizontal
+      const i = (y * W + x) * 4, a = (y * W + (x + W - 1) % W) * 4, b = (y * W + (x + 1) % W) * 4;
+      for (let c = 0; c < 3; c++) tmp[i + c] = (data[a + c] + data[i + c] * 2 + data[b + c]) / 4;
+      tmp[i + 3] = data[i + 3];
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // vertical
+      const i = (y * W + x) * 4, a = (((y + H - 1) % H) * W + x) * 4, b = (((y + 1) % H) * W + x) * 4;
+      for (let c = 0; c < 3; c++) data[i + c] = (tmp[a + c] + tmp[i + c] * 2 + tmp[b + c]) / 4;
+    }
+  }
+  const mix = Math.min(0.3, (1.2 - px) / 1.2);
+  if (mix <= 0) return;
+  const mean = [0, 0, 0], N = W * H;
+  for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) mean[c] += data[i + c];
+  for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) data[i + c] += (mean[c] / N - data[i + c]) * mix;
 }
