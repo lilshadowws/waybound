@@ -1348,6 +1348,7 @@ function renderSettings() {
     <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
     <h3>About</h3>
     <p class="note">Map data © OpenStreetMap contributors, tiles by OpenFreeMap, search by Photon, routes by OSRM (FOSSGIS) and Transitous. Long-press the map to drop a pin. Tap the speed to switch units.</p>
+    <p class="note" id="scr-info"></p>
     ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}`);
   $('open-looks').onclick = (e) => { e.stopPropagation(); setLookMenu(true); };
   document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
@@ -1362,6 +1363,8 @@ function renderSettings() {
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
   renderOffline();
+  const vv = window.visualViewport;
+  $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.body).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}`;
 }
 
 // Offline map section of the settings (updates its own lines so a running save is not redrawn away).
