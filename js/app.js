@@ -13,6 +13,7 @@ import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
+import { Glide, CameraEase } from './glide.js';
 import { loadSprite, badgeImage } from './badges.js';
 import { LOOKS, LOOK_GROUPS, THEMES, isLook } from './themes.js';
 import { drawPreview } from './previews.js';
@@ -119,8 +120,13 @@ map.on('style.load', () => {
   hazards.restoreLayers();
 });
 
-map.on('moveend', () => {
-  store.set('view', { center: map.getCenter().toArray(), zoom: map.getZoom() });
+let viewSaveTimer = 0;
+map.on('moveend', () => { // the follow camera moves every frame: save the view at most once a second
+  if (viewSaveTimer) return;
+  viewSaveTimer = setTimeout(() => {
+    viewSaveTimer = 0;
+    store.set('view', { center: map.getCenter().toArray(), zoom: map.getZoom() });
+  }, 1000);
 });
 
 // Body classes drive the app chrome: night, and one class per look (t-<look>).
@@ -202,7 +208,7 @@ lookMenu.onclick = (e) => {
   applyStyle();
 };
 document.addEventListener('click', () => setLookMenu(false));
-map.on('movestart', () => setLookMenu(false));
+map.on('movestart', (e) => { if (e.originalEvent) setLookMenu(false); }); // not for the follow camera moving by itself
 updateFabs();
 $('btn-theme').onclick = () => {
   S.themeMode = { auto: 'day', day: 'night', night: 'auto' }[S.themeMode];
@@ -280,6 +286,8 @@ if (!store.get('lookHintSeen', false)) {
 const meEl = document.createElement('div');
 meEl.className = 'me-marker';
 meEl.innerHTML = '<div class="halo"></div><div class="cone hidden"></div>';
+const glide = new Glide();
+const camEase = new CameraEase(0.7);
 const meMarker = new maplibregl.Marker({ element: meEl, rotationAlignment: 'map', pitchAlignment: 'map' });
 const locMark = createLocationMarker(map, () => S.look); // the 3D "you" object
 let meAdded = false;
@@ -300,11 +308,10 @@ function onPosition(pos) {
   S.limit = S.limitsOn ? limits.update(here, S.course, S.speed) : null;
   renderSpeed();
 
-  meMarker.setLngLat(here);
-  locMark.set(here, S.course);
-  if (!meAdded) { meMarker.addTo(map); meAdded = true; }
+  glide.fix(here, S.speed, S.course, performance.now() / 1000);
+  if (!meAdded) { meMarker.setLngLat(here); meMarker.addTo(map); meAdded = true; }
   const cone = meEl.querySelector('.cone');
-  if (S.course !== null && S.speed > 0.8) { cone.classList.remove('hidden'); meMarker.setRotation(S.course); }
+  if (S.course !== null && S.speed > 0.8) cone.classList.remove('hidden');
   else cone.classList.add('hidden');
 
   if (firstFix) {
@@ -314,7 +321,6 @@ function onPosition(pos) {
   }
   if (S.nav) navUpdate();
   else if (S.drive && !S.driveFree) driveCamera();
-  else if (S.follow) map.easeTo({ center: here, duration: 800 });
   driveWatch(); // after the camera, so ending drive mode can reset it
   social.publishLocation(pos).catch(() => {});
   hazards.check({ here, course: S.course, speed: S.speed, nav: S.nav });
@@ -419,6 +425,40 @@ for (const ev of ['zoomstart', 'rotatestart', 'pitchstart']) {
 }
 
 // ---------------------------------------------------------------------------
+// Smooth movement: every frame the marker and the follow camera glide to where
+// you should be by now, so the picture moves steadily between GPS fixes.
+// ---------------------------------------------------------------------------
+let camGoal = null, camActive = false, lastFrame = 0, locFrame = 0;
+function followFrame(ts) {
+  requestAnimationFrame(followFrame);
+  const t = ts / 1000, dt = lastFrame ? Math.min(t - lastFrame, 0.25) : 0;
+  lastFrame = t;
+  if (!meAdded || document.hidden) return;
+  const g = glide.step(t);
+  if (!g) return;
+  meMarker.setLngLat(g.pos);
+  if (g.course !== null && S.speed > 0.8) meMarker.setRotation(g.course);
+  if ((locFrame++ & 1) === 0) locMark.set(g.pos, g.course);
+
+  const navCam = S.nav ? !S.nav.free : S.drive && !S.driveFree;
+  const driveLike = navCam && camGoal;
+  if (map.isMoving()) { camActive = false; return; } // someone else (a fly-to, the user) has the camera
+  if (driveLike) {
+    if (!camActive) {
+      camEase.seed({ bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), top: map.getPadding().top });
+      camActive = true;
+    }
+    camEase.setTarget(camGoal);
+    const c = camEase.step(dt);
+    map.jumpTo({ center: g.pos, bearing: c.bearing, pitch: c.pitch, zoom: c.zoom, padding: { top: c.top, bottom: 0, left: 0, right: 0 } });
+  } else {
+    camActive = false;
+    if (S.follow && !S.nav && !S.drive) map.jumpTo({ center: g.pos });
+  }
+}
+requestAnimationFrame(followFrame);
+
+// ---------------------------------------------------------------------------
 // Drive mode: switches on by itself when you move fast, and gives a close,
 // tilted view that points where you are going.
 // ---------------------------------------------------------------------------
@@ -452,8 +492,7 @@ function driveCamera(heading) {
   // Close when slow, a little further out the faster you go (18 down to 16.2).
   const zoom = Math.round((18 - Math.min(kmh, 130) / 130 * 1.8) * 10) / 10;
   const b = heading ?? (S.speed > 2 && S.course !== null ? S.course : map.getBearing());
-  map.setPadding({ top: window.innerHeight * 0.45, bottom: 0, left: 0, right: 0 });
-  map.easeTo({ center: S.here, bearing: b, pitch: 60, zoom, duration: 900 });
+  camGoal = { bearing: b, pitch: 60, zoom, top: window.innerHeight * 0.45 };
 }
 
 function startDrive(auto) {
@@ -477,6 +516,7 @@ function startDrive(auto) {
 function endDrive(byUser) {
   if (!S.drive) return;
   S.drive = false; S.driveFree = false;
+  if (!S.nav) { camGoal = null; camActive = false; }
   if (byUser) driveSuppressed = true;
   document.body.classList.remove('driving', 'drive-pill-off');
   clearTimeout(drivePillTimer);
@@ -712,7 +752,7 @@ function renderRoutes() {
       return `<button class="route ${sel ? 'selected' : ''}" data-mode="${m}" data-alt="${i}">
         <span class="m-icon">${icon}</span>
         <div><div class="m-time">${fmtDuration(r.duration)}${i ? ' <small class="sub">alt.</small>' : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
-        ${tag}</button>`;
+        <div class="m-side">${tag}<span class="m-go" role="button" tabindex="0" data-go>Start</span></div></button>`;
     }).join('');
   }).join('');
   const sel = selectedRoute();
@@ -732,12 +772,16 @@ function renderRoutes() {
     <div class="row"><button class="btn primary" id="rt-start" ${sel ? '' : 'disabled'}>Start</button>
       <button class="btn" id="rt-back">Back</button></div>`);
   document.querySelectorAll('.route[data-mode]').forEach((b) => {
-    b.onclick = () => {
+    const pick = () => {
       S.selected = { mode: b.dataset.mode, alternative: Number(b.dataset.alt) };
       S.userPicked = true;
-      renderRoutes();
-      drawSelected(true);
     };
+    b.onclick = () => { pick(); renderRoutes(); drawSelected(true); };
+    // The Start button sits on the right of every route, so you never scroll for it.
+    const go = b.querySelector('[data-go]');
+    const start = (e) => { e.stopPropagation(); e.preventDefault(); pick(); drawSelected(false); startNav(); };
+    go.onclick = start;
+    go.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') start(e); };
   });
   $('rt-start').onclick = () => startNav();
   $('rt-back').onclick = () => { clearRoute(); showPlaceSheet(); };
@@ -823,6 +867,7 @@ function startNav() {
 
 function endNav(msg) {
   S.nav = null;
+  if (!S.drive) { camGoal = null; camActive = false; }
   document.body.classList.remove('navigating');
   $('nav-banner').classList.add('hidden');
   $('nav-footer').classList.add('hidden');
@@ -873,8 +918,7 @@ async function navUpdate() {
     const heading = S.speed > 2 && S.course !== null ? S.course : routeBearing;
     if (n.route.mode === 'car') driveCamera(heading);
     else {
-      map.setPadding({ top: window.innerHeight * 0.35, bottom: 0, left: 0, right: 0 });
-      map.easeTo({ center: S.here, bearing: heading, pitch: 55, zoom: 17, duration: 900 });
+      camGoal = { bearing: heading, pitch: 55, zoom: 17, top: window.innerHeight * 0.35 };
     }
   }
 
