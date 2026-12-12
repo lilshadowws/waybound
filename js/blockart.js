@@ -737,8 +737,8 @@ const TEXTURE_KINDS = {
   kartcap: 'kartcap', kartcapb: 'kartcap', kartcapc: 'kartcap', kartcone: 'kartstripe', kartcheck: 'kartcheck',
   legoplank: 'lwall', legoplankb: 'lwall', legoplankc: 'lwall', legoplankd: 'lwall',
   legobrick: 'lwall', legobrickb: 'lwall', legobrickc: 'lwall', legohall: 'lwall',
-  legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall', legochim: 'lplain',
-  legoslope: 'lslope', legoslopeb: 'lslope', legoslopec: 'lslope', legoslopes: 'lslope', legoedge: 'lslope', legoplate: 'lstud', legobox: 'lstud',
+  legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall',
+  legoplate: 'lmosaic', legoplatep: 'lmosaicp',
   studbg: 'lstud', studwater: 'lstud', studpark: 'lstud', studwood: 'lstud', studgrass: 'lstud',
 };
 // Window glass by texture: lit amber (ruins), dusty (old town). Default is day/night glass.
@@ -752,7 +752,7 @@ const TEXTURE_OPTS = {
 // Texture size in texels (width, height) by painter; everything else is 16 x 16.
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
-  wallneon: [24, 16], wallkart: [20, 16], lwall: [32, 16],
+  wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lmosaic: [64, 64], lmosaicp: [64, 64],
   gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], kartwall: [20, 16],
 };
 
@@ -775,7 +775,7 @@ export function makeTexture(name, baseHex, level = 0) {
   const H = Math.max(1, Math.round(NH * texelCss * dpr));
   if (SMOOTH[kind]) { // painted, anti-aliased look (Brick Town, Wild West)
     const base = hex(baseHex);
-    const data = paintSmooth(kind, base, NW, NH, W, H, rand, Math.max(...base) < 120, wordFor(name));
+    const data = paintSmooth(kind, base, NW, NH, W, H, rand, Math.max(...base) < 120, wordFor(name), level);
     return { image: { width: W, height: H, data }, pixelRatio: W / (NW * texelCss) };
   }
   const paint = painter(kind, baseHex, rand, TEXTURE_OPTS[name]);

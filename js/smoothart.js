@@ -4,6 +4,8 @@
 // Each painter draws one tile on a canvas whose units are texels (the same
 // tile sizes as the pixel textures), so storeys and windows line up exactly.
 
+import { MOSAIC, PALETTE as BRICKS, TILE_STUDS } from './brickgrid.js';
+
 const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
 
 // o: { c: [r, g, b] base colour, night, rand, word }
@@ -41,16 +43,74 @@ function tools(g, o) {
 
 // ---------- Brick Town: glossy plastic ----------
 
-function bricks(g, t, w, h) {
-  const { rgb, rr, rect } = t;
-  rect(0, 0, w, h, rgb(0.55));
+
+// A brick colour: the building's own colour most of the time, otherwise one of
+// the primary plastic colours (dimmed at night like the rest of the palette).
+function pickColour(t, own) {
+  if (t.rand() < own) return t.c;
+  const p = BRICKS[Math.floor(t.rand() * BRICKS.length)];
+  const k = t.night ? 0.3 : 1;
+  return [p[0] * k, p[1] * k, p[2] * k];
+}
+
+// One glossy brick: rounded body, bright top edge, dark outline.
+function brick(g, c, x, y, w, h) {
+  const col = (f, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})`;
+  const gr = g.createLinearGradient(0, y, 0, y + h);
+  gr.addColorStop(0, col(1.3)); gr.addColorStop(0.2, col(1.1)); gr.addColorStop(0.75, col(0.98)); gr.addColorStop(1, col(0.8));
+  g.beginPath(); g.roundRect(x + 0.2, y + 0.25, w - 0.4, h - 0.5, 0.7);
+  g.fillStyle = gr; g.fill();
+  g.lineWidth = 0.16; g.strokeStyle = 'rgba(0,0,0,0.26)'; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(x + 0.9, y + 0.55, w - 1.8, 0.42); // gloss
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 0.45, y + 1, 0.4, h - 2.4);
+}
+
+// Walls use the same bricks as the roof: whole studs long (1 to 4, like the
+// roof mosaic), one stud = 8 texels across, the same palette. A tile is
+// 8 studs wide and two storeys (four courses) tall, laid like real bricks:
+// each course breaks the joints of the one below.
+const LENGTHS = [1, 2, 2, 3, 4];
+function course(t, studs) {
+  const out = [];
+  for (let left = studs; left > 0;) {
+    const l = Math.min(left, LENGTHS[Math.floor(t.rand() * LENGTHS.length)]);
+    out.push(l); left -= l;
+  }
+  return out;
+}
+const joints = (c) => { const s = new Set(); let x = 0; for (const l of c.slice(0, -1)) s.add((x += l)); return s; };
+
+function bricks(g, t, w, h, own = 1) {
+  t.rect(0, 0, w, h, 'rgb(20,20,22)');
+  const studs = w / 8;
+  let prev = null;
   for (let row = 0; row < h / 8; row++) {
-    const off = row % 2 ? 8 : 0;
-    for (let bx = -1; bx * 16 + off < w; bx++) {
-      const x = bx * 16 + off, y = row * 8;
-      rr(x + 0.3, y + 0.35, 15.4, 7.3, 0.7, t.vgrad(y, y + 8, [[0, rgb(1.22)], [0.18, rgb(1.08)], [0.7, rgb(1)], [1, rgb(0.86)]]));
-      rect(x + 1, y + 0.55, 13.4, 0.45, 'rgba(255,255,255,0.22)'); // gloss on the top edge
+    let widths = course(t, studs);
+    for (let tries = 0; prev && tries < 8; tries++) { // avoid joints stacked over each other
+      const pj = joints(prev);
+      if (![...joints(widths)].some((j) => pj.has(j))) break;
+      widths = course(t, studs);
     }
+    prev = widths;
+    let x = 0;
+    widths.forEach((bw) => {
+      brick(g, pickColour(t, own), x * 8, row * 8, bw * 8, 8);
+      x += bw;
+    });
+  }
+}
+
+// The roof mosaic from the shared grid (see brickgrid.js): 8 x 8 studs.
+function mosaic(g, t, studs) {
+  const k = t.night ? 0.3 : 1, S = 8;
+  if (!studs) { t.rect(0, 0, TILE_STUDS * S, TILE_STUDS * S, t.night ? 'rgb(14,14,17)' : 'rgb(64,66,76)'); return; } // the bricks are real geometry on top
+  t.rect(0, 0, TILE_STUDS * S, TILE_STUDS * S, 'rgb(20,20,22)');
+  for (const b of MOSAIC.bricks) {
+    const p = BRICKS[b.k], c = [p[0] * k, p[1] * k, p[2] * k];
+    brick(g, c, b.x * S, b.y * S, b.w * S, b.h * S);
+    if (!studs) continue;
+    const tt = { ...t, rgb: (f = 1, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})` };
+    for (let i = 0; i < b.w; i++) for (let j = 0; j < b.h; j++) stud(g, tt, (b.x + i) * S + S / 2, (b.y + j) * S + S / 2);
   }
 }
 
@@ -63,13 +123,21 @@ function lwindow(g, t, x, y, w, h) {
   rect(x - 0.7, y + h + 0.9, w + 1.4, 0.35, 'rgba(0,0,0,0.25)');
 }
 
-function stud(g, t, cx, cy, r) {
-  const { rgb } = t;
-  g.fillStyle = 'rgba(0,0,0,0.28)';
-  g.beginPath(); g.ellipse(cx + 0.35, cy + 0.5, r + 0.25, r, 0, 0, Math.PI * 2); g.fill();
-  const gr = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-  gr.addColorStop(0, rgb(1.4)); gr.addColorStop(0.6, rgb(1.08)); gr.addColorStop(1, rgb(0.86));
-  g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+// A stud is a short cylinder, the same size everywhere (radius 2.5 on a pitch
+// of 8 texels): a soft shadow, the darker side wall, then the lit round top.
+const STUD_R = 2.5;
+function stud(g, t, cx, cy) {
+  const { rgb } = t, r = STUD_R;
+  g.fillStyle = 'rgba(0,0,0,0.3)';
+  g.beginPath(); g.ellipse(cx + 0.45, cy + 0.65, r + 0.35, r + 0.2, 0, 0, Math.PI * 2); g.fill();
+  const side = g.createLinearGradient(cx - r, 0, cx + r, 0); // the side wall, shaded left to right
+  side.addColorStop(0, rgb(1.0)); side.addColorStop(0.55, rgb(0.82)); side.addColorStop(1, rgb(0.62));
+  g.fillStyle = side; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 0.14; g.strokeStyle = 'rgba(0,0,0,0.35)'; g.stroke();
+  const top = g.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r * 0.88); // the lit top disc
+  top.addColorStop(0, rgb(1.38)); top.addColorStop(0.7, rgb(1.14)); top.addColorStop(1, rgb(1.02));
+  g.fillStyle = top; g.beginPath(); g.arc(cx - 0.12, cy - 0.16, r * 0.86, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.ellipse(cx - r * 0.32, cy - r * 0.38, r * 0.26, r * 0.15, -0.6, 0, Math.PI * 2); g.fill();
 }
 
 // ---------- Wild West: weathered timber ----------
@@ -140,20 +208,18 @@ function wdoor(g, t, x, y, w, h, fine) {
 
 export const SMOOTH = {
   // Brick Town
-  lwall(g, t) { // two courses a storey, a white four-pane window
-    bricks(g, t, 32, 16);
-    lwindow(g, t, 10, 2.2, 12, 10.4);
+  lwall(g, t) { // two courses a storey, the roof's bricks and colours, a white four-pane window per storey and bay
+    bricks(g, t, 64, 32, 0.3);
+    for (const x of [10, 42]) for (const y of [2.2, 18.2]) lwindow(g, t, x, y, 12, 10.4);
   },
-  lplain(g, t) { bricks(g, t, 16, 16); },
-  lslope(g, t) { // slope bricks: glossy, fine ribs
-    const { rgb, rect, vgrad } = t;
-    rect(0, 0, 16, 16, vgrad(0, 16, [[0, rgb(1.1)], [0.5, rgb(1)], [1, rgb(0.9)]]));
-    for (let y = 0; y < 16; y += 2) { rect(0, y, 16, 0.18, 'rgba(0,0,0,0.16)'); rect(0, y + 0.18, 16, 0.14, 'rgba(255,255,255,0.14)'); }
+  lmosaic(g, t) { // roof: a mosaic of bricks; painted studs unless 3D studs stand on it
+    mosaic(g, t, !(t.level >= 18)); // map patterns cross-fade between zoom levels: plain by zoom 19, where the 3D bricks and studs are fully shown
   },
+  lmosaicp(g, t) { mosaic(g, t, true); }, // always painted studs (roofs too big for 3D studs)
   lstud(g, t) { // plate with 2 x 2 studs
     const { rgb, rect } = t;
     rect(0, 0, 16, 16, rgb(0.92));
-    for (const cx of [4, 12]) for (const cy of [4, 12]) stud(g, t, cx, cy, 2.7);
+    for (const cx of [4, 12]) for (const cy of [4, 12]) stud(g, t, cx, cy);
   },
 
   // Wild West
@@ -281,7 +347,7 @@ export function wordFor(name) {
 }
 
 // Paints one tile at W x H device pixels; returns RGBA pixels.
-export function paintSmooth(kind, base, NW, NH, W, H, rand, night, word) {
+export function paintSmooth(kind, base, NW, NH, W, H, rand, night, word, level = 0) {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', { willReadFrequently: true });
@@ -289,6 +355,7 @@ export function paintSmooth(kind, base, NW, NH, W, H, rand, night, word) {
   g.scale(W / NW, H / NH);
   const t = tools(g, { c: base, night, rand });
   t.word = word;
+  t.level = level;
   SMOOTH[kind](g, t);
   return g.getImageData(0, 0, W, H).data;
 }

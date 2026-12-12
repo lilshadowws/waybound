@@ -3,6 +3,7 @@
 import { CONFIG } from './config.js';
 import { PALETTES } from './palettes.js';
 import { THEMES } from './themes.js';
+import { PALETTE } from './brickgrid.js';
 import { makeTexture, iconImage, ICON_FOR_CLASS, iconKeyExpr, TEXTURE_LEVELS } from './blockart.js';
 
 export function palette(look, theme) {
@@ -203,6 +204,7 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     for (const z of TEXTURE_LEVELS.slice(1)) pattern.push(z, levelled(looks, z));
     layers.push({
       id: 'building-3d', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 14,
+      ...(T && T.studs ? { filter: ['!', ['in', ['get', 't'], ['literal', ['stud', 'rbrick']]]] } : {}),
       paint: {
         ...(textured ? { 'fill-extrusion-pattern': pattern } : { 'fill-extrusion-color': looks }),
         'fill-extrusion-height': ['get', 'top'],
@@ -211,6 +213,28 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
         'fill-extrusion-vertical-gradient': false,
       },
     });
+    // Raised studs on the roofs (Brick Town): short cylinders on the same grid
+    // as the painted studs. Only drawn when zoomed in; the roof texture paints
+    // its own studs below that zoom (see smoothart.js).
+    if (T && T.studs) {
+      const dim = theme === 'night' ? 0.3 : 1;
+      const colours = ['match', ['get', 'k']];
+      // k 0-5: brick tops, 6-11: the same colours a little lighter for the stud tops
+      const shade = (r, g, b, f) => `rgb(${Math.min(255, Math.round(r * dim * f))},${Math.min(255, Math.round(g * dim * f))},${Math.min(255, Math.round(b * dim * f))})`;
+      PALETTE.forEach(([r, g, b], i) => colours.push(i, shade(r, g, b, 0.92), i + 6, shade(r, g, b, 1.2)));
+      colours.push('#f2cd37');
+      layers.push({
+        id: 'building-studs', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 18.6,
+        filter: ['in', ['get', 't'], ['literal', ['stud', 'rbrick']]],
+        paint: {
+          'fill-extrusion-color': colours,
+          'fill-extrusion-height': ['get', 'top'],
+          'fill-extrusion-base': ['get', 'base'],
+          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 18.6, 0, 19, 1],
+          'fill-extrusion-vertical-gradient': true,
+        },
+      });
+    }
   }
 
   layers.push(

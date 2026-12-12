@@ -41,6 +41,7 @@ js/blocks.js          3D buildings for both looks: splits tile buildings, picks 
 js/badges.js          place badges per look (discs, radar blips, diamonds, hexagons, stamps, item boxes, bricks)
 js/palettes.js        colours of the Classic looks
 js/smoothart.js       smooth painted textures for Brick Town and Wild West
+js/brickgrid.js       Brick Town's shared stud grid and brick mosaic (texture and 3D studs line up)
 js/themes.js          the six game-inspired looks: palettes, walls, labels, menu groups
 js/previews.js        the little scene drawn on each menu tile
 js/limits.js          speed limit of the road you are on (OpenStreetMap)
@@ -94,7 +95,7 @@ The themes are original art in the mood of each game; they use no logos, charact
 | Neon City | dark streets with neon outlines, lit windows and glowing hexagon markers |
 | Wild West | parchment map; painted (not pixel) weathered timber: log cabins and clapboard houses with shuttered windows, doors, porches, stone chimneys and gabled shingle roofs; stores with sign boards and false fronts; brick halls, red barns; ink-stamp markers |
 | Kart Circuit | saturated toy-track colours, kerbs on roads; colourful houses with round mushroom-style caps, striped cone towers, chequered grandstand tops, item-box markers |
-| Brick Town | smooth glossy plastic bricks in primary colours: big brick courses, white-framed windows, gabled slope-brick roofs, studded roof plates, brick chimneys, studded baseplate ground, brick-shaped markers |
+| Brick Town | glossy plastic bricks in red, blue, yellow, green, orange and white: the same 1 to 4 stud bricks and palette as the roofs, laid in staggered courses, white-framed windows, buildings stacked from storeys that step back leaving studded ledges, flat roofs built from real fixed-size bricks with raised cylindrical studs in the colour of the brick beneath (3D geometry from zoom 18.6, painted mosaic below that and on very large roofs), studded baseplate ground, brick-shaped markers |
 
 ## Satellite imagery
 

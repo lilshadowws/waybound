@@ -10,6 +10,8 @@
 //     stair/lift housing on towers and big halls.
 // The result feeds the 'wb-blocks' GeoJSON source that the style draws.
 
+import { STUD_RADIUS, STUD_HEIGHT, PITCH, TILE_STUDS, MOSAIC, studLon, studLat, lonOfX, latOfY, xOfLon, yOfLat, studColour, pitchMetres } from './brickgrid.js';
+
 const SOURCE = 'wb-blocks';
 const TILE_Z = 14; // the tiles' max zoom: buildings crossing a tile edge arrive clipped
 const BLOCK = 3; // metres per block
@@ -165,7 +167,6 @@ const KIND_OF = {
 
 // Roof material by size and a hash, per look.
 const ROOF_OF = {
-  lego: (top, h) => (top > 15 ? 'slate' : pick(['tile', 'tileb', 'tilec'], h)),
   kart: (top, h) => (top > 15 ? 'slate' : pick(['tile', 'tileb', 'tilec'], h)),
 };
 
@@ -202,7 +203,7 @@ const SHAPE = {
   cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
   west: { storey: true, inset: 0.45, rise: 0.22, eaves: 0.3, maxSteps: 12, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
   kart: { storey: true, inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 20, parapet: 1.0, parapetKind: 'check' }, // mushroom domes, cone towers, chequered grandstands
-  lego: { storey: true, inset: 0.4, rise: 0.4, eaves: 0.25, maxSteps: 12, slab: 0.4, box: 1.2, pitchedMax: 24 }, // stepped slope bricks, chimneys
+  lego: { storey: true, inset: 1, rise: 0.4, eaves: 0.25, maxSteps: 0, slab: 0.4, box: 0, pitchedMax: 0 }, // flat studded brick tops
 };
 
 // ---- look-specific pieces ---------------------------------------------------
@@ -264,9 +265,10 @@ function disc(ctx, c, R, z0, steps, dz, kind, round) {
 // Gabled roof on a rectangular building: many thin steps across the short
 // side read as one smooth slope. e is the long edge (the ridge runs along it),
 // L and W the building's length and depth. Returns the ridge height.
-function gable(ctx, e, L, W, { ov, kind, maxH, slope }) {
+function gable(ctx, e, L, W, { ov, kind, maxH, slope, inset = 0 }) {
   const { add, toLL, top } = ctx;
   const q = (s0, s1, d0, d1) => [toLL(close(quadOn(e, s0, s1, d0, d1)))];
+  W -= 2 * inset; L -= 2 * inset; // the roof sits on a stepped-back tier
   const half = W / 2 + ov;
   const n = Math.max(4, Math.min(16, Math.round(half / 0.4)));
   const stepD = half / n;
@@ -275,7 +277,7 @@ function gable(ctx, e, L, W, { ov, kind, maxH, slope }) {
   for (let i = 0; i < n; i++) {
     const d = -ov + stepD * i;
     if (W - 2 * d < 0.3) break;
-    add(kind, z, z + rise, q(-ov, L + ov, d, W - d));
+    add(kind, z, z + rise, q(inset - ov, inset + L + ov, inset + d, inset + W - d));
     z += rise;
   }
   return z - top;
@@ -393,11 +395,11 @@ const DECOR = {
     return false;
   },
 
-  // Brick Town: gabled slope-brick roofs on rectangular buildings, with a
-  // brick chimney on many of the houses.
+  // Brick Town: a stack of bricks. Rectangular buildings step back every storey,
+  // leaving a studded ledge; the roof is a flat brick top covered in studs.
   lego(ctx) {
-    const { add, toLL, top, area, wall, edges, h2 } = ctx;
-    if (!edges.length || top > 24 || wall === 'hall' || area > 1500) return false;
+    const { add, toLL, top, area, wall, edges, om } = ctx;
+    if (!edges.length || wall === 'hall' || area > 1500 || ctx.poly.length !== 1) return false;
     const ei = edges.indexOf(longest(edges));
     const e = edges[ei], L = e.len;
     const rect = edges.length === 4 && edges.every((q, i) => {
@@ -406,18 +408,30 @@ const DECOR = {
     });
     const W = rect ? edges[(ei + 1) % 4].len : 0;
     if (!rect || L < 4 || W < 3) return false;
-    const hr = gable(ctx, e, L, W, { ov: 0.25, kind: ROOF_OF.lego(top, ctx.h2), maxH: 4.2, slope: 1 });
-    if (/^(plank|brick)/.test(wall) && h2 > 0.45 && L > 5) { // brick chimney near the ridge
-      const x = L * (0.2 + 0.2 * ctx.h1), m = W / 2;
-      add('chim', top, top + hr + 1.4, [toLL(close(quadOn(e, x - 0.7, x + 0.7, m - 0.7, m + 0.7)))]);
+    const n = Math.round((top - ctx.base) / STOREY);
+    const step = 1.6; // one stud pitch: the ledge shows a row of studs
+    const tiers = Math.max(1, Math.min(n, 4, Math.floor((Math.min(L, W) / 2 - 1.6) / step) + 1));
+    if (n < 2 || tiers < 2) return false; // plain flat roof
+    ctx.out[0].properties.top = ctx.base + STOREY;
+    const ringM = (d) => close(quadOn(e, d, L - d, d, W - d));
+    const ring = (d) => toLL(ringM(d));
+    for (let k = 1; k < n; k++) {
+      const z = ctx.base + k * STOREY, dPrev = Math.min(k - 1, tiers - 1) * step, d = Math.min(k, tiers - 1) * step;
+      if (d > dPrev) ctx.plate(z, z + 0.35, [k === 1 ? ctx.poly[0] : ring(dPrev)], k === 1 ? om : ringM(dPrev), [ringM(d)]);
+      add(wall, z, z + STOREY, [ring(d)]);
     }
+    ctx.plate(top, top + 0.4, [ring((tiers - 1) * step)], ringM((tiers - 1) * step), []);
     return true;
   },
 };
 
 // Builds the block features for one polygon (rings in lon/lat).
 
+// look 'lego+' is Brick Town with raised studs (when zoomed in); plain 'lego'
+// keeps the studs painted on the roof texture, which is much lighter to draw.
 export function blockFeatures(poly, props, look = 'block') {
+  const withStuds = look === 'lego+';
+  if (withStuds) look = 'lego';
   const S = SHAPE[look] || SHAPE.normal;
   const outer = poly[0];
   if (!outer || outer.length < 4) return [];
@@ -445,6 +459,60 @@ export function blockFeatures(poly, props, look = 'block') {
   const add = (t, b, tp, coords) => out.push({
     type: 'Feature', properties: { t, base: b, top: tp }, geometry: { type: 'Polygon', coordinates: coords },
   });
+  // Brick Town: a roof plate with raised 3D studs on the world-fixed stud grid
+  // (the same grid the roof texture is painted on). Roofs too big to carry
+  // thousands of studs keep painted studs instead.
+  const MAX_STUDS = 450;
+  const BRICK_H = 0.15;
+  const plate = (z0, z1, ringsLL, outerM, holesM) => {
+    const pm = pitchMetres(lat0), r = STUD_RADIUS * pm;
+    let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+    for (const [x, y] of outerM) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); }
+    const lonMin = lon0 + minx / kx, lonMax = lon0 + maxx / kx, latMin = lat0 + miny / M_PER_DEG_LAT, latMax = lat0 + maxy / M_PER_DEG_LAT;
+    const i0 = Math.ceil((xOfLon(lonMin) - PITCH / 2) / PITCH), i1 = Math.floor((xOfLon(lonMax) - PITCH / 2) / PITCH);
+    const j0 = Math.ceil((yOfLat(latMax) - PITCH / 2) / PITCH), j1 = Math.floor((yOfLat(latMin) - PITCH / 2) / PITCH);
+    const studs = [];
+    if (withStuds && (i1 - i0 + 1) * (j1 - j0 + 1) <= MAX_STUDS * 2.5) {
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const x = (studLon(i) - lon0) * kx, y = (studLat(j) - lat0) * M_PER_DEG_LAT;
+          const pts = [[x, y], [x + r, y], [x - r, y], [x, y + r], [x, y - r]];
+          if (!pts.every((q) => inside(q, outerM))) continue;
+          if (holesM.some((hm) => pts.some((q) => inside(q, hm)))) continue;
+          studs.push([x, y, studColour(i, j)]);
+        }
+      }
+    }
+    const tooMany = !withStuds || (i1 - i0 + 1) * (j1 - j0 + 1) > MAX_STUDS * 2.5 || studs.length > MAX_STUDS;
+    add(tooMany ? 'slabp' : 'slab', z0, z1, ringsLL);
+    if (tooMany) return;
+    // The roof's bricks, as real geometry on the same grid: every whole brick that
+    // lies inside the roof gets a slightly inset coloured top, so studs and bricks line up at any zoom.
+    const T0 = Math.floor(i0 / TILE_STUDS), T1 = Math.floor(i1 / TILE_STUDS), U0 = Math.floor(j0 / TILE_STUDS), U1 = Math.floor(j1 / TILE_STUDS);
+    const gap = 0.07;
+    const hverts = holesM.flat();
+    for (let tj = U0; tj <= U1; tj++) {
+      for (let ti = T0; ti <= T1; ti++) {
+        for (const b of MOSAIC.bricks) {
+          const ci = ti * TILE_STUDS + b.x, cj = tj * TILE_STUDS + b.y;
+          if (ci < i0 || ci + b.w - 1 > i1 || cj < j0 || cj + b.h - 1 > j1) continue;
+          const x0 = (lonOfX(PITCH * ci) - lon0) * kx + gap, x1 = (lonOfX(PITCH * (ci + b.w)) - lon0) * kx - gap;
+          const y1 = (latOfY(PITCH * cj) - lat0) * M_PER_DEG_LAT - gap, y0 = (latOfY(PITCH * (cj + b.h)) - lat0) * M_PER_DEG_LAT + gap;
+          const pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [(x0 + x1) / 2, (y0 + y1) / 2]];
+          if (!pts.every((q) => inside(q, outerM))) continue;
+          if (holesM.some((hm) => pts.some((q) => inside(q, hm)))) continue;
+          if (outerM.some(([vx, vy]) => vx > x0 && vx < x1 && vy > y0 && vy < y1)) continue;
+          if (hverts.some(([vx, vy]) => vx > x0 && vx < x1 && vy > y0 && vy < y1)) continue;
+          out.push({ type: 'Feature', properties: { t: 'rbrick', k: b.k, base: z1, top: z1 + BRICK_H }, geometry: { type: 'Polygon', coordinates: [toLL([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]])] } });
+        }
+      }
+    }
+    for (const [x, y, k] of studs) {
+      const ring = [];
+      for (let a = 0; a < 10; a++) ring.push([x + Math.cos((a / 10) * Math.PI * 2) * r, y + Math.sin((a / 10) * Math.PI * 2) * r]);
+      out.push({ type: 'Feature', properties: { t: 'stud', k: k + 6, base: z1, top: z1 + BRICK_H + STUD_HEIGHT }, geometry: { type: 'Polygon', coordinates: [toLL(close(ring))] } });
+    }
+  };
   const h1 = hash01(outer[0][0], outer[0][1], 1), h2 = hash01(outer[0][0], outer[0][1], 2);
   add((KIND_OF[look] || wallKind)(top, area, h1), base, top, poly);
 
@@ -463,7 +531,7 @@ export function blockFeatures(poly, props, look = 'block') {
   if (dec && !clipped && outer.length <= 60) {
     const m = ccwRing(openRing(om));
     if (m.length >= 3) {
-      const done = dec({ add, poly, om: m, toLL, top, area, c, S, wall, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m) });
+      const done = dec({ add, poly, om: m, toLL, top, area, c, S, wall, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m), out, base, plate });
       if (done) return out;
     }
   }
@@ -495,14 +563,14 @@ export function blockFeatures(poly, props, look = 'block') {
 
   // Everything else: a flat roof with a parapet line, plus a stair or lift
   // housing on top of mid-size and large buildings.
-  add('slab', top, top + S.slab, poly);
+  if (look === 'lego') plate(top, top + S.slab, poly, om, poly.slice(1).map(toM)); else add('slab', top, top + S.slab, poly);
   if (S.parapet && c && poly.length === 1) {
     // A rim around the roof edge (neon trim): outline ring with the inside cut out.
     const m = openRing(om);
     const rim = offsetRing(ringArea(m) > 0 ? m : m.slice().reverse(), 0.9, [close(m)]);
     if (rim) add(S.parapetKind || 'edge', top + S.slab, top + S.slab + S.parapet, [outer, toLL(close(rim))]);
   }
-  if (c && area >= 300 && fits(om, c, [0.2])) {
+  if (S.box > 0 && c && area >= 300 && fits(om, c, [0.2])) {
     const s = Math.min(0.3, Math.sqrt(60 / area)); // about 60 m² of housing
     add('box', top + S.slab, top + S.slab + S.box, [toLL(scaleRing(om, c, s))]);
   }
@@ -522,6 +590,8 @@ export function createBlocks(map, look = () => 'block') {
   const tiles = new Map(); // tile key -> { slot, sig, data, look, used }
   let slots = []; // slot index -> tile key or null
   let template = null; // the style's building-3d layer, as JSON
+  let studsOn = false;
+  let studTemplate = null; // and its raised-stud layer (Brick Town), if any
   let dirty = true;
   let timer = 0;
   let tick = 0;
@@ -532,6 +602,8 @@ export function createBlocks(map, look = () => 'block') {
     const { source, layer } = slotIds(i);
     if (!map.getSource(source)) map.addSource(source, { type: 'geojson', data: EMPTY, tolerance: 0.2 });
     if (!map.getLayer(layer)) map.addLayer({ ...template, id: layer, source }, 'building-3d');
+    const sl = `building-studs-${i}`;
+    if (studTemplate && !map.getLayer(sl)) map.addLayer({ ...studTemplate, id: sl, source }, 'building-3d');
   }
 
   function rebuild() {
@@ -539,7 +611,10 @@ export function createBlocks(map, look = () => 'block') {
     if (!map.getSource(SOURCE) || !template || map.getZoom() < 13.5) return;
     let feats;
     try { feats = map.querySourceFeatures('omt', { sourceLayer: 'building' }); } catch { return; }
-    const mode = look();
+    // Brick Town gets raised studs only when zoomed in (with some hysteresis).
+    const z = map.getZoom();
+    if (z >= 18.4) studsOn = true; else if (z < 18) studsOn = false;
+    const mode = look() === 'lego' && studsOn ? 'lego+' : look();
     tick++;
     // Group the polygons by the tile their first corner lies in.
     const groups = new Map();
@@ -571,7 +646,7 @@ export function createBlocks(map, look = () => 'block') {
       // A tile's group also picks up edge pieces from whichever neighbours
       // are loaded, so it wobbles a little as the view moves. Only upload it
       // again when it really grew (more detailed tiles came in).
-      if (t && (t.sig === sig || grp.keys.length <= t.count * 1.05 + 10)) { t.used = tick; continue; }
+      if (t && t.mode === mode && (t.sig === sig || grp.keys.length <= t.count * 1.05 + 10)) { t.used = tick; continue; }
       const features = [];
       for (let i = 0; i < grp.keys.length; i++) {
         let made = cache.get(grp.keys[i]);
@@ -593,7 +668,7 @@ export function createBlocks(map, look = () => 'block') {
         tiles.set(tk, t);
         slots[slot] = tk;
       }
-      t.sig = sig; t.used = tick; t.count = grp.keys.length;
+      t.sig = sig; t.mode = mode; t.used = tick; t.count = grp.keys.length;
       t.data = { type: 'FeatureCollection', features };
       ensureSlot(t.slot);
       map.getSource(slotIds(t.slot).source).setData(t.data);
@@ -604,14 +679,20 @@ export function createBlocks(map, look = () => 'block') {
   const schedule = () => { clearTimeout(timer); timer = setTimeout(rebuild, 120); };
   map.on('sourcedata', (e) => { if (e.sourceId === 'omt' && e.tile) dirty = true; });
   map.on('idle', () => { if (dirty) schedule(); });
+  map.on('zoomend', () => { // crossing the stud zoom needs a rebuild even when no new tile came in
+    if (look() !== 'lego') return;
+    const z = map.getZoom();
+    if ((z >= 18.4 && !studsOn) || (z < 18 && studsOn)) { dirty = true; schedule(); }
+  });
   map.on('style.load', () => {
     const tpl = map.getStyle().layers.find((l) => l.id === 'building-3d');
     template = tpl && tpl.source === SOURCE ? tpl : null;
+    studTemplate = map.getStyle().layers.find((l) => l.id === 'building-studs') || null;
     slots = [];
     const mode = look();
     // Put back the chunks we still have for this look; drop the rest.
     for (const [tk, t] of [...tiles]) {
-      if (!template || !t.data || !t.sig.startsWith(mode + ':')) { tiles.delete(tk); continue; }
+      if (!template || !t.data || !t.sig.startsWith(mode)) { tiles.delete(tk); continue; }
       t.slot = slots.length;
       slots.push(tk);
       ensureSlot(t.slot);
