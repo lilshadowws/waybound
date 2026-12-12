@@ -59,21 +59,22 @@ function brick(g, c, x, y, w, h) {
   gr.addColorStop(0, col(1.3)); gr.addColorStop(0.2, col(1.1)); gr.addColorStop(0.75, col(0.98)); gr.addColorStop(1, col(0.8));
   g.beginPath(); g.roundRect(x + 0.2, y + 0.25, w - 0.4, h - 0.5, 0.7);
   g.fillStyle = gr; g.fill();
-  g.lineWidth = 0.2; g.strokeStyle = 'rgba(0,0,0,0.32)'; g.stroke();
+  g.lineWidth = 0.16; g.strokeStyle = 'rgba(0,0,0,0.26)'; g.stroke();
   g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(x + 0.9, y + 0.55, w - 1.8, 0.42); // gloss
   g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 0.45, y + 1, 0.4, h - 2.4);
 }
+
+// Brick lengths in studs across a 4-stud tile.
+const WIDTHS = [[16, 16], [24, 8], [8, 24], [16, 8, 8], [8, 16, 8], [8, 8, 16], [32]];
 
 // Walls: courses of bricks, offset row by row, in mixed primary colours.
 function bricks(g, t, w, h, own = 1) {
   t.rect(0, 0, w, h, 'rgb(20,20,22)');
   for (let row = 0; row < h / 8; row++) {
-    const widths = row % 2 ? [8, 16, 8] : [16, 16];
+    const widths = WIDTHS[Math.floor(t.rand() * WIDTHS.length)]; // whole numbers of studs (8 texels each)
     let x = 0;
-    const first = pickColour(t, own);
-    widths.forEach((bw, i) => {
-      const c = i === 0 || i === widths.length - 1 ? first : pickColour(t, own); // the ends join across the tile edge
-      brick(g, c, x, row * 8, bw, 8);
+    widths.forEach((bw) => {
+      brick(g, pickColour(t, own), x, row * 8, bw, 8);
       x += bw;
     });
   }
@@ -88,13 +89,21 @@ function lwindow(g, t, x, y, w, h) {
   rect(x - 0.7, y + h + 0.9, w + 1.4, 0.35, 'rgba(0,0,0,0.25)');
 }
 
-function stud(g, t, cx, cy, r) {
-  const { rgb } = t;
-  g.fillStyle = 'rgba(0,0,0,0.28)';
-  g.beginPath(); g.ellipse(cx + 0.35, cy + 0.5, r + 0.25, r, 0, 0, Math.PI * 2); g.fill();
-  const gr = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-  gr.addColorStop(0, rgb(1.4)); gr.addColorStop(0.6, rgb(1.08)); gr.addColorStop(1, rgb(0.86));
-  g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+// A stud is a short cylinder, the same size everywhere (radius 2.5 on a pitch
+// of 8 texels): a soft shadow, the darker side wall, then the lit round top.
+const STUD_R = 2.5;
+function stud(g, t, cx, cy) {
+  const { rgb } = t, r = STUD_R;
+  g.fillStyle = 'rgba(0,0,0,0.3)';
+  g.beginPath(); g.ellipse(cx + 0.45, cy + 0.65, r + 0.35, r + 0.2, 0, 0, Math.PI * 2); g.fill();
+  const side = g.createLinearGradient(cx - r, 0, cx + r, 0); // the side wall, shaded left to right
+  side.addColorStop(0, rgb(1.0)); side.addColorStop(0.55, rgb(0.82)); side.addColorStop(1, rgb(0.62));
+  g.fillStyle = side; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 0.14; g.strokeStyle = 'rgba(0,0,0,0.35)'; g.stroke();
+  const top = g.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r * 0.88); // the lit top disc
+  top.addColorStop(0, rgb(1.38)); top.addColorStop(0.7, rgb(1.14)); top.addColorStop(1, rgb(1.02));
+  g.fillStyle = top; g.beginPath(); g.arc(cx - 0.12, cy - 0.16, r * 0.86, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.ellipse(cx - r * 0.32, cy - r * 0.38, r * 0.26, r * 0.15, -0.6, 0, Math.PI * 2); g.fill();
 }
 
 // ---------- Wild West: weathered timber ----------
@@ -177,13 +186,13 @@ export const SMOOTH = {
       const c = pickColour(t, 0.55);
       brick(g, c, cx * 8, cy * 8, cw * 8, ch * 8);
       const tt = { ...t, rgb: (f = 1, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})` };
-      for (let i = 0; i < cw; i++) for (let j = 0; j < ch; j++) stud(g, tt, cx * 8 + i * 8 + 4, cy * 8 + j * 8 + 4, 2.7);
+      for (let i = 0; i < cw; i++) for (let j = 0; j < ch; j++) stud(g, tt, cx * 8 + i * 8 + 4, cy * 8 + j * 8 + 4);
     }
   },
   lstud(g, t) { // plate with 2 x 2 studs
     const { rgb, rect } = t;
     rect(0, 0, 16, 16, rgb(0.92));
-    for (const cx of [4, 12]) for (const cy of [4, 12]) stud(g, t, cx, cy, 2.7);
+    for (const cx of [4, 12]) for (const cy of [4, 12]) stud(g, t, cx, cy);
   },
 
   // Wild West

@@ -410,8 +410,8 @@ const DECOR = {
     // A stack of bricks: every storey above the first steps back a little,
     // leaving a studded ledge on the tier below.
     const n = Math.round((top - ctx.base) / STOREY);
-    const tiers = Math.max(1, Math.min(n, 5, Math.floor((Math.min(L, W) / 2 - 1.2) / 0.5) + 1));
-    const step = 0.5;
+    const step = 1.6; // one stud pitch: the ledge shows a row of studs
+    const tiers = Math.max(1, Math.min(n, 4, Math.floor((Math.min(L, W) / 2 - 1.6) / step) + 1));
     if (n >= 2 && tiers >= 2 && ctx.poly.length === 1) {
       const wallRec = ctx.out[0];
       wallRec.properties.top = ctx.base + STOREY;
