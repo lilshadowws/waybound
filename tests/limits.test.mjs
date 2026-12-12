@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseMaxspeed, match, _setCountry } from '../js/limits.js';
+import { parseMaxspeed, match, snap, _setCountry } from '../js/limits.js';
 
 assert.equal(parseMaxspeed('50'), 50);
 assert.equal(parseMaxspeed('30 mph'), 48);
@@ -57,4 +57,12 @@ assert.equal(match([lon, lat], 90, [{ id: 30, tags: { highway: 'residential', 's
 // motorway defaults by country
 _setCountry('CH');
 assert.deepEqual(match([lon, lat], 90, [{ id: 31, tags: { highway: 'motorway' }, pts: east }], null), { id: 31, kmh: 120, implied: true });
+// Snapping to the middle of the road: a GPS fix 9 m north of an east-west road, heading east
+const s1 = snap([lon + 0.0005, lat + 9 / 110540], 90, ways, null);
+assert.ok(s1 && Math.abs(s1.pos[1] - lat) < 1e-7 && Math.abs(s1.pos[0] - (lon + 0.0005)) < 1e-7, 'snaps onto the road');
+assert.ok(Math.abs(s1.d - 9) < 0.1);
+// too far from the road, or heading across it: no snap
+assert.equal(snap([lon - 0.001, lat + 40 / 110540], 90, ways, null), null);
+assert.equal(snap([lon + 0.0005, lat + 9 / 110540], 0, [ways[0]], null), null);
+assert.equal(snap([lon, lat], null, ways, null), null);
 console.log('limit tests passed');

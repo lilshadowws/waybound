@@ -214,7 +214,7 @@ function updateFabs() {
 }
 setBodyClasses();
 updateFabs();
-limits.setup({ enabled: () => S.limitsOn });
+limits.setup({ enabled: () => S.limitsOn || S.drive }); // drive mode also needs the roads, to centre the cursor
 
 // Map style menu: grouped preview tiles (Classic, Game worlds). The previews
 // are drawn when the menu opens, in the current day or night colours.
@@ -355,7 +355,8 @@ function onPosition(pos) {
   else if (prevFix && accuracy < 35 && distance(prevFix.p, here) > Math.max(8, accuracy)) S.course = bearing(prevFix.p, here);
   if (!prevFix || accuracy < 35 && distance(prevFix.p, here) > Math.max(8, accuracy)) prevFix = { p: here, t: pos.timestamp };
   S.pos = pos; S.here = here;
-  S.limit = S.limitsOn ? limits.update(here, S.course, S.speed) : null;
+  const lim = limits.update(here, S.course, S.speed);
+  S.limit = S.limitsOn ? lim : null;
   renderSpeed();
 
   glide.fix(here, S.speed, S.course, performance.now() / 1000);
@@ -479,6 +480,19 @@ for (const ev of ['zoomstart', 'rotatestart', 'pitchstart']) {
 // you should be by now, so the picture moves steadily between GPS fixes.
 // ---------------------------------------------------------------------------
 let camGoal = null, camActive = false, lastFrame = 0, locFrame = 0;
+const snapOff = [0, 0]; // how far the cursor is drawn from the GPS position to sit in the middle of the road
+// The middle of the road at a position: the planned route while navigating, else the road matched from OpenStreetMap.
+function roadCentre(p, course) {
+  if (S.nav && S.nav.geometry && !S.nav.off) {
+    const n = nearestOnLine(S.nav.geometry, S.nav.cum, p);
+    if (n.dist <= 30) {
+      const a = S.nav.geometry[n.index], b = S.nav.geometry[n.index + 1];
+      return [a[0] + (b[0] - a[0]) * n.t, a[1] + (b[1] - a[1]) * n.t];
+    }
+  }
+  const m = limits.snap(p, course);
+  return m ? m.pos : null;
+}
 // While a finger (or the mouse) is on the map the follow camera keeps its hands off:
 // moving the camera every frame would cancel the drag before it starts.
 const pointersDown = new Map();
@@ -497,11 +511,18 @@ function followFrame(ts) {
   if (!meAdded || document.hidden) return;
   const g = glide.step(t);
   if (!g) return;
-  meMarker.setLngLat(g.pos);
+  // Driving: draw the cursor in the middle of the road, not off to a side where GPS noise or the
+  // lane puts it. The shift eases in and out so it never jumps.
+  const target = (S.drive || (S.nav && S.nav.mode === 'car')) && S.speed > 2 ? roadCentre(g.pos, g.course) : null;
+  const gx = target ? target[0] - g.pos[0] : 0, gy = target ? target[1] - g.pos[1] : 0;
+  const ke = 1 - Math.exp(-Math.min(dt, 0.1) * 5);
+  snapOff[0] += (gx - snapOff[0]) * ke; snapOff[1] += (gy - snapOff[1]) * ke;
+  const pos = [g.pos[0] + snapOff[0], g.pos[1] + snapOff[1]];
+  meMarker.setLngLat(pos);
   // The cursor faces the way you travel when moving, and the way the phone faces (compass) when not.
   const face = g.course !== null && S.speed > 1.5 ? g.course : (compass.heading ?? g.course);
   if (face !== null && (compass.heading !== null || S.speed > 0.8)) meMarker.setRotation(face);
-  if ((locFrame++ & 1) === 0) locMark.set(g.pos, face);
+  if ((locFrame++ & 1) === 0) locMark.set(pos, face);
 
   const navCam = S.nav ? !S.nav.free : S.drive && !S.driveFree;
   const driveLike = navCam && camGoal;
@@ -513,7 +534,7 @@ function followFrame(ts) {
     }
     camEase.setTarget(camGoal);
     const c = camEase.step(dt);
-    map.jumpTo({ center: g.pos, bearing: c.bearing, pitch: c.pitch, zoom: c.zoom, padding: { top: c.top, bottom: 0, left: 0, right: 0 } });
+    map.jumpTo({ center: pos, bearing: c.bearing, pitch: c.pitch, zoom: c.zoom, padding: { top: c.top, bottom: 0, left: 0, right: 0 } });
   } else {
     camActive = false;
     if (S.follow && !S.nav && !S.drive) map.jumpTo({ center: g.pos });
@@ -1462,7 +1483,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Handy for debugging in the console.
-window.waybound = { map, S, social, compass };
+window.waybound = { map, S, social, compass, me: meMarker };
 
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports

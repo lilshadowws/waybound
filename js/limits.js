@@ -203,6 +203,35 @@ export function update(here, course, speed) {
   return m && m.kmh != null ? { kmh: m.kmh, implied: m.implied } : null;
 }
 
+// Where the middle of the road you are driving on is, for drawing the cursor in the middle of its lane
+// instead of wherever the GPS puts you. Only when a road runs close by and the way you head along it;
+// otherwise null. Returns { pos: [lon, lat], d: metres from the middle, brg: road bearing }.
+export const SNAP_DIST = 22;
+export function snap(here, course, ownWays = ways, keep = current) {
+  if (course == null || !here) return null;
+  let best = null;
+  for (const w of ownWays) {
+    for (let i = 0; i + 1 < w.pts.length; i++) {
+      const a = w.pts[i], b = w.pts[i + 1];
+      const ab = flat(a, b), ap = flat(a, here);
+      const len2 = ab[0] * ab[0] + ab[1] * ab[1];
+      if (!len2) continue;
+      const t = Math.max(0, Math.min(1, (ap[0] * ab[0] + ap[1] * ab[1]) / len2));
+      const d = Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t);
+      if (d > SNAP_DIST) continue;
+      const brg = (Math.atan2(ab[0], ab[1]) / rad + 360) % 360;
+      const along = Math.min(angleDiff(brg, course), 180 - angleDiff(brg, course));
+      if (along > 35) continue; // a crossing road
+      const score = d - (w.id === keep ? 8 : 0);
+      if (!best || score < best.score) {
+        const k = Math.cos(((a[1] + b[1]) / 2) * rad);
+        best = { score, d, brg, pos: [a[0] + (ab[0] * t) / (111320 * k), a[1] + (ab[1] * t) / 110540] };
+      }
+    }
+  }
+  return best ? { pos: best.pos, d: best.d, brg: best.brg } : null;
+}
+
 export function reset() { ways = []; center = null; current = null; }
 
 // For tests.
