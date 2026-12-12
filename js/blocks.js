@@ -491,6 +491,7 @@ export function blockFeatures(poly, props, look = 'block') {
     const T0 = Math.floor(i0 / TILE_STUDS), T1 = Math.floor(i1 / TILE_STUDS), U0 = Math.floor(j0 / TILE_STUDS), U1 = Math.floor(j1 / TILE_STUDS);
     const gap = 0.07;
     const hverts = holesM.flat();
+    const covered = new Set(); // lattice cells under a whole brick
     for (let tj = U0; tj <= U1; tj++) {
       for (let ti = T0; ti <= T1; ti++) {
         for (const b of MOSAIC.bricks) {
@@ -504,7 +505,34 @@ export function blockFeatures(poly, props, look = 'block') {
           if (outerM.some(([vx, vy]) => vx > x0 && vx < x1 && vy > y0 && vy < y1)) continue;
           if (hverts.some(([vx, vy]) => vx > x0 && vx < x1 && vy > y0 && vy < y1)) continue;
           out.push({ type: 'Feature', properties: { t: 'rbrick', k: b.k, base: z1, top: z1 + BRICK_H }, geometry: { type: 'Polygon', coordinates: [toLL([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]])] } });
+          for (let dj = 0; dj < b.h; dj++) for (let di = 0; di < b.w; di++) covered.add(`${ci + di},${cj + dj}`);
         }
+      }
+    }
+    // A stud whose brick does not fit on the roof (ledges are one stud wide) still
+    // sits on a square of its own colour, like a 1 x 1 brick. Squares line up with
+    // the grid; in the corners of a turned ledge a smaller one turned with the ledge fits.
+    const pmetres = pitchMetres(lat0);
+    let ang = 0, longest = 0;
+    for (let i = 0; i < outerM.length - 1; i++) {
+      const dx = outerM[i + 1][0] - outerM[i][0], dy = outerM[i + 1][1] - outerM[i][1];
+      if (Math.hypot(dx, dy) > longest) { longest = Math.hypot(dx, dy); ang = Math.atan2(dy, dx); }
+    }
+    const square = (x, y, half, a) => {
+      const c = Math.cos(a), sn = Math.sin(a);
+      return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [x + (u * c - v * sn) * half, y + (u * sn + v * c) * half]);
+    };
+    for (const [x, y, k] of studs) {
+      const ci = Math.round((xOfLon(lon0 + x / kx) - PITCH / 2) / PITCH), cj = Math.round((yOfLat(lat0 + y / M_PER_DEG_LAT) - PITCH / 2) / PITCH);
+      if (covered.has(`${ci},${cj}`)) continue;
+      const tries = [[pmetres * 0.5 - gap, 0], [pmetres * 0.4, 0], [pmetres * 0.36, ang], [pmetres * 0.31, 0], [pmetres * 0.31, ang], [pmetres * 0.27, ang], [pmetres * 0.23, ang]];
+      for (const [half, a] of tries) {
+        const sq = square(x, y, half, a);
+        if (!sq.every((q) => inside(q, outerM))) continue;
+        if (holesM.some((hm) => sq.some((q) => inside(q, hm)) || hm.some((v) => inside(v, sq)))) continue;
+        if (outerM.some((v) => inside(v, sq))) continue;
+        out.push({ type: 'Feature', properties: { t: 'rbrick', k, base: z1, top: z1 + BRICK_H }, geometry: { type: 'Polygon', coordinates: [toLL(close(sq))] } });
+        break;
       }
     }
     for (const [x, y, k] of studs) {
