@@ -9,9 +9,8 @@
   <meta name="theme-color" content="#f3f0ea" media="(prefers-color-scheme: light)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script>try { var pb = localStorage.getItem('wb.pageBg'); if (pb) document.documentElement.style.background = pb; } catch (e) {}</script>
-  <script>try { if (JSON.parse(localStorage.getItem('wb.solidBar')) === true) document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').setAttribute('content', 'black'); } catch (e) {}</script>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <script>try { if (JSON.parse(localStorage.getItem('wb.solidBar')) === false) document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').setAttribute('content', 'black-translucent'); } catch (e) {}</script>
   <meta name="apple-mobile-web-app-title" content="Waybound">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
