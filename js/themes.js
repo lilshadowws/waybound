@@ -162,10 +162,11 @@ export const THEMES = {
       primary: '#8a8b78', primaryCase: '#4a4a3f', secondary: '#a3a490', secondaryCase: '#5a5a4d',
       minor: '#bdbdb0', minorCase: '#7d7d70', service: '#cfcfc2', path: '#e4cd9a', rail: '#4a4a40',
       boundary: '#6c2e7c', label: '#ffffff', labelHalo: '#161616', roadLabel: '#ffffff', poi: '#ffffff', waterLabel: '#eaf4ff', placeLabel: '#fff0a0',
-      houses: { plank: '#f2cd37', plankb: '#ececE6', plankc: '#fe8a18', plankd: '#d9bb7b', brick: '#c91a09', brickb: '#0055bf', brickc: '#237841', hall: '#f2cd37', stone: '#ececE6', stoneb: '#fe8a18', quartz: '#7ec4e8', edge: '#e4e4de', slab: '#f2cd37', box: '#fe8a18' },
+      houses: { plank: '#f2cd37', plankb: '#ececE6', plankc: '#fe8a18', plankd: '#d9bb7b', brick: '#c91a09', brickb: '#0055bf', brickc: '#237841', hall: '#f2cd37', stone: '#ececE6', stoneb: '#fe8a18', quartz: '#7ec4e8', edge: '#e4e4de', slab: '#f2cd37', slabp: '#f2cd37', box: '#fe8a18' },
     },
     night: { tint: '#0a1030', amt: 0.3, dark: 0.55, labels: { label: '#ffffff', labelHalo: '#05070d', roadLabel: '#ffffff', poi: '#ffffff', placeLabel: '#fff0a0' } },
-    walls: { plank: 'legoplank', plankb: 'legoplankb', plankc: 'legoplankc', plankd: 'legoplankd', brick: 'legobrick', brickb: 'legobrickb', brickc: 'legobrickc', hall: 'legohall', stone: 'legostone', stoneb: 'legostoneb', quartz: 'legoquartz', edge: 'legoedge', box: 'legobox', slab: 'legoplate' },
+    walls: { plank: 'legoplank', plankb: 'legoplankb', plankc: 'legoplankc', plankd: 'legoplankd', brick: 'legobrick', brickb: 'legobrickb', brickc: 'legobrickc', hall: 'legohall', stone: 'legostone', stoneb: 'legostoneb', quartz: 'legoquartz', slab: 'legoplate', slabp: 'legoplatep' },
+    studs: true, // roofs carry raised 3D studs (see blocks.js)
     ground: { bg: 'studbg', water: 'studwater', park: 'studpark', wood: 'studwood', grass: 'studgrass' },
     shape: 'lego', label: { halo: 2, bold: true },
     sky: { day: { 'sky-color': '#7ac0f2', 'horizon-color': '#dff1ff', 'fog-color': '#f2f8ff' }, night: { 'sky-color': '#0a1030', 'horizon-color': '#2a3a78', 'fog-color': '#141c48' } },

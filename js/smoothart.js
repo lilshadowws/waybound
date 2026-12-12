@@ -4,6 +4,8 @@
 // Each painter draws one tile on a canvas whose units are texels (the same
 // tile sizes as the pixel textures), so storeys and windows line up exactly.
 
+import { MOSAIC, PALETTE as BRICKS, TILE_STUDS } from './brickgrid.js';
+
 const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
 
 // o: { c: [r, g, b] base colour, night, rand, word }
@@ -41,13 +43,12 @@ function tools(g, o) {
 
 // ---------- Brick Town: glossy plastic ----------
 
-const PALETTE = [[201, 26, 9], [0, 85, 191], [242, 205, 55], [35, 120, 65], [254, 138, 24], [236, 236, 230]];
 
 // A brick colour: the building's own colour most of the time, otherwise one of
 // the primary plastic colours (dimmed at night like the rest of the palette).
 function pickColour(t, own) {
   if (t.rand() < own) return t.c;
-  const p = PALETTE[Math.floor(t.rand() * PALETTE.length)];
+  const p = BRICKS[Math.floor(t.rand() * BRICKS.length)];
   const k = t.night ? 0.3 : 1;
   return [p[0] * k, p[1] * k, p[2] * k];
 }
@@ -77,6 +78,19 @@ function bricks(g, t, w, h, own = 1) {
       brick(g, pickColour(t, own), x, row * 8, bw, 8);
       x += bw;
     });
+  }
+}
+
+// The roof mosaic from the shared grid (see brickgrid.js): 8 x 8 studs.
+function mosaic(g, t, studs) {
+  const k = t.night ? 0.3 : 1, S = 8;
+  t.rect(0, 0, TILE_STUDS * S, TILE_STUDS * S, 'rgb(20,20,22)');
+  for (const b of MOSAIC.bricks) {
+    const p = BRICKS[b.k], c = [p[0] * k, p[1] * k, p[2] * k];
+    brick(g, c, b.x * S, b.y * S, b.w * S, b.h * S);
+    if (!studs) continue;
+    const tt = { ...t, rgb: (f = 1, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})` };
+    for (let i = 0; i < b.w; i++) for (let j = 0; j < b.h; j++) stud(g, tt, (b.x + i) * S + S / 2, (b.y + j) * S + S / 2);
   }
 }
 
@@ -178,16 +192,10 @@ export const SMOOTH = {
     bricks(g, t, 32, 16, 0.5);
     lwindow(g, t, 10, 2.2, 12, 10.4);
   },
-  lmosaic(g, t) { // top of a brick build: studded bricks of 2 x 2, 2 x 1, 3 x 1 ... studs in mixed colours
-    const LAYOUT = [[0, 0, 2, 2], [2, 0, 2, 1], [2, 1, 1, 2], [3, 1, 1, 1], [0, 2, 2, 1], [3, 2, 1, 2], [0, 3, 3, 1]];
-    t.rect(0, 0, 32, 32, 'rgb(20,20,22)');
-    for (const [cx, cy, cw, ch] of LAYOUT) {
-      const c = pickColour(t, 0.3);
-      brick(g, c, cx * 8, cy * 8, cw * 8, ch * 8);
-      const tt = { ...t, rgb: (f = 1, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})` };
-      for (let i = 0; i < cw; i++) for (let j = 0; j < ch; j++) stud(g, tt, cx * 8 + i * 8 + 4, cy * 8 + j * 8 + 4);
-    }
+  lmosaic(g, t) { // roof: a mosaic of bricks; painted studs unless 3D studs stand on it
+    mosaic(g, t, !(t.level >= 19));
   },
+  lmosaicp(g, t) { mosaic(g, t, true); }, // always painted studs (roofs too big for 3D studs)
   lstud(g, t) { // plate with 2 x 2 studs
     const { rgb, rect } = t;
     rect(0, 0, 16, 16, rgb(0.92));
@@ -319,7 +327,7 @@ export function wordFor(name) {
 }
 
 // Paints one tile at W x H device pixels; returns RGBA pixels.
-export function paintSmooth(kind, base, NW, NH, W, H, rand, night, word) {
+export function paintSmooth(kind, base, NW, NH, W, H, rand, night, word, level = 0) {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', { willReadFrequently: true });
@@ -327,6 +335,7 @@ export function paintSmooth(kind, base, NW, NH, W, H, rand, night, word) {
   g.scale(W / NW, H / NH);
   const t = tools(g, { c: base, night, rand });
   t.word = word;
+  t.level = level;
   SMOOTH[kind](g, t);
   return g.getImageData(0, 0, W, H).data;
 }
