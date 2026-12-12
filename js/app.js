@@ -410,7 +410,10 @@ function renderLimit(force) {
   const num = lim ? String(S.imperial ? Math.round(lim * 0.621371) : Math.round(lim)) : '–';
   if ($('limit-num').textContent !== num) $('limit-num').textContent = num;
   $('limit-num').classList.toggle('implied', !!(lim && S.limit.implied));
+  const src = lim ? limits.sourceLabel(S.limit.source) : '';
+  if ($('limit-src').textContent !== src) $('limit-src').textContent = src;
   if (!lim) { limitOver = false; return; }
+  if (S.limit.source === 'advisory') { limitOver = false; return; } // a recommendation: no flash
   if (!limitOver && kmh > lim + 2) { limitOver = true; flashLimit(); }
   else if (limitOver && kmh <= lim) limitOver = false;
 }
@@ -1514,7 +1517,7 @@ function renderSettings() {
     <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
     <div class="setting"><span>Speed trap alerts</span>${switchBtn('alerts', S.alerts, 'Speed trap alerts')}</div>
     <div class="setting"><span>Fixed cameras from OpenStreetMap</span>${switchBtn('osm', S.osmCams, 'Fixed cameras from OpenStreetMap')}</div>
-    <p class="note">The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras). It shows nothing where no limit is tagged.</p>
+    <p class="note">The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and, in Austria and Germany, from a speed index served with the app that also works offline and adds the Austrian authorities' official limits (GIP). The small label above the number says where it came from: OSM, GIP, "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.</p>
     <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.</p>
     <h3>Home screen icon</h3>
     <div class="setting"><span>Solid status bar</span>${switchBtn('solidbar', S.solidBar, 'Solid status bar')}</div>
@@ -1525,7 +1528,7 @@ function renderSettings() {
     <h3>Offline map</h3>
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
-    <p class="note">Saves the map, place names and fixed speed cameras around you on this phone, so the map still draws and the cameras still warn with a weak or no connection. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
+    <p class="note">Saves the map, place names, fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, the cameras still warn and the limit still shows with a weak or no connection. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
     <div class="row"><button class="btn small" id="cache-clear">Clear map cache and reload</button></div>
     <p class="note">Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area above stays.</p>
     <h3>In the car</h3>
@@ -1535,7 +1538,7 @@ function renderSettings() {
     <p class="note" id="scr-info"></p>
     ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}
     <h3>Credits</h3>
-    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Speed limits and fixed cameras from OpenStreetMap through the Overpass API.</p>`);
+    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Austrian speed limits: Datenquelle: <a href="https://www.gip.gv.at/" target="_blank" rel="noopener">gip.gv.at</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>).</p>`);
   $('open-looks').onclick = (e) => { e.stopPropagation(); setLookMenu(true); };
   document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
@@ -1575,7 +1578,7 @@ function renderOffline() {
     return;
   }
   infoEl.textContent = offErr || (saved
-    ? `Saved: ${saved.radiusKm} km around ${saved.center[1].toFixed(2)}, ${saved.center[0].toFixed(2)} on ${new Date(saved.t).toLocaleDateString()}.`
+    ? `Saved: ${saved.radiusKm} km around ${saved.center[1].toFixed(2)}, ${saved.center[0].toFixed(2)} on ${new Date(saved.t).toLocaleDateString()}${saved.limitTiles ? ', with speed limits' : ''}.`
     : 'Nothing saved yet.');
   const here = S.here || [map.getCenter().lng, map.getCenter().lat];
   btns.innerHTML = [10, 25].map((km) => `<button class="btn small" data-save="${km}">Save ${km} km around ${S.here ? 'me' : 'the map'}</button>`).join('') + (saved ? '<button class="btn small" id="off-remove">Remove</button>' : '');

@@ -195,6 +195,13 @@ body.navigating .limit-bar { height: 92px; }
   font: 800 11px/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums;
 }
 body.block .limit-num { border-radius: 0; border-color: #000; }
+/* where the limit came from (OSM, GIP, default, ...), above the number */
+.limit-src {
+  position: absolute; left: 50%; bottom: 100%; margin-bottom: 33px; transform: translateX(-50%);
+  font: 700 8px/1 system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
+  color: #fff; text-shadow: 0 0 2px #000, 0 0 3px #000; opacity: 0.85;
+}
+.limit-src:empty { display: none; }
 .limit-num.implied { border-style: dashed; } /* the limit is the legal default, not a tagged one */
 .limit.nodata .limit-bar, .limit.nodata .limit-num { opacity: 0.55; }
 .limit.flashing .limit-bar { animation: lb-glow 1.2s linear 1; }

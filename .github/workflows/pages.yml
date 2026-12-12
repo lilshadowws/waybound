@@ -1,0 +1,132 @@
+# Publishes the app to GitHub Pages together with the static speed index (speed-index/, see
+# tools/speed-index/README.md). The index is rebuilt once a month from fresh Geofabrik extracts
+# (and the Austrian GIP export when GIP_URL is set) and reused from the Actions cache otherwise,
+# so a normal push deploys in about a minute.
+#
+# Needs Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 3 2 * *' # 03:17 UTC on the 2nd of every month
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Rebuild the speed index even if this month's is cached
+        type: boolean
+        default: false
+      gip_url:
+        description: Download link of the GIP.at OGD GeoPackage (zip or gpkg); overrides the GIP_URL variable
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  COUNTRIES: 'austria:AT germany:DE'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache key
+        id: key
+        run: echo "key=speed-index-v1-$(date -u +%Y-%m)-${{ hashFiles('tools/speed-index/**', 'js/speedtiles.js', 'js/limitrules.js') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the speed index
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: speed-index
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: |
+            ${{ steps.key.outputs.key }}-
+            speed-index-v1-
+
+      # Rebuilt when asked, on the monthly run, or when there is no index at all. A normal push
+      # deploys whatever index it found, even last month's.
+      - name: Is a rebuild needed
+        id: need
+        env:
+          MATCHED: ${{ steps.cache.outputs.cache-matched-key }}
+          KEY: ${{ steps.key.outputs.key }}
+          EVENT: ${{ github.event_name }}
+          REBUILD: ${{ inputs.rebuild }}
+        run: |
+          if [ "$REBUILD" = "true" ]; then need=true
+          elif [[ "$MATCHED" == "$KEY"* ]]; then need=false
+          elif [ "$EVENT" = "push" ] && [ -n "$MATCHED" ]; then need=false
+          else need=true; fi
+          echo "Matched cache: ${MATCHED:-none}, rebuild: $need"
+          echo "rebuild=$need" >> "$GITHUB_OUTPUT"
+
+      - name: Build the speed index
+        id: build
+        if: steps.need.outputs.rebuild == 'true'
+        env:
+          GIP_URL: ${{ inputs.gip_url || vars.GIP_URL }}
+          NODE_OPTIONS: --max-old-space-size=12000
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool gdal-bin
+          mkdir -p work && rm -rf speed-index
+          args=()
+          for pair in $COUNTRIES; do
+            name="${pair%%:*}"; cc="${pair##*:}"
+            curl -fsSL --retry 3 -o "work/$name.osm.pbf" "https://download.geofabrik.de/europe/$name-latest.osm.pbf"
+            osmium tags-filter "work/$name.osm.pbf" -o "work/$name-roads.osm.pbf" \
+              w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link
+            rm "work/$name.osm.pbf"
+            osmium export "work/$name-roads.osm.pbf" -c tools/speed-index/osmium-export.json \
+              -f geojsonseq --geometry-types=linestring -o - | gzip -1 > "work/$name.geojsonseq.gz"
+            rm "work/$name-roads.osm.pbf"
+            args+=(--osm "$cc=work/$name.geojsonseq.gz")
+          done
+          if [ -n "${GIP_URL:-}" ]; then
+            tools/speed-index/gip.sh "$GIP_URL" work/gip.geojsonseq.gz || echo "::warning::GIP download or conversion failed; building without GIP."
+            [ -s work/gip.geojsonseq.gz ] && args+=(--gip work/gip.geojsonseq.gz)
+          else
+            echo "::notice::GIP_URL is not set; the index has no Austrian GIP limits (see tools/speed-index/README.md)."
+          fi
+          node tools/speed-index/build.mjs --out speed-index "${args[@]}"
+          du -sh speed-index
+
+      - name: Save the speed index
+        if: steps.build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: speed-index
+          key: ${{ steps.key.outputs.key }}-${{ github.run_id }}
+
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          rsync -a --exclude .git --exclude .github --exclude tools --exclude tests --exclude work --exclude speed-index ./ _site/
+          if [ -d speed-index ]; then cp -r speed-index _site/speed-index; else echo "::warning::No speed index; the app works without it."; fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

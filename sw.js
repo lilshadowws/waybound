@@ -1,14 +1,15 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v50';
+const VERSION = 'wb-v51';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/meters.js', 'js/hazicons.js',
+  'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/meters.js', 'js/hazicons.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png',
 ];
 const TILE_CACHE = 'wb-tiles';
 const TILE_LIMIT = 4000;
 const SAVED_CACHE = 'wb-saved-tiles'; // the area saved on purpose (js/offline.js), never trimmed
 const STATIC_CACHE = 'wb-map-static'; // fonts, icons and tile index
+const LIMIT_CACHE = 'wb-speed-index'; // speed index tiles (js/speedindex.js reads and trims it itself)
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -16,7 +17,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((k) => k !== VERSION && k !== TILE_CACHE && k !== SAVED_CACHE && k !== STATIC_CACHE).map((k) => caches.delete(k)),
+    keys.filter((k) => k !== VERSION && k !== TILE_CACHE && k !== SAVED_CACHE && k !== STATIC_CACHE && k !== LIMIT_CACHE).map((k) => caches.delete(k)),
   )).then(() => self.clients.claim()));
 });
 
@@ -28,6 +29,9 @@ async function trim(cache) {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
+
+  // The speed index: js/speedindex.js keeps its own cache, so it is not copied here too.
+  if (url.origin === location.origin && url.pathname.includes('/speed-index/')) return;
 
   // Same-origin app files: network first so updates arrive, cache when offline.
   if (url.origin === location.origin) {

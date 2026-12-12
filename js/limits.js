@@ -1,21 +1,32 @@
-// Speed limit of the road you are on, from OpenStreetMap (`maxspeed` tags),
-// asked from the Overpass API in one request for the roads around you and then
-// matched locally on every position fix, so it follows you from road to road
-// without a request per fix.
+// Speed limit of the road you are on, from several free sources, merged in this order (the first
+// that knows wins; see sourceLabel for what the meter shows):
+//
+//   1. OpenStreetMap, live: the road's own maxspeed tags (with maxspeed:conditional when its time
+//      window applies, maxspeed:forward/backward, and zone:maxspeed / maxspeed:type / source:maxspeed
+//      like "DE:30" or "AT:rural"), asked from the Overpass API for the roads around you.
+//   2. GIP (Austria only): the speed limits the Austrian authorities keep for every road, from the
+//      static speed index (js/speedindex.js). Official, but matched to your position by geometry
+//      only, so it comes after a limit mapped on the road itself.
+//   3. OpenStreetMap, from the static speed index: the same tags as 1., used when Overpass has not
+//      answered (no signal, service down, offline area). Austria and Germany.
+//   4. Inferred from OpenStreetMap: the legal default for the road's class in your country (an
+//      untagged residential street is 50 km/h in most of Europe) or the limit of a nearby road of
+//      the same class (a town's streets usually share one limit).
+//   5. maxspeed:advisory (a recommended speed, e.g. 130 on German motorways without a limit).
+//
+// 4. and 5. are shown as implied (dashed ring).
 //
 // - A request covers about 700 m around you and is repeated after you have moved
 //   300 m or more (and at most every 20 s). After a failure it waits 2 minutes.
 // - The road is the closest one to you (within about 25 m), preferring roads that
 //   run the way you are heading. It stays on the same road unless another is
 //   clearly closer, so the number doesn't flicker at junctions.
-// - Values like "50", "30 mph", "AT:urban", "DE:motorway" and
-//   maxspeed:forward/backward are understood. "none" and "walk" mean "unknown".
-//   Roads with no limit tag at all are common in OpenStreetMap, so for the
-//   plainest case the legal default is used (an untagged residential street is
-//   50 km/h in most of Europe, 30 mph in the UK, 130 on an Austrian motorway)
-//   and flagged as implied. Everything else untagged stays unknown.
 
 import { CONFIG } from './config.js';
+import { parseMaxspeed, tagLimit, hasLimitTags, advisoryOf, impliedLimit } from './limitrules.js';
+import * as speedIndex from './speedindex.js';
+
+export { parseMaxspeed };
 
 const RADIUS = 700;
 const REFETCH_AT = 300;     // metres moved before asking again
@@ -28,19 +39,6 @@ const ROADS = 'motorway|trunk|primary|secondary|tertiary|unclassified|residentia
 
 const rad = Math.PI / 180;
 
-// Legal defaults for roads without any limit tag: [highway class]: km/h.
-const IMPLIED = (() => {
-  const urban50 = 'AT DE CH FR IT ES NL BE LU PL CZ SK HU SI HR PT DK SE NO FI IE LI'.split(' ');
-  const t = {};
-  for (const c of urban50) t[c] = { residential: 50 };
-  t.GB = { residential: 48 }; // 30 mph
-  t.AT.motorway = 130; t.AT.motorway_link = 100;
-  // Motorways: the legal maximum (Germany has no general limit).
-  const mw = { CH: 120, FR: 130, IT: 130, ES: 120, NL: 100, BE: 120, LU: 130, PL: 140, CZ: 130, SK: 130, HU: 130, SI: 130, HR: 130, PT: 120, DK: 130, SE: 110, NO: 100, FI: 120, IE: 120, GB: 112 };
-  for (const [c, v] of Object.entries(mw)) { t[c] = t[c] || {}; t[c].motorway = v; }
-  for (const c of Object.keys(t)) t[c].living_street = c === 'AT' ? 20 : (c === 'GB' ? 8 : 20);
-  return t;
-})();
 let country = null, countryAt = null; // ISO code of where you are, and where it was looked up
 
 let ways = [];            // { id, tags, pts: [[lon, lat], ...] }
@@ -59,37 +57,11 @@ const flat = (a, b) => {
 };
 const dist = (a, b) => Math.hypot(...flat(a, b));
 
-// Parses an OSM maxspeed value into km/h, or null when unknown.
-export function parseMaxspeed(v) {
-  if (v == null) return null;
-  const s = String(v).trim().toLowerCase();
-  let m = /^(\d+(?:\.\d+)?)\s*(mph|km\/h|kmh)?$/.exec(s);
-  if (m) {
-    const n = Number(m[1]);
-    return m[2] === 'mph' ? Math.round(n * 1.609344) : n;
-  }
-  m = /^[a-z]{2}(?:-[a-z0-9]+)?:(urban|rural|motorway|trunk|living_street|walk|zone\d+|nsl_single|nsl_dual)$/.exec(s);
-  if (m) {
-    const k = m[1];
-    if (k === 'urban') return 50;
-    if (k === 'rural' || k === 'nsl_single') return 100;
-    if (k === 'motorway' && !s.startsWith('de')) return 130;
-    if (k === 'trunk') return 100;
-    if (k === 'living_street') return 20;
-    if (k === 'nsl_dual') return 100;
-    if (/^zone\d+$/.test(k)) return Number(k.slice(4));
-  }
-  return null; // none, walk, signals, variable, unknown codes
-}
-
 // The limit for one way, in km/h, given whether you travel along the way's
 // drawn direction (forward) or against it.
 function limitOf(way, forward) {
-  const t = way.tags || {};
-  const directional = forward ? t['maxspeed:forward'] : t['maxspeed:backward'];
-  const v = parseMaxspeed(directional ?? t.maxspeed);
-  if (v != null) return v;
-  return parseMaxspeed(t['zone:maxspeed']) ?? parseMaxspeed(t['source:maxspeed']) ?? parseMaxspeed(t['maxspeed:type']) ?? parseMaxspeed(t['zone:traffic']);
+  const l = tagLimit(way.tags, forward);
+  return l ? l.kmh : null;
 }
 
 // A road with no limit of its own takes the limit of a nearby road of the same class that has one
@@ -123,8 +95,8 @@ function toSegment(p, a, b) {
 
 const angleDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 
-// Finds the way for a position. Returns { id, kmh } or null.
-export function match(here, course, ownWays = ways, keep = current) {
+// The way you are on: the closest within MATCH_DIST, preferring the way you head. { w, forward } or null.
+function nearestWay(here, course, ownWays, keep) {
   let best = null;
   for (const w of ownWays) {
     for (let i = 0; i + 1 < w.pts.length; i++) {
@@ -142,24 +114,91 @@ export function match(here, course, ownWays = ways, keep = current) {
       if (!best || score < best.score) best = { score, w, forward };
     }
   }
+  return best;
+}
+
+// The limit inferred for a way without one of its own: the legal default, else a nearby road's.
+function inferred(here, way, ownWays, cc) {
+  const t = way.tags || {};
+  if (hasLimitTags(t)) return null; // e.g. maxspeed=none: never guessed
+  const dflt = impliedLimit(cc, t.highway);
+  if (dflt != null) return { kmh: dflt, source: 'default' };
+  const near = neighbourLimit(here, way, ownWays);
+  return near != null ? { kmh: near, source: 'nearby' } : null;
+}
+
+// Finds the way for a position, from OpenStreetMap roads only. Returns { id, kmh, implied } or null.
+export function match(here, course, ownWays = ways, keep = current) {
+  const best = nearestWay(here, course, ownWays, keep);
   if (!best) return null;
   const kmh = limitOf(best.w, best.forward);
   if (kmh != null) return { id: best.w.id, kmh, implied: false };
-  const t = best.w.tags || {};
-  const tagged = Object.keys(t).some((k) => k.startsWith('maxspeed') || k === 'zone:maxspeed');
-  const dflt = !tagged && country ? IMPLIED[country]?.[t.highway] : null;
-  if (dflt != null) return { id: best.w.id, kmh: dflt, implied: true };
-  const near = !tagged ? neighbourLimit(here, best.w, ownWays) : null;
-  return { id: best.w.id, kmh: near, implied: near != null };
+  const inf = inferred(here, best.w, ownWays, country);
+  return { id: best.w.id, kmh: inf ? inf.kmh : null, implied: !!inf };
 }
 
+// GIP limit at a position: a link within 15 m that runs the way you head (a crossing or parallel
+// link in the other direction does not count) and has a limit for your direction. { kmh } or null.
+const GIP_DIST = 15;
+export function matchGip(here, course, gipWays) {
+  let best = null;
+  for (const w of gipWays) {
+    for (let i = 0; i + 1 < w.pts.length; i++) {
+      const { d, brg } = toSegment(here, w.pts[i], w.pts[i + 1]);
+      if (d > GIP_DIST) continue;
+      let forward = true;
+      if (course != null) {
+        const diff = angleDiff(brg, course);
+        forward = diff <= 90;
+        if (Math.min(diff, 180 - diff) > 30) continue;
+      }
+      const kmh = limitOf(w, forward);
+      if (kmh == null) continue;
+      if (!best || d < best.d) best = { d, kmh };
+    }
+  }
+  return best ? { kmh: best.kmh } : null;
+}
+
+// Whether the live roads (from Overpass) cover a position.
+const liveCovers = (here) => !!center && ways.length > 0 && dist(center, here) <= RADIUS - 60;
+
+// All sources together, in the order described at the top. Returns
+// { id, kmh, implied, source } (kmh null when nothing knows) or null when no road is near.
+// source: 'osm' | 'gip' | 'osm-saved' | 'default' | 'nearby' | 'advisory'
+export function lookup(here, course, { live = ways, gip = [], index = [], indexCountry = null, keep = current, useLive = true } = {}) {
+  const cc = country || indexCountry;
+  const fromLive = useLive && live.length ? nearestWay(here, course, live, keep) : null;
+  const base = fromLive || nearestWay(here, course, index, keep);
+  const baseWays = fromLive ? live : index;
+  if (base) {
+    const kmh = limitOf(base.w, base.forward);
+    if (kmh != null && fromLive) return { id: base.w.id, kmh, implied: false, source: 'osm' };
+    const g = matchGip(here, course, gip);
+    if (g) return { id: base.w.id, kmh: g.kmh, implied: false, source: 'gip' };
+    if (kmh != null) return { id: base.w.id, kmh, implied: false, source: 'osm-saved' };
+    const inf = inferred(here, base.w, baseWays, cc);
+    if (inf) return { id: base.w.id, kmh: inf.kmh, implied: true, source: inf.source };
+    const adv = advisoryOf(base.w.tags, base.forward);
+    return { id: base.w.id, kmh: adv, implied: adv != null, source: adv != null ? 'advisory' : null };
+  }
+  const g = matchGip(here, course, gip); // a road missing from OpenStreetMap
+  return g ? { id: null, kmh: g.kmh, implied: false, source: 'gip' } : null;
+}
+
+// Short text for where the limit came from, shown under the number.
+export const sourceLabel = (source) => ({ osm: 'OSM', gip: 'GIP', 'osm-saved': 'OSM', default: 'default', nearby: 'nearby', advisory: 'advisory' })[source] || '';
+
+// Overpass hosts are tried in turn, starting with the last one that answered.
+let goodHost = 0;
 async function overpass(query) {
   const hosts = [CONFIG.overpass, ...(CONFIG.overpassFallback || [])];
   let last = null;
-  for (const host of hosts) {
+  for (let n = 0; n < hosts.length; n++) {
+    const i = (goodHost + n) % hosts.length;
     try {
-      const res = await fetch(host, { method: 'POST', body: new URLSearchParams({ data: query }) });
-      if (res.ok) return await res.json();
+      const res = await fetch(hosts[i], { method: 'POST', body: new URLSearchParams({ data: query }) });
+      if (res.ok) { goodHost = i; return await res.json(); }
       last = new Error(`Overpass ${res.status}`);
     } catch (e) { last = e; }
   }
@@ -186,7 +225,7 @@ async function fetchCountry(here) {
   } catch { /* defaults just stay off */ }
 }
 
-// Call on every position fix. Returns { kmh, implied } or null.
+// Call on every position fix. Returns { kmh, implied, source } or null.
 export function update(here, course, speed) {
   if (!enabled() || !here) return null;
   const now = Date.now();
@@ -198,17 +237,23 @@ export function update(here, course, speed) {
       .catch((err) => { failedAt = Date.now(); console.warn('Speed limits unavailable:', err.message); })
       .finally(() => { loading = false; });
   }
-  const m = match(here, course);
+  speedIndex.ensure(here);
+  const idx = speedIndex.nearby(here);
+  const m = lookup(here, course, { gip: idx.gip, index: idx.osm, indexCountry: idx.country, useLive: liveCovers(here) });
   current = m ? m.id : null;
-  return m && m.kmh != null ? { kmh: m.kmh, implied: m.implied } : null;
+  return m && m.kmh != null ? { kmh: m.kmh, implied: m.implied, source: m.source } : null;
 }
+
+// The roads the cursor snaps to: the live ones, or the index's when Overpass has not answered here.
+const snapWays = (here) => (liveCovers(here) ? ways : speedIndex.nearby(here).osm);
 
 // Where the middle of the road you are driving on is, for drawing the cursor in the middle of its lane
 // instead of wherever the GPS puts you. Only when a road runs close by and the way you head along it;
 // otherwise null. Returns { pos: [lon, lat], d: metres from the middle, brg: road bearing }.
 export const SNAP_DIST = 22;
-export function snap(here, course, ownWays = ways, keep = current) {
+export function snap(here, course, ownWays = null, keep = current) {
   if (course == null || !here) return null;
+  if (!ownWays) ownWays = snapWays(here);
   let best = null;
   for (const w of ownWays) {
     for (let i = 0; i + 1 < w.pts.length; i++) {
