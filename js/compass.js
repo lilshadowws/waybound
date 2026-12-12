@@ -40,8 +40,10 @@ export class Compass {
       this.on = true;
     }
     const DOE = window.DeviceOrientationEvent;
+    // Readings already arriving means iOS remembered an earlier "allow": do not ask again.
+    if (this.heading !== null) this.granted = true;
     if (fromTap && !this.granted && typeof DOE.requestPermission === 'function') {
-      try { this.granted = (await DOE.requestPermission()) === 'granted'; } catch { /* not allowed now */ }
+      try { this.granted = (await DOE.requestPermission()) === 'granted'; localStorage.setItem('wb.compassAllowed', '1'); } catch { /* not allowed now */ }
     }
     return this.on;
   }
