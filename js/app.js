@@ -14,6 +14,9 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Glide, CameraEase } from './glide.js';
+import { routeColours } from './routecolors.js';
+import { destinationHtml } from './destmark.js';
+import { ICON_LOOKS, iconUrl, setAppIcon } from './appicon.js';
 import { loadSprite, badgeImage } from './badges.js';
 import { LOOKS, LOOK_GROUPS, THEMES, isLook } from './themes.js';
 import { drawPreview } from './previews.js';
@@ -43,6 +46,7 @@ const S = {
   course: null,       // degrees, from movement
   speed: null,        // m/s
   follow: false,
+  homeIcon: store.get('homeIcon', 'default'), // 'default', 'match' (follows the map style) or a look id
   autoDrive: store.get('autoDrive', true), // switch to drive mode when fast movement is detected
   drive: false,       // drive mode: follow, heading-up, close and tilted
   driveFree: false,   // the user moved the map, so the drive camera waits for the locate button
@@ -138,8 +142,16 @@ function setBodyClasses() {
   b.classList.add('t-' + S.look);
 }
 
+// The icon that "Add to Home Screen" and the browser tab pick up.
+function applyHomeIcon() {
+  const want = S.homeIcon === 'match' ? S.look : S.homeIcon;
+  setAppIcon(ICON_LOOKS.includes(want) ? want : null);
+}
+
 function applyStyle() {
   setBodyClasses();
+  applyHomeIcon();
+  placeEl.innerHTML = destinationHtml(S.look); // the destination marker belongs to the look
   map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false });
   updateFabs();
   renderLimit(true);
@@ -232,15 +244,17 @@ function addOverlays() {
   const join = block ? { 'line-join': 'miter', 'line-cap': 'butt' } : { 'line-join': 'round', 'line-cap': 'round' };
   const w = (base) => ['interpolate', ['linear'], ['zoom'], 10, base * 0.6, 16, base * 1.4, 20, base * 3];
   const before = map.getLayer('road-label') ? 'road-label' : undefined;
+  const rc = routeColours(S.look, S.theme); // route colours picked per look for contrast with its roads
   const layers = [
     { id: 'wb-trails', type: 'line', source: 'wb-trails', layout: join, paint: { 'line-color': ['get', 'color'], 'line-width': w(4), 'line-opacity': 0.75 } },
     { id: 'wb-party', type: 'line', source: 'wb-party', layout: join, paint: { 'line-color': ['get', 'color'], 'line-width': w(3), 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.8 } },
-    { id: 'wb-alt', type: 'line', source: 'wb-alt', layout: join, paint: { 'line-color': '#8a94a6', 'line-width': w(6), 'line-opacity': 0.7 } },
-    { id: 'wb-route-case', type: 'line', source: 'wb-route', layout: join, paint: { 'line-color': block ? '#000000' : '#1e3a8a', 'line-width': w(9) } },
+    { id: 'wb-alt', type: 'line', source: 'wb-alt', layout: join, paint: { 'line-color': rc.alt, 'line-width': w(6), 'line-opacity': 0.8 } },
+    ...(rc.glow ? [{ id: 'wb-route-glow', type: 'line', source: 'wb-route', layout: join, paint: { 'line-color': rc.glow, 'line-width': w(18), 'line-blur': 8, 'line-opacity': 0.45 } }] : []),
+    { id: 'wb-route-case', type: 'line', source: 'wb-route', layout: join, paint: { 'line-color': rc.casing, 'line-width': w(10) } },
     {
       id: 'wb-route', type: 'line', source: 'wb-route', layout: join,
       paint: {
-        'line-color': ['coalesce', ['get', 'color'], block ? '#4fd1ff' : '#3b82f6'],
+        'line-color': ['coalesce', ['get', 'color'], rc.line],
         'line-width': w(6),
         'line-dasharray': ['case', ['==', ['get', 'walk'], true], ['literal', [0.6, 1]], ['literal', [1, 0]]],
       },
@@ -603,7 +617,7 @@ async function runSearch() {
 // ---------------------------------------------------------------------------
 const placeEl = document.createElement('div');
 placeEl.className = 'place-marker';
-placeEl.textContent = '📍';
+placeEl.innerHTML = destinationHtml(S.look);
 const placeMarker = new maplibregl.Marker({ element: placeEl, anchor: 'bottom' });
 
 function choosePlace(place, { fly = true } = {}) {
@@ -1284,6 +1298,10 @@ function renderSettings() {
     <div class="setting"><span>Fixed cameras from OpenStreetMap</span><div class="seg"><button data-osm="1" class="${S.osmCams ? 'on' : ''}">On</button><button data-osm="0" class="${S.osmCams ? '' : 'on'}">Off</button></div></div>
     <p class="note">The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras). It shows nothing where no limit is tagged.</p>
     <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and turn alerts off where they are banned.</p>
+    <h3>Home screen icon</h3>
+    <div class="setting"><span>Icon matches the map style</span><div class="seg"><button data-homeicon="match" class="${S.homeIcon === 'match' ? 'on' : ''}">On</button><button data-homeicon="${S.homeIcon === 'match' ? 'default' : S.homeIcon}" class="${S.homeIcon === 'match' ? '' : 'on'}">Off</button></div></div>
+    <div class="icon-grid">${['default', ...ICON_LOOKS].map((id) => `<button class="icon-pick ${S.homeIcon === id ? 'on' : ''}" data-homeicon="${id}" aria-label="${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].name)}"><img alt="" width="52" height="52" src="${id === 'default' ? 'icons/icon-192.png' : iconUrl(id, 104)}"><span>${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].short)}</span></button>`).join('')}</div>
+    <p class="note">The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.</p>
     <h3>In the car</h3>
     <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
     <h3>About</h3>
@@ -1297,6 +1315,7 @@ function renderSettings() {
   document.querySelectorAll('[data-osm]').forEach((b) => { b.onclick = () => { S.osmCams = b.dataset.osm === '1'; store.set('osmCams', S.osmCams); hazards.loadOsm(S.here); renderSettings(); }; });
   document.querySelectorAll('[data-limits]').forEach((b) => { b.onclick = () => { S.limitsOn = b.dataset.limits === '1'; store.set('limitsOn', S.limitsOn); if (!S.limitsOn) S.limit = null; renderLimit(true); renderSettings(); }; });
   document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (!S.autoDrive && S.drive) endDrive(true); renderSettings(); }; });
+  document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
 }
@@ -1305,6 +1324,7 @@ $('btn-settings').onclick = () => (S.panel === 'settings' ? closeSheet() : rende
 // ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
+applyHomeIcon();
 startGeolocation();
 social.init().catch((err) => { console.warn('Friends unavailable:', err); });
 

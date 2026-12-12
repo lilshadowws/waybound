@@ -72,17 +72,14 @@ function blockArrow() { // Block look: an arrow built of cubes
   return out;
 }
 
-function chevronLosSantos() { // Los Santos: white chevron on a dark plate with a hot orange stripe
-  return chevron('#ffffff', '#171717', '#ff5a1f');
+function chevronLosSantos() { // Los Santos: a small green arrow
+  return chevron('#2fd35f', '#06220f');
 }
 
-function neonCursor() { // Neon City: a hexagonal ring and a yellow cursor, in neon
-  return [
-    ringOf(0, 0, 0.7, 0.55, 0, 0.18, '#00f0ff', 6),
-    P([[0, 1.02], [-0.24, 0.66], [0.24, 0.66]], 0, 0.18, '#00f0ff'),
-    P([[0, 0.5], [-0.38, -0.34], [0, -0.14], [0.38, -0.34]], 0, 0.36, '#fcee09'),
-    P(circle(0, -0.02, 0.09, 8), 0.36, 0.44, '#ff2bd6'),
-  ];
+function neonCursor() { // Neon City: just a thin neon chevron outline, nothing else
+  const a = [[0, 1], [-0.7, -0.88], [0, -0.46], [0.7, -0.88]];
+  const inner = [[0, 0.7], [-0.46, -0.6], [0, -0.28], [0.46, -0.6]];
+  return [P(a, 0, 0.14, '#00f0ff', [inner.slice().reverse()])];
 }
 
 function sheriffStar() { // Wild West: a sheriff's badge with ball tips, longest point forward
@@ -134,7 +131,11 @@ const DESIGNS = {
 
 // ---- drawing it ----------------------------------------------------------------
 
+// Some designs are drawn smaller than the standard size.
+const SIZE = { la: 0.68, cyber: 0.9 };
+
 function toFeatures(look, lngLat, courseDeg, metresPerUnit) {
+  metresPerUnit *= SIZE[look] ?? 1;
   const [lng, lat] = lngLat;
   const th = (courseDeg * Math.PI) / 180, sin = Math.sin(th), cos = Math.cos(th);
   const mLng = 111320 * Math.cos((lat * Math.PI) / 180), mLat = 110574;
