@@ -14,6 +14,7 @@ import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
+import { Compass } from './compass.js';
 import { Glide, CameraEase } from './glide.js';
 import { routeColours } from './routecolors.js';
 import { destinationHtml } from './destmark.js';
@@ -546,12 +547,25 @@ function driveWatch(now = Date.now()) {
   } else slowSince = 0; // in between: keep what we have (hysteresis)
 }
 
+// The compass needs a tap the first time on iPhone (permission), so ask on the first tap while driving.
+const compass = new Compass(() => { if (S.drive && !S.driveFree && !S.nav && S.here) driveCamera(); });
+function wakeCompass(fromTap) {
+  compass.enable(fromTap);
+  if (!compass.granted && !wakeCompass.armed) {
+    wakeCompass.armed = true;
+    document.addEventListener('pointerup', () => { wakeCompass.armed = false; if (S.drive) compass.enable(true); }, { once: true, capture: true });
+  }
+}
+
 function driveCamera(heading) {
   if (!S.here) return;
   const kmh = (S.speed || 0) * 3.6;
   // Close when slow, a little further out the faster you go (18 down to 16.2).
   const zoom = Math.round((18 - Math.min(kmh, 130) / 130 * 1.8) * 10) / 10;
-  const b = heading ?? (S.speed > 2 && S.course !== null ? S.course : map.getBearing());
+  // Moving: the way you travel. Slow or stopped: the way you face (compass), so the view always follows
+  // where you look, as in other navigation apps.
+  const moving = S.speed > 2 && S.course !== null;
+  const b = heading ?? (moving ? S.course : (compass.heading ?? S.course ?? map.getBearing()));
   camGoal = { bearing: b, pitch: 60, zoom, top: window.innerHeight * 0.45 };
 }
 
@@ -559,6 +573,7 @@ function startDrive(auto, manual) {
   if (S.drive) { if (manual) S.driveManual = true; return; }
   S.drive = true; S.driveManual = !!manual; S.driveFree = false; S.follow = true;
   document.body.classList.add('driving');
+  wakeCompass(!auto);
   // The Exit pill shows for 5 seconds, then goes; drive mode can be switched off in More.
   document.body.classList.remove('drive-pill-off');
   clearTimeout(drivePillTimer);
@@ -1431,7 +1446,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Handy for debugging in the console.
-window.waybound = { map, S, social };
+window.waybound = { map, S, social, compass };
 
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports
