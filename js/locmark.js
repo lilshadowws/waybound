@@ -161,36 +161,34 @@ function chevronLosSantos() { // Los Santos: a small green arrow
   return chevron('#2fd35f', '#06220f');
 }
 
-function neonCursor() { // Neon City: a battered yellow arrowhead, dark inlay, cyan light bars
+function neonCursor() { // Neon City: a crisp yellow angular arrowhead, dark inlay, cyan light bars, a little wear
   const HULL = '#0b0f14', YEL = '#fff04c', YEL_HI = '#fffab0';
-  const shape = [[0, 1], [-0.78, -0.94], [0, -0.42], [0.78, -0.94]];
-  const body = round(shape, 0.12), rim = rough(round([[0, 1.1], [-0.9, -1.06], [0, -0.5], [0.9, -1.06]], 0.14), 0.04, 11, 0.09);
-  const inlay = round([[0, -0.02], [-0.3, -0.62], [0, -0.74], [0.3, -0.62]], 0.07);
+  const body = [[0, 1], [-0.78, -0.94], [0, -0.42], [0.78, -0.94]];
+  const rim = [[0, 1.12], [-0.9, -1.04], [0, -0.5], [0.9, -1.04]];
+  const inlay = [[0, -0.02], [-0.3, -0.62], [0, -0.74], [0.3, -0.62]];
   return [
     P(rim, 0, 0.12, HULL),
     P(body, 0.12, 0.34, YEL),
-    ...scuffs(body, 13, 3, 0.035, 0.09, 0.34, 0.352, ['#b99a12', '#d9b81e', '#8a6c10']), // grime and worn paint
-    ...scuffs(body, 5, 8, 0.025, 0.06, 0.34, 0.356, ['#2a2208', '#161006']), // chips down to the metal
-    ...scratches(body, 7, 5, 0.28, 0.02, 0.34, 0.358, '#3a2f0a'),
-    P(round([[0, 0.86], [-0.22, 0.3], [0, 0.2]], 0.05), 0.35, 0.4, YEL_HI),
+    ...scuffs(body, 4, 3, 0.03, 0.06, 0.34, 0.345, ['#d9b81e', '#c9a817']), // a few worn patches
+    ...scratches(body, 3, 5, 0.22, 0.016, 0.34, 0.352, '#8a6c10'),
+    P([[0, 0.86], [-0.22, 0.3], [0, 0.2]], 0.34, 0.4, YEL_HI),
     P(inlay, 0.34, 0.44, HULL),
-    ...scuffs(inlay, 4, 21, 0.02, 0.045, 0.44, 0.452, ['#3a424c', '#1d232a']),
-    P(capsule([-0.3, 0.12], [-0.5, -0.54], 0.085), 0.34, 0.5, '#a4fbff'),
-    P(capsule([0.3, 0.12], [0.5, -0.54], 0.085), 0.34, 0.5, '#a4fbff'),
+    P(bar([-0.3, 0.12], [-0.5, -0.54], 0.075), 0.34, 0.5, '#a4fbff'),
+    P(bar([0.3, 0.12], [0.5, -0.54], 0.075), 0.34, 0.5, '#a4fbff'),
   ];
 }
 
 function sheriffStar() { // Wild West: a rough, weathered cream arrowhead cut from two tones of paper, with a notch
   const INK = '#1c130c', LIGHT = '#efe3c8', SHADE = '#cdbb94';
   const shape = [[0, 1], [-0.74, -0.92], [0, -0.42], [0.74, -0.92]];
-  const body = round(shape, 0.12), rim = rough(round([[0, 1.14], [-0.9, -1.06], [0, -0.52], [0.9, -1.06]], 0.14), 0.05, 7, 0.09);
+  const body = round(shape, 0.12), rim = rough(round([[0, 1.14], [-0.9, -1.06], [0, -0.52], [0.9, -1.06]], 0.14), 0.03, 7, 0.09);
   return [
     P(rim, 0, 0.16, INK),
     P(body, 0.16, 0.34, LIGHT),
     P(rightHalf(body), 0.16, 0.34, SHADE),
-    ...scuffs(body, 16, 4, 0.035, 0.09, 0.34, 0.346, ['#b9a679', '#a38d5c', '#8a7345']), // stains
-    ...scuffs(body, 9, 9, 0.02, 0.05, 0.34, 0.352, ['#4a3519', '#2b1e0e']), // dirt and burn marks
-    ...scratches(body, 7, 6, 0.3, 0.018, 0.34, 0.356, '#5b4524'),
+    ...scuffs(body, 8, 4, 0.03, 0.07, 0.34, 0.346, ['#b9a679', '#a38d5c', '#8a7345']), // stains
+    ...scuffs(body, 3, 9, 0.02, 0.04, 0.34, 0.352, ['#4a3519', '#2b1e0e']), // dirt and burn marks
+    ...scratches(body, 3, 6, 0.26, 0.016, 0.34, 0.356, '#5b4524'),
     P(capsule([0, -0.42], [-0.72, -0.9], 0.09), 0.34, 0.4, INK),
     P(capsule([0, -0.42], [0.72, -0.9], 0.09), 0.34, 0.4, INK),
     P(bar([0, 0.97], [0, -0.4], 0.025), 0.34, 0.37, '#8f7b52'),
