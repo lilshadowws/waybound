@@ -11,6 +11,7 @@
   --shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
   --radius: 14px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --dock: 14px; /* gap above the home indicator for the bottom row of controls */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -70,6 +71,7 @@ body.t-lego .panel, body.t-lego .fab { border: 2px solid #161616; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #222; }
 body {
+  position: fixed; top: 0; left: 0; right: 0; width: 100%; height: var(--app-h, 100%);
   font-family: var(--font);
   color: var(--fg);
   -webkit-tap-highlight-color: transparent;
@@ -79,7 +81,7 @@ body {
 button, input { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 
-#map { position: absolute; inset: 0; }
+#map { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
 
 .panel {
   background: var(--bg);
@@ -159,7 +161,7 @@ body.block.night .panel, body.block.night .fab, body.block.night .btn {
 }
 .locate {
   position: absolute; z-index: 4;
-  right: calc(10px + var(--safe-right)); bottom: calc(28px + var(--safe-bottom));
+  right: calc(10px + var(--safe-right)); bottom: calc(var(--dock) + var(--safe-bottom));
 }
 .locate .fab-icon { transform: rotate(-45deg); font-size: 22px; }
 .locate.following { color: var(--accent); }
@@ -168,7 +170,7 @@ body.block.night .panel, body.block.night .fab, body.block.night .btn {
 /* ---------- Speed ---------- */
 .speed {
   position: absolute; z-index: 4;
-  left: calc(10px + var(--safe-left)); bottom: calc(28px + var(--safe-bottom));
+  left: calc(10px + var(--safe-left)); bottom: calc(var(--dock) + var(--safe-bottom));
   width: 76px; height: 76px; border-radius: 50%;
   display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
   border: 4px solid var(--line); user-select: none;
@@ -179,7 +181,7 @@ body.has-limit .speed { left: calc(10px + var(--lb-w, 22px) + 8px + var(--safe-l
 
 /* ---------- Speed limit meter (left of the speed circle) ---------- */
 .limit {
-  position: absolute; z-index: 4; left: calc(10px + var(--safe-left)); bottom: calc(28px + var(--safe-bottom));
+  position: absolute; z-index: 4; left: calc(10px + var(--safe-left)); bottom: calc(var(--dock) + var(--safe-bottom));
   width: var(--lb-w, 22px); pointer-events: none;
 }
 .limit-bar { display: block; height: 76px; }
@@ -394,7 +396,7 @@ body.block .road-alert { border-radius: 0; border: 3px solid #000; }
 }
 .toast button { background: transparent; border: 0; color: #8fb4ff; font-weight: 700; cursor: pointer; }
 
-.maplibregl-ctrl-bottom-right { bottom: calc(var(--safe-bottom)); right: calc(80px + var(--safe-right)); }
+.maplibregl-ctrl-bottom-right { bottom: max(0px, calc(var(--safe-bottom) - 8px)); right: calc(80px + var(--safe-right)); }
 .maplibregl-ctrl-attrib { font-size: 10px; }
 body.night .maplibregl-ctrl-attrib { background: rgba(0,0,0,.5); color: #ccc; }
 body.night .maplibregl-ctrl-attrib a { color: #ddd; }
@@ -413,7 +415,7 @@ body.night .maplibregl-ctrl-attrib a { color: #ddd; }
 /* Speed trap alerts */
 .report {
   position: absolute; z-index: 4;
-  right: calc(10px + var(--safe-right)); bottom: calc(96px + var(--safe-bottom));
+  right: calc(10px + var(--safe-right)); bottom: calc(var(--dock) + 68px + var(--safe-bottom));
 }
 .report .fab-icon { color: #f59e0b; }
 .hz-banner {

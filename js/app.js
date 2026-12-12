@@ -70,6 +70,27 @@ function effectiveTheme() {
 }
 S.theme = effectiveTheme();
 
+// Fill the whole screen. A home-screen app on iPhone can report a window about 60 px shorter than
+// the screen, which left a grey strip at the bottom; size the page to the real screen instead.
+function fitScreen() {
+  let h = window.innerHeight;
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (standalone) {
+    const portrait = matchMedia('(orientation: portrait)').matches;
+    const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
+    const sh = portrait ? long : short;
+    if (sh > h && sh - h < 140) h = sh;
+  }
+  document.documentElement.style.setProperty('--app-h', `${h}px`);
+  try { map.resize(); } catch { /* the map does not exist yet */ }
+}
+// Behind the map the page shows the map's own background colour, so no seam can show.
+const paintPage = (bg) => { document.documentElement.style.background = bg; document.body.style.background = bg; };
+fitScreen();
+['resize', 'orientationchange', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => { fitScreen(); setTimeout(fitScreen, 300); }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) fitScreen(); });
+paintPage(S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg);
+
 const lastView = store.get('view', null);
 const map = new maplibregl.Map({
   container: 'map',
@@ -159,6 +180,7 @@ function applyStyle() {
   renderLimit(true);
   const bg = S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg;
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', bg));
+  paintPage(bg);
 }
 
 function refreshTheme() {
