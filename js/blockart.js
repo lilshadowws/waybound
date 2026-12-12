@@ -737,8 +737,8 @@ const TEXTURE_KINDS = {
   kartcap: 'kartcap', kartcapb: 'kartcap', kartcapc: 'kartcap', kartcone: 'kartstripe', kartcheck: 'kartcheck',
   legoplank: 'lwall', legoplankb: 'lwall', legoplankc: 'lwall', legoplankd: 'lwall',
   legobrick: 'lwall', legobrickb: 'lwall', legobrickc: 'lwall', legohall: 'lwall',
-  legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall', legochim: 'lplain',
-  legoslope: 'lmosaic', legoslopeb: 'lmosaic', legoslopec: 'lmosaic', legoslopes: 'lmosaic', legoedge: 'lmosaic', legoplate: 'lmosaic', legobox: 'lmosaic',
+  legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall',
+  legoedge: 'lmosaic', legoplate: 'lmosaic', legobox: 'lmosaic',
   studbg: 'lstud', studwater: 'lstud', studpark: 'lstud', studwood: 'lstud', studgrass: 'lstud',
 };
 // Window glass by texture: lit amber (ruins), dusty (old town). Default is day/night glass.

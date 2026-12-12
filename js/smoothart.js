@@ -178,12 +178,11 @@ export const SMOOTH = {
     bricks(g, t, 32, 16, 0.5);
     lwindow(g, t, 10, 2.2, 12, 10.4);
   },
-  lplain(g, t) { bricks(g, t, 16, 16, 1); },
   lmosaic(g, t) { // top of a brick build: studded bricks of 2 x 2, 2 x 1, 3 x 1 ... studs in mixed colours
     const LAYOUT = [[0, 0, 2, 2], [2, 0, 2, 1], [2, 1, 1, 2], [3, 1, 1, 1], [0, 2, 2, 1], [3, 2, 1, 2], [0, 3, 3, 1]];
     t.rect(0, 0, 32, 32, 'rgb(20,20,22)');
     for (const [cx, cy, cw, ch] of LAYOUT) {
-      const c = pickColour(t, 0.55);
+      const c = pickColour(t, 0.3);
       brick(g, c, cx * 8, cy * 8, cw * 8, ch * 8);
       const tt = { ...t, rgb: (f = 1, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})` };
       for (let i = 0; i < cw; i++) for (let j = 0; j < ch; j++) stud(g, tt, cx * 8 + i * 8 + 4, cy * 8 + j * 8 + 4);

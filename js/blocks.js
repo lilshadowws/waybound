@@ -165,7 +165,6 @@ const KIND_OF = {
 
 // Roof material by size and a hash, per look.
 const ROOF_OF = {
-  lego: (top, h) => (top > 15 ? 'slate' : pick(['tile', 'tileb', 'tilec'], h)),
   kart: (top, h) => (top > 15 ? 'slate' : pick(['tile', 'tileb', 'tilec'], h)),
 };
 
@@ -202,7 +201,7 @@ const SHAPE = {
   cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
   west: { storey: true, inset: 0.45, rise: 0.22, eaves: 0.3, maxSteps: 12, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
   kart: { storey: true, inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 20, parapet: 1.0, parapetKind: 'check' }, // mushroom domes, cone towers, chequered grandstands
-  lego: { storey: true, inset: 0.4, rise: 0.4, eaves: 0.25, maxSteps: 12, slab: 0.4, box: 1.2, pitchedMax: 24 }, // stepped slope bricks, chimneys
+  lego: { storey: true, inset: 1, rise: 0.4, eaves: 0.25, maxSteps: 0, slab: 0.4, box: 1.2, pitchedMax: 0 }, // flat studded brick tops
 };
 
 // ---- look-specific pieces ---------------------------------------------------
@@ -394,11 +393,11 @@ const DECOR = {
     return false;
   },
 
-  // Brick Town: gabled slope-brick roofs on rectangular buildings, with a
-  // brick chimney on many of the houses.
+  // Brick Town: a stack of bricks. Rectangular buildings step back every storey,
+  // leaving a studded ledge; the roof is a flat brick top covered in studs.
   lego(ctx) {
-    const { add, toLL, top, area, wall, edges, h2 } = ctx;
-    if (!edges.length || top > 24 || wall === 'hall' || area > 1500) return false;
+    const { add, toLL, top, area, wall, edges } = ctx;
+    if (!edges.length || wall === 'hall' || area > 1500 || ctx.poly.length !== 1) return false;
     const ei = edges.indexOf(longest(edges));
     const e = edges[ei], L = e.len;
     const rect = edges.length === 4 && edges.every((q, i) => {
@@ -407,27 +406,18 @@ const DECOR = {
     });
     const W = rect ? edges[(ei + 1) % 4].len : 0;
     if (!rect || L < 4 || W < 3) return false;
-    // A stack of bricks: every storey above the first steps back a little,
-    // leaving a studded ledge on the tier below.
     const n = Math.round((top - ctx.base) / STOREY);
     const step = 1.6; // one stud pitch: the ledge shows a row of studs
     const tiers = Math.max(1, Math.min(n, 4, Math.floor((Math.min(L, W) / 2 - 1.6) / step) + 1));
-    if (n >= 2 && tiers >= 2 && ctx.poly.length === 1) {
-      const wallRec = ctx.out[0];
-      wallRec.properties.top = ctx.base + STOREY;
-      const ring = (d) => toLL(close(quadOn(e, d, L - d, d, W - d)));
-      for (let k = 1; k < n; k++) {
-        const z = ctx.base + k * STOREY, dPrev = Math.min(k - 1, tiers - 1) * step, d = Math.min(k, tiers - 1) * step;
-        if (d > dPrev || k < tiers) add('slab', z, z + 0.35, [k === 1 ? ctx.poly[0] : ring(dPrev)]);
-        add(wall, z, z + STOREY, [ring(d)]);
-      }
+    if (n < 2 || tiers < 2) return false; // plain flat roof
+    ctx.out[0].properties.top = ctx.base + STOREY;
+    const ring = (d) => toLL(close(quadOn(e, d, L - d, d, W - d)));
+    for (let k = 1; k < n; k++) {
+      const z = ctx.base + k * STOREY, dPrev = Math.min(k - 1, tiers - 1) * step, d = Math.min(k, tiers - 1) * step;
+      if (d > dPrev) add('slab', z, z + 0.35, [k === 1 ? ctx.poly[0] : ring(dPrev)]);
+      add(wall, z, z + STOREY, [ring(d)]);
     }
-    const inset = n >= 2 && tiers >= 2 ? (tiers - 1) * step : 0;
-    const hr = gable(ctx, e, L, W, { ov: 0.25, kind: ROOF_OF.lego(top, ctx.h2), maxH: 4.2, slope: 1, inset });
-    if (/^(plank|brick)/.test(wall) && h2 > 0.45 && L > 5) { // brick chimney near the ridge
-      const x = inset + (L - 2 * inset) * (0.2 + 0.2 * ctx.h1), m = W / 2;
-      add('chim', top, top + hr + 1.4, [toLL(close(quadOn(e, x - 0.7, x + 0.7, m - 0.7, m + 0.7)))]);
-    }
+    add('slab', top, top + 0.4, [ring((tiers - 1) * step)]);
     return true;
   },
 };
