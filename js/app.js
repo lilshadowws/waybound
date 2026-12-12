@@ -535,7 +535,7 @@ function startDrive(auto, manual) {
   if (auto) {
     toast('Drive mode on: closer view in your direction of travel.', {
       label: 'Turn off',
-      run: () => { S.autoDrive = false; store.set('autoDrive', false); endDrive(true); toast('Drive mode is off. You can turn it on in More.'); },
+      run: () => { S.autoDrive = false; store.set('autoDrive', false); endDrive(true); toast('Auto drive mode is off. You can turn it on in More.'); },
     }, 2500); // with an action the toast stays twice as long: 5 s
   }
 }
@@ -1300,8 +1300,10 @@ function renderSettings() {
   openSheet('settings', `
     <h2>Settings</h2>
     <h3>Driving</h3>
-    <div class="setting"><span>Drive mode</span>${switchBtn('autodrive', S.autoDrive, 'Drive mode')}</div>
-    <p class="note">Drive mode starts by itself when you hold about 15 km/h and gives a close view in your direction of travel. Switching it on starts it right away, even when you stand still, and it then stays until you switch it off or tap Exit. Switched off, it never starts, and ends if it is running.</p>
+    <div class="setting"><span>Drive mode</span>${switchBtn('drivenow', S.drive, 'Drive mode')}</div>
+    <p class="note">Switching drive mode on starts it right away, even when you stand still. It stays until you switch it off or tap Exit.</p>
+    <div class="setting"><span>Auto drive mode</span>${switchBtn('autodrive', S.autoDrive, 'Auto drive mode')}</div>
+    <p class="note">When on, drive mode starts by itself once you hold about 15 km/h. When off, it only starts when you switch it on above.</p>
     <div class="setting"><span>Speed limit bar</span>${switchBtn('limits', S.limitsOn, 'Speed limit bar')}</div>
     <div class="setting"><span>Map style</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
@@ -1332,7 +1334,8 @@ function renderSettings() {
   document.querySelectorAll('[data-alerts]').forEach((b) => { b.onclick = () => { S.alerts = b.dataset.alerts === '1'; store.set('alerts', S.alerts); if (!S.alerts) hzClear(); renderSettings(); }; });
   document.querySelectorAll('[data-osm]').forEach((b) => { b.onclick = () => { S.osmCams = b.dataset.osm === '1'; store.set('osmCams', S.osmCams); hazards.loadOsm(S.here); renderSettings(); }; });
   document.querySelectorAll('[data-limits]').forEach((b) => { b.onclick = () => { S.limitsOn = b.dataset.limits === '1'; store.set('limitsOn', S.limitsOn); if (!S.limitsOn) S.limit = null; renderLimit(true); renderSettings(); }; });
-  document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (S.autoDrive) { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast('Waiting for your location…'); return; } if (S.drive) endDrive(true); renderSettings(); }; });
+  document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (S.autoDrive) driveSuppressed = false; renderSettings(); }; });
+  document.querySelectorAll('[data-drivenow]').forEach((b) => { b.onclick = () => { if (b.dataset.drivenow === '1') { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast('Waiting for your location…'); return; } endDrive(true); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
