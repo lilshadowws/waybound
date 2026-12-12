@@ -21,7 +21,7 @@ It opens in a **block look** inspired by blocky voxel games (grass, water and pl
 ## Stack
 
 - **Web app (PWA)**: plain HTML, CSS and JavaScript modules, no build step. Hosted on GitHub Pages and installable on iPhone via Share → Add to Home Screen.
-- **Map renderer**: [MapLibre GL JS](https://maplibre.org/) 5 (bundled in `vendor/`).
+- **Map renderer**: [MapLibre GL JS](https://maplibre.org/) 5 (bundled in `vendor/`). The building wall (fill-extrusion pattern) and ground pattern shaders in the bundled copy are patched to full float precision: phones otherwise compute the texture coordinates in half precision, which made windows wobble when zoomed in close. Keep this patch when updating MapLibre.
 - **Map data**: [OpenFreeMap](https://openfreemap.org/) vector tiles from [OpenStreetMap](https://www.openstreetmap.org/copyright). Free, no API key.
 - **Search**: [Photon](https://photon.komoot.io/) by komoot. Free, no key.
 - **Routing**: [OSRM](https://project-osrm.org/) servers run by FOSSGIS for car, bike and foot; [Transitous](https://transitous.org/) for public transport. Free, no key.
