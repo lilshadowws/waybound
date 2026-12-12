@@ -41,4 +41,20 @@ _setCountry('AT');
 assert.deepEqual(match([lon, lat], 90, bare, null), { id: 10, kmh: 50, implied: true });
 assert.equal(match([lon + 0.015, lat], 90, bare, null).kmh, null);   // primary: could be 50 or 100, unknown
 assert.equal(match([lon + 0.035, lat], 90, bare, null).kmh, null);   // explicitly "none": never implied
+// A road without a limit takes the limit of a nearby road of the same class that has one
+const town = [
+  { id: 20, tags: { highway: 'tertiary' }, pts: east },
+  { id: 21, tags: { highway: 'tertiary', maxspeed: '30' }, pts: [[lon, lat + 100 / 110540], [lon + 0.002, lat + 100 / 110540]] },
+  { id: 22, tags: { highway: 'residential', maxspeed: '70' }, pts: [[lon, lat - 100 / 110540], [lon + 0.002, lat - 100 / 110540]] },
+];
+assert.deepEqual(match([lon + 0.0005, lat], 90, town, null), { id: 20, kmh: 30, implied: true });
+// ...but not across classes, not from far away, and never when the road says "none"
+assert.equal(match([lon + 0.0005, lat], 90, [town[0], town[2]], null).kmh, null);
+assert.equal(match([lon + 0.0005, lat], 90, [town[0], { ...town[1], pts: [[lon, lat + 0.01], [lon + 0.002, lat + 0.01]] }], null).kmh, null);
+assert.equal(match([lon + 0.0005, lat], 90, [{ ...town[0], tags: { highway: 'tertiary', maxspeed: 'none' } }, town[1]], null).kmh, null);
+// source:maxspeed with a country code
+assert.equal(match([lon, lat], 90, [{ id: 30, tags: { highway: 'residential', 'source:maxspeed': 'AT:urban' }, pts: east }], null).kmh, 50);
+// motorway defaults by country
+_setCountry('CH');
+assert.deepEqual(match([lon, lat], 90, [{ id: 31, tags: { highway: 'motorway' }, pts: east }], null), { id: 31, kmh: 120, implied: true });
 console.log('limit tests passed');

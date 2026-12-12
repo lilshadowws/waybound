@@ -35,6 +35,10 @@ const IMPLIED = (() => {
   for (const c of urban50) t[c] = { residential: 50 };
   t.GB = { residential: 48 }; // 30 mph
   t.AT.motorway = 130; t.AT.motorway_link = 100;
+  // Motorways: the legal maximum (Germany has no general limit).
+  const mw = { CH: 120, FR: 130, IT: 130, ES: 120, NL: 100, BE: 120, LU: 130, PL: 140, CZ: 130, SK: 130, HU: 130, SI: 130, HR: 130, PT: 120, DK: 130, SE: 110, NO: 100, FI: 120, IE: 120, GB: 112 };
+  for (const [c, v] of Object.entries(mw)) { t[c] = t[c] || {}; t[c].motorway = v; }
+  for (const c of Object.keys(t)) t[c].living_street = c === 'AT' ? 20 : (c === 'GB' ? 8 : 20);
   return t;
 })();
 let country = null, countryAt = null; // ISO code of where you are, and where it was looked up
@@ -85,7 +89,26 @@ function limitOf(way, forward) {
   const directional = forward ? t['maxspeed:forward'] : t['maxspeed:backward'];
   const v = parseMaxspeed(directional ?? t.maxspeed);
   if (v != null) return v;
-  return parseMaxspeed(t['zone:maxspeed']);
+  return parseMaxspeed(t['zone:maxspeed']) ?? parseMaxspeed(t['source:maxspeed']) ?? parseMaxspeed(t['maxspeed:type']) ?? parseMaxspeed(t['zone:traffic']);
+}
+
+// A road with no limit of its own takes the limit of a nearby road of the same class that has one
+// (a town's streets usually share one limit), found within INFER_DIST of the position.
+const INFER_DIST = 180;
+function neighbourLimit(here, way, ownWays) {
+  const cls = way.tags && way.tags.highway;
+  if (!cls) return null;
+  let best = null;
+  for (const w of ownWays) {
+    if (w === way || !w.tags || w.tags.highway !== cls) continue;
+    const kmh = limitOf(w, true);
+    if (kmh == null) continue;
+    for (let i = 0; i + 1 < w.pts.length; i++) {
+      const { d } = toSegment(here, w.pts[i], w.pts[i + 1]);
+      if (d <= INFER_DIST && (!best || d < best.d)) best = { d, kmh };
+    }
+  }
+  return best ? best.kmh : null;
 }
 
 // Distance from point p to segment a-b (metres) and the segment's bearing.
@@ -125,7 +148,9 @@ export function match(here, course, ownWays = ways, keep = current) {
   const t = best.w.tags || {};
   const tagged = Object.keys(t).some((k) => k.startsWith('maxspeed') || k === 'zone:maxspeed');
   const dflt = !tagged && country ? IMPLIED[country]?.[t.highway] : null;
-  return { id: best.w.id, kmh: dflt ?? null, implied: dflt != null };
+  if (dflt != null) return { id: best.w.id, kmh: dflt, implied: true };
+  const near = !tagged ? neighbourLimit(here, best.w, ownWays) : null;
+  return { id: best.w.id, kmh: near, implied: near != null };
 }
 
 async function overpass(query) {

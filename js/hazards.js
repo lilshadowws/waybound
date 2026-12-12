@@ -22,6 +22,7 @@ const state = {
   osmCenter: null,
   cells: [],
   alerted: new Map(),  // hazard id -> time of alert
+  alertSpots: [],      // where recent alerts were given, to treat two reports of one trap as one
   active: null,        // hazard currently shown in the banner
 };
 
@@ -201,11 +202,20 @@ function cachedCams(here, maxAge = Infinity) {
   return best;
 }
 
+// OSM direction tags: degrees, or a compass point such as "NE".
+const POINTS = { N: 0, NNE: 22, NE: 45, ENE: 67, E: 90, ESE: 112, SE: 135, SSE: 157, S: 180, SSW: 202, SW: 225, WSW: 247, W: 270, WNW: 292, NW: 315, NNW: 337 };
+export function cameraDirection(v) {
+  if (v == null) return null;
+  const s = String(v).trim().toUpperCase();
+  if (/^\d+(\.\d+)?$/.test(s)) return Number(s) % 360;
+  return s in POINTS ? POINTS[s] : null;
+}
+
 // Fixed cameras around `here` from OpenStreetMap. `force` (saving an area for offline use) skips the cache.
 export async function loadOsm(here, { force = false, radiusKm = 25 } = {}) {
   if (!here || osmLoading) return false;
   if (!force && !osmEnabled()) return false;
-  if (!force && Date.now() - osmFailedAt < 5 * 60e3) { // offline or failing: use what is saved
+  if (!force && Date.now() - osmFailedAt < 60e3) { // offline or failing: use what is saved
     if (!state.osm.length) { const c = cachedCams(here); if (c) { state.osm = c.cams; state.osmCenter = here; render(); } }
     return false;
   }
@@ -218,14 +228,23 @@ export async function loadOsm(here, { force = false, radiusKm = 25 } = {}) {
   try {
     const r = radiusKm / 111; // degrees of latitude
     const bbox = [here[1] - r, here[0] - r * 1.6, here[1] + r, here[0] + r * 1.6].map((x) => x.toFixed(4)).join(',');
-    const query = `[out:json][timeout:20];node["highway"="speed_camera"](${bbox});out body;`;
-    const res = await fetch(CONFIG.overpass, { method: 'POST', body: new URLSearchParams({ data: query }) });
-    if (!res.ok) throw new Error(`Overpass ${res.status}`);
-    const json = await res.json();
-    const cams = json.elements.filter((e) => e.type === 'node').map((e) => ({
+    // Speed cameras are mapped three ways: highway=speed_camera, enforcement=maxspeed (also on
+    // gantries and poles) and enforcement=average_speed (the ends of section control).
+    const query = `[out:json][timeout:25];(node["highway"="speed_camera"](${bbox});node["enforcement"="maxspeed"](${bbox});node["enforcement"="average_speed"](${bbox});node["device"="speed_camera"](${bbox}););out body;`;
+    let json = null, lastErr = null;
+    for (const host of [CONFIG.overpass, ...(CONFIG.overpassFallback || [])]) {
+      try {
+        const res = await fetch(host, { method: 'POST', body: new URLSearchParams({ data: query }) });
+        if (res.ok) { json = await res.json(); break; }
+        lastErr = new Error(`Overpass ${res.status}`);
+      } catch (e) { lastErr = e; }
+    }
+    if (!json) throw lastErr || new Error('Overpass unavailable');
+    const seen = new Set();
+    const cams = json.elements.filter((e) => e.type === 'node' && !seen.has(e.id) && seen.add(e.id)).map((e) => ({
       id: `osm${e.id}`, source: 'osm', type: 'camera', lat: e.lat, lon: e.lon,
       maxspeed: e.tags?.maxspeed || null,
-      dir: e.tags?.direction && /^\d+$/.test(e.tags.direction) ? Number(e.tags.direction) : null,
+      dir: cameraDirection(e.tags?.direction ?? e.tags?.['camera:direction']),
     }));
     state.osm = cams; state.osmCenter = here;
     try { localStorage.setItem(`${OSM_PREFIX}${here[1].toFixed(2)},${here[0].toFixed(2)}`, JSON.stringify({ t: Date.now(), center: here, radiusKm, cams })); } catch { /* full */ }
@@ -300,8 +319,8 @@ export function check({ here, course, speed, nav }) {
   const moving = speed !== null && speed > 4; // above ~15 km/h
   if (!moving && !nav) { if (state.active) { ui.clear(); state.active = null; } return; }
 
-  // About 30 s ahead on faster roads; at 50 km/h or less 500 m is far too early, so warn at 200 m.
-  const lookahead = speed !== null && speed <= 50 / 3.6 ? 200 : Math.max(500, Math.min(1500, (speed || 14) * 30));
+  // 250 m ahead at 65 km/h or less; about 30 s ahead on faster roads.
+  const lookahead = speed !== null && speed <= 65 / 3.6 ? 250 : Math.max(500, Math.min(1500, (speed || 14) * 30));
   let best = null;
   for (const h of all()) {
     const p = [h.lon, h.lat];
@@ -315,7 +334,7 @@ export function check({ here, course, speed, nav }) {
     } else {
       if (course === null) continue;
       const diff = Math.abs(((bearing(here, p) - course + 540) % 360) - 180);
-      ahead = diff < 30 || (d < 60 && diff < 70);
+      ahead = diff < 40 || (d < 120 && diff < 80);
     }
     // Fixed cameras with a known direction only count when you drive that way.
     if (ahead && h.dir != null && course !== null) {
@@ -329,8 +348,13 @@ export function check({ here, course, speed, nav }) {
     const { h, d } = best;
     if (!state.alerted.has(h.id)) {
       state.alerted.set(h.id, Date.now());
-      ui.beep();
-      ui.speak(`${TYPES[h.type].label} ahead`);
+      // The same trap is often both in OpenStreetMap and reported by someone: one alert for both.
+      const twin = state.alertSpots.some((a) => Date.now() - a.t < 180e3 && distance([a.lon, a.lat], [h.lon, h.lat]) < 150);
+      state.alertSpots.push({ lon: h.lon, lat: h.lat, t: Date.now() });
+      if (!twin) {
+        ui.beep();
+        ui.speak(`${TYPES[h.type].label} ahead`);
+      }
     }
     state.active = h;
     ui.banner(h, d);
@@ -340,9 +364,15 @@ export function check({ here, course, speed, nav }) {
     state.active = null;
     ui.clear(passed.source === 'user' ? passed : null);
   }
-  // Forget alerts after 10 minutes so a second pass warns again.
+  // An alert is given once per approach. It is forgotten when you have driven well away from the
+  // trap (so a second pass warns again), or after an hour.
   const now = Date.now();
-  for (const [id, t] of state.alerted) if (now - t > 600e3) state.alerted.delete(id);
+  state.alertSpots = state.alertSpots.filter((a) => now - a.t < 180e3);
+  const byId = new Map(all().map((x) => [x.id, x]));
+  for (const [id, t] of state.alerted) {
+    const h = byId.get(id);
+    if (!h || now - t > 3600e3 || distance(here, [h.lon, h.lat]) > lookahead + 400) state.alerted.delete(id);
+  }
 }
 
 export function count() { return all().length; }
