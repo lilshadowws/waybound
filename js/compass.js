@@ -9,6 +9,16 @@ export function smoothHeading(prev, next, k) {
   return (((prev + d * k) % 360) + 360) % 360;
 }
 
+// The way the back of the phone faces, from the orientation angles, correct whether the phone lies
+// flat or is held upright (a plain 360 - alpha is only right when it lies flat).
+export function tiltHeading(alpha, beta, gamma) {
+  const r = Math.PI / 180, x = (beta || 0) * r, y = (gamma || 0) * r, z = (alpha || 0) * r;
+  const cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
+  const vx = -cZ * sY - sZ * sX * cY, vy = -sZ * sY + cZ * sX * cY;
+  if (Math.hypot(vx, vy) < 0.2) return (360 - (alpha || 0)) % 360; // lying flat: the back faces down, so use the top
+  return ((Math.atan2(vx, vy) / r) + 360) % 360;
+}
+
 export class Compass {
   constructor(onChange) {
     this.heading = null; // degrees clockwise from north, smoothed; null until the first reading
@@ -39,7 +49,7 @@ export class Compass {
   read(e) {
     let h = null;
     if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) h = e.webkitCompassHeading;
-    else if (e.absolute && typeof e.alpha === 'number') h = (360 - e.alpha) % 360;
+    else if (e.absolute && typeof e.alpha === 'number') h = tiltHeading(e.alpha, e.beta, e.gamma);
     if (h === null) return;
     h = (h + ((screen.orientation && screen.orientation.angle) || 0) + 360) % 360; // landscape
     this.heading = smoothHeading(this.heading, h, 0.25);

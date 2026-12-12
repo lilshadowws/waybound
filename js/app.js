@@ -361,7 +361,7 @@ function onPosition(pos) {
   glide.fix(here, S.speed, S.course, performance.now() / 1000);
   if (!meAdded) { meMarker.setLngLat(here); meMarker.addTo(map); meAdded = true; }
   const cone = meEl.querySelector('.cone');
-  if (S.course !== null && S.speed > 0.8) cone.classList.remove('hidden');
+  if ((S.course !== null && S.speed > 0.8) || compass.heading !== null) cone.classList.remove('hidden');
   else cone.classList.add('hidden');
 
   if (firstFix) {
@@ -498,8 +498,10 @@ function followFrame(ts) {
   const g = glide.step(t);
   if (!g) return;
   meMarker.setLngLat(g.pos);
-  if (g.course !== null && S.speed > 0.8) meMarker.setRotation(g.course);
-  if ((locFrame++ & 1) === 0) locMark.set(g.pos, g.course);
+  // The cursor faces the way you travel when moving, and the way the phone faces (compass) when not.
+  const face = g.course !== null && S.speed > 1.5 ? g.course : (compass.heading ?? g.course);
+  if (face !== null && (compass.heading !== null || S.speed > 0.8)) meMarker.setRotation(face);
+  if ((locFrame++ & 1) === 0) locMark.set(g.pos, face);
 
   const navCam = S.nav ? !S.nav.free : S.drive && !S.driveFree;
   const driveLike = navCam && camGoal;
@@ -547,15 +549,17 @@ function driveWatch(now = Date.now()) {
   } else slowSince = 0; // in between: keep what we have (hysteresis)
 }
 
-// The compass needs a tap the first time on iPhone (permission), so ask on the first tap while driving.
+// The compass drives the cursor and the drive camera. iPhone asks for permission and only from a tap,
+// so ask at the first tap in the app (and again on later taps until it is allowed).
 const compass = new Compass(() => { if (S.drive && !S.driveFree && !S.nav && S.here) driveCamera(); });
 function wakeCompass(fromTap) {
   compass.enable(fromTap);
   if (!compass.granted && !wakeCompass.armed) {
     wakeCompass.armed = true;
-    document.addEventListener('pointerup', () => { wakeCompass.armed = false; if (S.drive) compass.enable(true); }, { once: true, capture: true });
+    document.addEventListener('pointerup', () => { wakeCompass.armed = false; compass.enable(true).then(() => { if (!compass.granted) wakeCompass(false); }); }, { once: true, capture: true });
   }
 }
+wakeCompass(false);
 
 function driveCamera(heading) {
   if (!S.here) return;
@@ -1393,7 +1397,7 @@ function renderSettings() {
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
   renderOffline();
   const vv = window.visualViewport;
-  $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}`;
+  $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}, compass ${compass.heading === null ? (compass.granted ? 'waiting' : 'not allowed yet') : Math.round(compass.heading) + '°'}`;
 }
 
 // Offline map section of the settings (updates its own lines so a running save is not redrawn away).
