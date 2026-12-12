@@ -27,6 +27,86 @@ const scaleAbout = (pts, k, cx = 0, cy = 0) => pts.map(([x, y]) => [cx + (x - cx
 const P = (ring, z0, z1, col, holes) => ({ ring, z0, z1, col, holes });
 const ringOf = (cx, cy, rOut, rIn, z0, z1, col, n = 24) => P(circle(cx, cy, rOut, n), z0, z1, col, [circle(cx, cy, rIn, n).reverse()]);
 
+// ---- rounding and wear ---------------------------------------------------------
+
+// A small repeatable random source, so a worn cursor looks the same every time.
+const rng = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+const inPoly = ([x, y], poly) => {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+// Cut every corner back by `cut` (never more than 40% of an edge): a chamfer.
+function chamfer(pts, cut) {
+  const out = [], n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i + n - 1) % n], b = pts[i], c = pts[(i + 1) % n];
+    const toward = (q) => { const dx = q[0] - b[0], dy = q[1] - b[1], l = Math.hypot(dx, dy) || 1, k = Math.min(cut, l * 0.4) / l; return [b[0] + dx * k, b[1] + dy * k]; };
+    out.push(toward(a), toward(c));
+  }
+  return out;
+}
+// A chamfer smoothed once: round corners.
+function round(pts, cut) {
+  let r = chamfer(pts, cut);
+  for (let k = 0; k < 1; k++) {
+    const n = r.length, o = [];
+    for (let i = 0; i < n; i++) { const a = r[i], b = r[(i + 1) % n]; o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); }
+    r = o;
+  }
+  return r;
+}
+// Chipped, uneven edge: more points along every edge, each nudged a little.
+function rough(pts, amp, seed, seg = 0.1) {
+  const r = rng(seed), out = [], n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(l / seg));
+    for (let j = 0; j < k; j++) { const t = j / k; out.push([a[0] + (b[0] - a[0]) * t + (r() - 0.5) * amp, a[1] + (b[1] - a[1]) * t + (r() - 0.5) * amp]); }
+  }
+  return out;
+}
+// The part of a polygon with x >= 0 (the right half), for two-tone shading.
+function rightHalf(poly) {
+  const out = [], n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n], ain = a[0] >= 0, bin = b[0] >= 0;
+    if (ain) out.push(a);
+    if (ain !== bin) { const t = a[0] / (a[0] - b[0]); out.push([0, a[1] + (b[1] - a[1]) * t]); }
+  }
+  return out;
+}
+// Stains and scuffs: small ragged blobs strewn inside a shape (never across its edge).
+function scuffs(poly, n, seed, rMin, rMax, z0, z1, cols) {
+  const r = rng(seed), xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), out = [];
+  for (let tries = 0; out.length < n && tries < n * 40; tries++) {
+    const cx = x0 + r() * (x1 - x0), cy = y0 + r() * (y1 - y0), rad = rMin + r() * (rMax - rMin), k = 5 + Math.floor(r() * 3), a0 = r() * 6.28;
+    const blob = Array.from({ length: k }, (_, i) => { const a = a0 + (i / k) * 6.28, rr = rad * (0.55 + r() * 0.9); return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * (0.6 + r() * 0.6)]; });
+    if (blob.every((q) => inPoly(q, poly))) out.push(P(blob, z0, z1 + r() * 0.012, cols[Math.floor(r() * cols.length)]));
+  }
+  return out;
+}
+// Scratches: thin bars laid at an angle, ends kept inside the shape.
+function scratches(poly, n, seed, len, w, z0, z1, col) {
+  const r = rng(seed), xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), out = [];
+  for (let tries = 0; out.length < n && tries < n * 60; tries++) {
+    const a = [x0 + r() * (x1 - x0), y0 + r() * (y1 - y0)], ang = -0.5 + r() * 1.0 + (r() < 0.5 ? 0 : Math.PI / 2), l = len * (0.5 + r()), b = [a[0] + Math.cos(ang) * l, a[1] + Math.sin(ang) * l];
+    if (inPoly(a, poly) && inPoly(b, poly) && inPoly([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], poly)) out.push(P(bar(a, b, w * (0.7 + r() * 0.6)), z0, z1, col));
+  }
+  return out;
+}
+// A bar with rounded ends.
+function capsule(a, b, w, seg = 5) {
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), pts = [];
+  for (let i = 0; i <= seg; i++) { const t = ang + Math.PI / 2 + (i / seg) * Math.PI; pts.push([b[0] + Math.cos(t) * w / 2, b[1] + Math.sin(t) * w / 2]); }
+  for (let i = 0; i <= seg; i++) { const t = ang - Math.PI / 2 + (i / seg) * Math.PI; pts.push([a[0] + Math.cos(t) * w / 2, a[1] + Math.sin(t) * w / 2]); }
+  return pts;
+}
+
 // A five or six pointed star whose forward point is the longest.
 function star(points, rOut, rIn, long = 1) {
   const out = [];
@@ -81,31 +161,39 @@ function chevronLosSantos() { // Los Santos: a small green arrow
   return chevron('#2fd35f', '#06220f');
 }
 
-function neonCursor() { // Neon City: a yellow angular arrowhead with a dark inlay and cyan light bars
-  const HULL = '#0b0f14', YEL = '#fff04c', YEL_HI = '#fffab0', CYAN = '#a4fbff';
-  const body = [[0, 1], [-0.78, -0.94], [0, -0.42], [0.78, -0.94]];
-  const rim = [[0, 1.12], [-0.9, -1.04], [0, -0.5], [0.9, -1.04]];
-  const inlay = [[0, -0.02], [-0.3, -0.62], [0, -0.74], [0.3, -0.62]];
+function neonCursor() { // Neon City: a battered yellow arrowhead, dark inlay, cyan light bars
+  const HULL = '#0b0f14', YEL = '#fff04c', YEL_HI = '#fffab0';
+  const shape = [[0, 1], [-0.78, -0.94], [0, -0.42], [0.78, -0.94]];
+  const body = round(shape, 0.12), rim = rough(round([[0, 1.1], [-0.9, -1.06], [0, -0.5], [0.9, -1.06]], 0.14), 0.04, 11, 0.09);
+  const inlay = round([[0, -0.02], [-0.3, -0.62], [0, -0.74], [0.3, -0.62]], 0.07);
   return [
     P(rim, 0, 0.12, HULL),
     P(body, 0.12, 0.34, YEL),
-    P([[0, 0.86], [-0.22, 0.3], [0, 0.2]], 0.34, 0.4, YEL_HI), // lit left facet of the nose
+    ...scuffs(body, 13, 3, 0.035, 0.09, 0.34, 0.352, ['#b99a12', '#d9b81e', '#8a6c10']), // grime and worn paint
+    ...scuffs(body, 5, 8, 0.025, 0.06, 0.34, 0.356, ['#2a2208', '#161006']), // chips down to the metal
+    ...scratches(body, 7, 5, 0.28, 0.02, 0.34, 0.358, '#3a2f0a'),
+    P(round([[0, 0.86], [-0.22, 0.3], [0, 0.2]], 0.05), 0.35, 0.4, YEL_HI),
     P(inlay, 0.34, 0.44, HULL),
-    P(bar([-0.3, 0.12], [-0.5, -0.54], 0.075), 0.34, 0.5, CYAN), // the two light bars
-    P(bar([0.3, 0.12], [0.5, -0.54], 0.075), 0.34, 0.5, CYAN),
+    ...scuffs(inlay, 4, 21, 0.02, 0.045, 0.44, 0.452, ['#3a424c', '#1d232a']),
+    P(capsule([-0.3, 0.12], [-0.5, -0.54], 0.085), 0.34, 0.5, '#a4fbff'),
+    P(capsule([0.3, 0.12], [0.5, -0.54], 0.085), 0.34, 0.5, '#a4fbff'),
   ];
 }
 
-function sheriffStar() { // Wild West: a cream arrowhead cut from two tones of weathered paper, with a notch
+function sheriffStar() { // Wild West: a rough, weathered cream arrowhead cut from two tones of paper, with a notch
   const INK = '#1c130c', LIGHT = '#efe3c8', SHADE = '#cdbb94';
-  const rim = [[0, 1.2], [-0.94, -1.12], [0, -0.58], [0.94, -1.12]];
+  const shape = [[0, 1], [-0.74, -0.92], [0, -0.42], [0.74, -0.92]];
+  const body = round(shape, 0.12), rim = rough(round([[0, 1.14], [-0.9, -1.06], [0, -0.52], [0.9, -1.06]], 0.14), 0.05, 7, 0.09);
   return [
     P(rim, 0, 0.16, INK),
-    P([[0, 1], [-0.74, -0.92], [0, -0.42]], 0.16, 0.34, LIGHT),
-    P([[0, 1], [0.74, -0.92], [0, -0.42]], 0.16, 0.34, SHADE),
-    P(bar([0, -0.42], [-0.74, -0.92], 0.09), 0.34, 0.4, INK),
-    P(bar([0, -0.42], [0.74, -0.92], 0.09), 0.34, 0.4, INK),
-    P(bar([0, 0.98], [0, -0.42], 0.025), 0.34, 0.37, '#a8956b'), // the crease down the middle
+    P(body, 0.16, 0.34, LIGHT),
+    P(rightHalf(body), 0.16, 0.34, SHADE),
+    ...scuffs(body, 16, 4, 0.035, 0.09, 0.34, 0.346, ['#b9a679', '#a38d5c', '#8a7345']), // stains
+    ...scuffs(body, 9, 9, 0.02, 0.05, 0.34, 0.352, ['#4a3519', '#2b1e0e']), // dirt and burn marks
+    ...scratches(body, 7, 6, 0.3, 0.018, 0.34, 0.356, '#5b4524'),
+    P(capsule([0, -0.42], [-0.72, -0.9], 0.09), 0.34, 0.4, INK),
+    P(capsule([0, -0.42], [0.72, -0.9], 0.09), 0.34, 0.4, INK),
+    P(bar([0, 0.97], [0, -0.4], 0.025), 0.34, 0.37, '#8f7b52'),
   ];
 }
 
@@ -123,12 +211,13 @@ function kart() { // Kart Circuit: a little racing kart seen from above
   ];
 }
 
-function brick() { // Brick Town: a yellow arrowhead brick with round studs on top
-  const YEL = '#f6c90e', STUD = '#ffdc3a', STUD_SIDE = '#d9aa00';
-  const body = [[0, 1], [-0.8, -0.94], [-0.4, -0.94], [0, -0.28], [0.4, -0.94], [0.8, -0.94]];
+function brick() { // Brick Town: a chunky, low-poly yellow arrowhead brick with a few plain studs
+  const YEL = '#f6c90e', STUD = '#ffd92e';
+  const body = chamfer([[0, 1], [-0.8, -0.94], [-0.4, -0.94], [0, -0.28], [0.4, -0.94], [0.8, -0.94]], 0.2);
   const out = [P(body, 0, 0.5, YEL)];
-  const studs = [[0, 0.58], [-0.22, 0.14], [0.22, 0.14], [-0.4, -0.34], [0.4, -0.34], [-0.6, -0.76], [0.6, -0.76]];
-  for (const [x, y] of studs) { out.push(P(circle(x, y, 0.15, 12), 0.5, 0.66, STUD_SIDE)); out.push(P(circle(x, y, 0.115, 12), 0.66, 0.68, STUD)); }
+  for (const [x, y] of [[0, 0.56], [-0.22, 0.12], [0.22, 0.12], [-0.4, -0.34], [0.4, -0.34], [-0.6, -0.74], [0.6, -0.74]]) {
+    out.push(P(circle(x, y, 0.16, 8), 0.5, 0.64, STUD));
+  }
   return out;
 }
 
