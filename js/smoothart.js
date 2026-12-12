@@ -65,17 +65,36 @@ function brick(g, c, x, y, w, h) {
   g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 0.45, y + 1, 0.4, h - 2.4);
 }
 
-// Brick lengths in studs across a 4-stud tile.
-const WIDTHS = [[16, 16], [24, 8], [8, 24], [16, 8, 8], [8, 16, 8], [8, 8, 16], [32]];
+// Walls use the same bricks as the roof: whole studs long (1 to 4, like the
+// roof mosaic), one stud = 8 texels across, the same palette. A tile is
+// 8 studs wide and two storeys (four courses) tall, laid like real bricks:
+// each course breaks the joints of the one below.
+const LENGTHS = [1, 2, 2, 3, 4];
+function course(t, studs) {
+  const out = [];
+  for (let left = studs; left > 0;) {
+    const l = Math.min(left, LENGTHS[Math.floor(t.rand() * LENGTHS.length)]);
+    out.push(l); left -= l;
+  }
+  return out;
+}
+const joints = (c) => { const s = new Set(); let x = 0; for (const l of c.slice(0, -1)) s.add((x += l)); return s; };
 
-// Walls: courses of bricks, offset row by row, in mixed primary colours.
 function bricks(g, t, w, h, own = 1) {
   t.rect(0, 0, w, h, 'rgb(20,20,22)');
+  const studs = w / 8;
+  let prev = null;
   for (let row = 0; row < h / 8; row++) {
-    const widths = WIDTHS[Math.floor(t.rand() * WIDTHS.length)]; // whole numbers of studs (8 texels each)
+    let widths = course(t, studs);
+    for (let tries = 0; prev && tries < 8; tries++) { // avoid joints stacked over each other
+      const pj = joints(prev);
+      if (![...joints(widths)].some((j) => pj.has(j))) break;
+      widths = course(t, studs);
+    }
+    prev = widths;
     let x = 0;
     widths.forEach((bw) => {
-      brick(g, pickColour(t, own), x, row * 8, bw, 8);
+      brick(g, pickColour(t, own), x * 8, row * 8, bw * 8, 8);
       x += bw;
     });
   }
@@ -189,9 +208,9 @@ function wdoor(g, t, x, y, w, h, fine) {
 
 export const SMOOTH = {
   // Brick Town
-  lwall(g, t) { // two courses a storey, mixed colours, a white four-pane window
-    bricks(g, t, 32, 16, 0.5);
-    lwindow(g, t, 10, 2.2, 12, 10.4);
+  lwall(g, t) { // two courses a storey, the roof's bricks and colours, a white four-pane window per storey and bay
+    bricks(g, t, 64, 32, 0.3);
+    for (const x of [10, 42]) for (const y of [2.2, 18.2]) lwindow(g, t, x, y, 12, 10.4);
   },
   lmosaic(g, t) { // roof: a mosaic of bricks; painted studs unless 3D studs stand on it
     mosaic(g, t, !(t.level >= 18)); // map patterns cross-fade between zoom levels: plain by zoom 19, where the 3D bricks and studs are fully shown

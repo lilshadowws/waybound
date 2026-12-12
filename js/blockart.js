@@ -752,7 +752,7 @@ const TEXTURE_OPTS = {
 // Texture size in texels (width, height) by painter; everything else is 16 x 16.
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
-  wallneon: [24, 16], wallkart: [20, 16], lwall: [32, 16], lmosaic: [64, 64], lmosaicp: [64, 64],
+  wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lmosaic: [64, 64], lmosaicp: [64, 64],
   gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], kartwall: [20, 16],
 };
 
