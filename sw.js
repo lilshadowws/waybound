@@ -1,12 +1,14 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v28';
+const VERSION = 'wb-v29';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/meters.js', 'js/hazicons.js',
+  'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/meters.js', 'js/hazicons.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png',
 ];
 const TILE_CACHE = 'wb-tiles';
-const TILE_LIMIT = 1500;
+const TILE_LIMIT = 4000;
+const SAVED_CACHE = 'wb-saved-tiles'; // the area saved on purpose (js/offline.js), never trimmed
+const STATIC_CACHE = 'wb-map-static'; // fonts, icons and tile index
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -14,7 +16,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((k) => k !== VERSION && k !== TILE_CACHE).map((k) => caches.delete(k)),
+    keys.filter((k) => k !== VERSION && k !== TILE_CACHE && k !== SAVED_CACHE && k !== STATIC_CACHE).map((k) => caches.delete(k)),
   )).then(() => self.clients.claim()));
 });
 
@@ -36,15 +38,30 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Map tiles, fonts and icons: cache first, refresh in the background.
   if (url.hostname === 'tiles.openfreemap.org') {
-    e.respondWith(caches.open(TILE_CACHE).then(async (cache) => {
-      const hit = await cache.match(e.request);
-      const net = fetch(e.request).then((res) => {
-        if (res.ok) { cache.put(e.request, res.clone()); trim(cache); }
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    }));
+    const isTile = /\/\d+\/\d+\/\d+(\.\w+)?$/.test(url.pathname) && !url.pathname.startsWith('/fonts/') && !url.pathname.startsWith('/sprites/');
+    e.respondWith(isTile ? tile(e.request) : support(e.request));
   }
 });
+
+// Map tiles: the saved area first, then tiles seen before, then the network (kept for next time).
+async function tile(req) {
+  const saved = await caches.open(SAVED_CACHE).then((c) => c.match(req)).catch(() => null);
+  if (saved) return saved;
+  const cache = await caches.open(TILE_CACHE);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) { cache.put(req, res.clone()); trim(cache); }
+  return res;
+}
+
+// Fonts, icons and the tile index: cache first so a weak connection never stalls the map; refreshed in the background.
+async function support(req) {
+  const saved = await caches.open(SAVED_CACHE).then((c) => c.match(req)).catch(() => null);
+  const cache = await caches.open(STATIC_CACHE);
+  const hit = saved || await cache.match(req);
+  const net = fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; });
+  if (hit) { net.catch(() => {}); return hit; }
+  return net;
+}

@@ -36,8 +36,27 @@ export function iconHtml(type, size = 34) {
   return `<img class="hz-img" width="${size}" height="${size}" alt="" src="${hazardURL(getLook(), type, TYPES[type].icon)}">`;
 }
 
+// Community reports are kept on the phone too, so the cameras and police you
+// last saw are still shown when the connection drops or the app starts offline.
+const REPORTS_KEY = 'wb.reports';
+let saveTimer = 0;
+function saveReports() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(REPORTS_KEY, JSON.stringify({ t: Date.now(), reports: [...state.reports.values()] })); } catch { /* full */ }
+  }, 1500);
+}
+function restoreReports() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(REPORTS_KEY) || 'null');
+    const now = Date.now();
+    for (const r of saved?.reports || []) if (!state.reports.has(r.id) && isLive(r, now)) state.reports.set(r.id, r);
+  } catch { /* ignore */ }
+}
+
 export function setup(m, hooks) {
   map = m;
+  restoreReports();
   ui = hooks.ui;
   enabled = hooks.enabled;
   osmEnabled = hooks.osmEnabled;
@@ -90,6 +109,7 @@ export function watch(here) {
       dropCell(cell);
       const v = snap.val() || {};
       for (const [id, r] of Object.entries(v)) state.reports.set(id, { id, cell, source: 'user', confirms: {}, gone: {}, ...r });
+      saveReports();
       render();
     }, (err) => console.warn('reports', err.message)));
   }
@@ -97,7 +117,7 @@ export function watch(here) {
 
 export function stopWatching() {
   for (const unsub of subs.values()) unsub();
-  subs.clear(); state.cells = []; state.reports.clear(); render();
+  subs.clear(); state.cells = []; state.reports.clear(); saveReports(); render();
 }
 
 function dropCell(cell) {
@@ -162,37 +182,67 @@ function cleanupOld(cell) {
 
 let osmLoading = false;
 let osmFailedAt = 0;
-export async function loadOsm(here) {
-  if (!osmEnabled() || !here || osmLoading) return;
-  if (Date.now() - osmFailedAt < 5 * 60e3) return; // back off after a failure
-  if (state.osmCenter && distance(state.osmCenter, here) < 8000) return;
-  const cacheKey = `wb.osmcams.${here[1].toFixed(1)},${here[0].toFixed(1)}`;
-  try {
-    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-    if (cached && Date.now() - cached.t < 7 * 24 * 3600e3) {
-      state.osm = cached.cams; state.osmCenter = here; render(); return;
-    }
-  } catch { /* ignore */ }
+const OSM_PREFIX = 'wb.osmcams.';
+
+// A saved set of cameras that covers `here` (any age: an old camera list beats none offline).
+function cachedCams(here, maxAge = Infinity) {
+  let best = null;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key.startsWith(OSM_PREFIX)) continue;
+    try {
+      const e = JSON.parse(localStorage.getItem(key));
+      const c = e.center || key.slice(OSM_PREFIX.length).split(',').reverse().map(Number); // old entries: tenth-degree key
+      const r = e.radiusKm || 20;
+      if (Date.now() - e.t > maxAge || distance(c, here) > r * 0.9 * 1000) continue;
+      if (!best || e.t > best.t) best = { ...e, center: c };
+    } catch { /* ignore */ }
+  }
+  return best;
+}
+
+// Fixed cameras around `here` from OpenStreetMap. `force` (saving an area for offline use) skips the cache.
+export async function loadOsm(here, { force = false, radiusKm = 25 } = {}) {
+  if (!here || osmLoading) return false;
+  if (!force && !osmEnabled()) return false;
+  if (!force && Date.now() - osmFailedAt < 5 * 60e3) { // offline or failing: use what is saved
+    if (!state.osm.length) { const c = cachedCams(here); if (c) { state.osm = c.cams; state.osmCenter = here; render(); } }
+    return false;
+  }
+  if (!force && state.osmCenter && distance(state.osmCenter, here) < 8000) return true;
+  if (!force) {
+    const fresh = cachedCams(here, 7 * 24 * 3600e3);
+    if (fresh) { state.osm = fresh.cams; state.osmCenter = here; render(); return true; }
+  }
   osmLoading = true;
   try {
-    const r = 0.25; // about 25 km around you
+    const r = radiusKm / 111; // degrees of latitude
     const bbox = [here[1] - r, here[0] - r * 1.6, here[1] + r, here[0] + r * 1.6].map((x) => x.toFixed(4)).join(',');
     const query = `[out:json][timeout:20];node["highway"="speed_camera"](${bbox});out body;`;
     const res = await fetch(CONFIG.overpass, { method: 'POST', body: new URLSearchParams({ data: query }) });
     if (!res.ok) throw new Error(`Overpass ${res.status}`);
     const json = await res.json();
-    state.osm = json.elements.filter((e) => e.type === 'node').map((e) => ({
+    const cams = json.elements.filter((e) => e.type === 'node').map((e) => ({
       id: `osm${e.id}`, source: 'osm', type: 'camera', lat: e.lat, lon: e.lon,
       maxspeed: e.tags?.maxspeed || null,
       dir: e.tags?.direction && /^\d+$/.test(e.tags.direction) ? Number(e.tags.direction) : null,
     }));
-    state.osmCenter = here;
-    try { localStorage.setItem(cacheKey, JSON.stringify({ t: Date.now(), cams: state.osm })); } catch { /* full */ }
+    state.osm = cams; state.osmCenter = here;
+    try { localStorage.setItem(`${OSM_PREFIX}${here[1].toFixed(2)},${here[0].toFixed(2)}`, JSON.stringify({ t: Date.now(), center: here, radiusKm, cams })); } catch { /* full */ }
     render();
+    return true;
   } catch (err) {
     osmFailedAt = Date.now();
     console.warn('Speed cameras from OpenStreetMap unavailable:', err.message);
+    const c = cachedCams(here); // fall back to the last list for this area
+    if (c && !state.osm.length) { state.osm = c.cams; state.osmCenter = here; render(); }
+    return false;
   } finally { osmLoading = false; }
+}
+
+// Forget the camera lists kept for offline use.
+export function forgetSavedCameras() {
+  for (const key of Object.keys(localStorage)) if (key.startsWith(OSM_PREFIX)) localStorage.removeItem(key);
 }
 
 // ---------- Map layer ----------

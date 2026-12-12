@@ -8,6 +8,7 @@ import {
 } from './geo.js';
 import * as social from './social.js';
 import * as hazards from './hazards.js';
+import * as offline from './offline.js';
 import * as limits from './limits.js';
 import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
@@ -1302,6 +1303,10 @@ function renderSettings() {
     <div class="setting"><span>Icon matches the map style</span><div class="seg"><button data-homeicon="match" class="${S.homeIcon === 'match' ? 'on' : ''}">On</button><button data-homeicon="${S.homeIcon === 'match' ? 'default' : S.homeIcon}" class="${S.homeIcon === 'match' ? '' : 'on'}">Off</button></div></div>
     <div class="icon-grid">${['default', ...ICON_LOOKS].map((id) => `<button class="icon-pick ${S.homeIcon === id ? 'on' : ''}" data-homeicon="${id}" aria-label="${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].name)}"><img alt="" width="52" height="52" src="${id === 'default' ? 'icons/icon-192.png' : iconUrl(id, 104)}"><span>${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].short)}</span></button>`).join('')}</div>
     <p class="note">The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.</p>
+    <h3>Offline map</h3>
+    <div id="off-info" class="note"></div>
+    <div class="row" id="off-btns"></div>
+    <p class="note">Saves the map, place names and fixed speed cameras around you on this phone, so the map still draws and the cameras still warn with a weak or no connection. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
     <h3>In the car</h3>
     <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
     <h3>About</h3>
@@ -1318,6 +1323,44 @@ function renderSettings() {
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
+  renderOffline();
+}
+
+// Offline map section of the settings (updates its own lines so a running save is not redrawn away).
+let offJob = null, offErr = '';
+function renderOffline() {
+  const infoEl = $('off-info'), btns = $('off-btns');
+  if (!infoEl || !btns) return;
+  const saved = offline.info();
+  if (offJob) {
+    infoEl.textContent = offJob.text;
+    btns.innerHTML = '<button class="btn small" id="off-cancel">Cancel</button>';
+    $('off-cancel').onclick = () => offJob.ctl.abort();
+    return;
+  }
+  infoEl.textContent = offErr || (saved
+    ? `Saved: ${saved.radiusKm} km around ${saved.center[1].toFixed(2)}, ${saved.center[0].toFixed(2)} on ${new Date(saved.t).toLocaleDateString()}.`
+    : 'Nothing saved yet.');
+  const here = S.here || [map.getCenter().lng, map.getCenter().lat];
+  btns.innerHTML = [10, 25].map((km) => `<button class="btn small" data-save="${km}">Save ${km} km around ${S.here ? 'me' : 'the map'}</button>`).join('') + (saved ? '<button class="btn small" id="off-remove">Remove</button>' : '');
+  document.querySelectorAll('[data-save]').forEach((b) => { b.onclick = () => startOfflineSave(here, Number(b.dataset.save)); });
+  if ($('off-remove')) $('off-remove').onclick = async () => { await offline.removeSaved(); renderOffline(); };
+}
+async function startOfflineSave(center, km) {
+  const ctl = new AbortController();
+  offJob = { ctl, text: 'Starting…' }; offErr = '';
+  renderOffline();
+  try {
+    await offline.saveArea(map, center, km, (done, total) => {
+      offJob.text = `Saving the map… ${Math.round((done / total) * 100)}%`;
+      if (S.panel === 'settings') { const el = $('off-info'); if (el) el.textContent = offJob.text; }
+    }, ctl.signal);
+    offJob = null;
+  } catch (err) {
+    offJob = null;
+    if (err.name !== 'AbortError') offErr = 'Could not save: ' + err.message;
+  }
+  if (S.panel === 'settings') renderOffline();
 }
 $('btn-settings').onclick = () => (S.panel === 'settings' ? closeSheet() : renderSettings());
 
