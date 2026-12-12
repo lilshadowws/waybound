@@ -161,20 +161,20 @@ function chevronLosSantos() { // Los Santos: a small green arrow
   return chevron('#2fd35f', '#06220f');
 }
 
-function neonCursor() { // Neon City: a crisp yellow angular arrowhead, dark inlay, cyan light bars, a little wear
-  const HULL = '#0b0f14', YEL = '#fff04c', YEL_HI = '#fffab0';
-  const body = [[0, 1], [-0.78, -0.94], [0, -0.42], [0.78, -0.94]];
-  const rim = [[0, 1.12], [-0.9, -1.04], [0, -0.5], [0.9, -1.04]];
-  const inlay = [[0, -0.02], [-0.3, -0.62], [0, -0.74], [0.3, -0.62]];
+function neonCursor() { // Neon City: a weathered yellow arrowhead, dark inlay, cyan light bars
+  const HULL = '#0b0f14', YEL = '#fff04c';
+  const shape = [[0, 1], [-0.78, -0.94], [0, -0.42], [0.78, -0.94]];
+  const body = round(shape, 0.12), rim = rough(round([[0, 1.1], [-0.9, -1.06], [0, -0.5], [0.9, -1.06]], 0.14), 0.03, 11, 0.09);
+  const inlay = round([[0, -0.02], [-0.3, -0.62], [0, -0.74], [0.3, -0.62]], 0.07);
   return [
     P(rim, 0, 0.12, HULL),
     P(body, 0.12, 0.34, YEL),
-    ...scuffs(body, 4, 3, 0.03, 0.06, 0.34, 0.345, ['#d9b81e', '#c9a817']), // a few worn patches
-    ...scratches(body, 3, 5, 0.22, 0.016, 0.34, 0.352, '#8a6c10'),
-    P([[0, 0.86], [-0.22, 0.3], [0, 0.2]], 0.34, 0.4, YEL_HI),
+    ...scuffs(body, 8, 3, 0.03, 0.07, 0.34, 0.346, ['#d9b81e', '#b99a12', '#8a6c10']), // stains
+    ...scuffs(body, 3, 8, 0.02, 0.04, 0.34, 0.352, ['#2a2208', '#161006']), // dirt and chips
+    ...scratches(body, 3, 5, 0.26, 0.016, 0.34, 0.356, '#3a2f0a'),
     P(inlay, 0.34, 0.44, HULL),
-    P(bar([-0.3, 0.12], [-0.5, -0.54], 0.075), 0.34, 0.5, '#a4fbff'),
-    P(bar([0.3, 0.12], [0.5, -0.54], 0.075), 0.34, 0.5, '#a4fbff'),
+    P(capsule([-0.3, 0.12], [-0.5, -0.54], 0.085), 0.34, 0.5, '#a4fbff'),
+    P(capsule([0.3, 0.12], [0.5, -0.54], 0.085), 0.34, 0.5, '#a4fbff'),
   ];
 }
 
