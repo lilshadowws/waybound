@@ -32,7 +32,7 @@ const store = {
 // State
 // ---------------------------------------------------------------------------
 const S = {
-  look: (() => { const l = store.get('look', 'block'); return isLook(l) ? l : 'block'; })(), // see LOOKS in themes.js
+  look: (() => { const l = store.get('look', 'cyber'); return isLook(l) ? l : 'cyber'; })(), // see LOOKS in themes.js
   themeMode: store.get('themeMode', 'auto'), // 'auto' | 'day' | 'night'
   theme: 'day',                              // effective theme
   buildings3d: store.get('buildings3d', true),
