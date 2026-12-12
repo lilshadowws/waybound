@@ -200,9 +200,9 @@ const SHAPE = {
   la: { inset: 1.0, rise: 0.3, eaves: 0.3, maxSteps: 4, slab: 0.3, box: 2.6, pitchedMax: 12 }, // low roofs, flat towers
   souls: { storey: true, inset: 0.7, rise: 1.2, eaves: 0.4, maxSteps: 10, slab: 0.4, box: 2.6, pitchedMax: 9 }, // steep gabled roofs on huts; everything bigger is a keep or tower with battlements, turrets and spires
   cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
-  west: { storey: true, inset: 0.9, rise: 0.45, eaves: 0.5, maxSteps: 4, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
+  west: { storey: true, inset: 0.45, rise: 0.22, eaves: 0.3, maxSteps: 12, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
   kart: { storey: true, inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 20, parapet: 1.0, parapetKind: 'check' }, // mushroom domes, cone towers, chequered grandstands
-  lego: { storey: true, inset: 1.6, rise: 1.0, eaves: 0.4, maxSteps: 5, slab: 0.4, box: 1.2, pitchedMax: 24 }, // stepped slope bricks, chimneys
+  lego: { storey: true, inset: 0.4, rise: 0.4, eaves: 0.25, maxSteps: 12, slab: 0.4, box: 1.2, pitchedMax: 24 }, // stepped slope bricks, chimneys
 };
 
 // ---- look-specific pieces ---------------------------------------------------
@@ -259,6 +259,26 @@ function disc(ctx, c, R, z0, steps, dz, kind, round) {
     for (let k = 0; k < 16; k++) ring.push([c[0] + Math.cos((k / 16) * 2 * Math.PI) * r, c[1] + Math.sin((k / 16) * 2 * Math.PI) * r]);
     ctx.add(kind, z0 + i * dz, z0 + (i + 1) * dz, [ctx.toLL(close(ring))]);
   }
+}
+
+// Gabled roof on a rectangular building: many thin steps across the short
+// side read as one smooth slope. e is the long edge (the ridge runs along it),
+// L and W the building's length and depth. Returns the ridge height.
+function gable(ctx, e, L, W, { ov, kind, maxH, slope }) {
+  const { add, toLL, top } = ctx;
+  const q = (s0, s1, d0, d1) => [toLL(close(quadOn(e, s0, s1, d0, d1)))];
+  const half = W / 2 + ov;
+  const n = Math.max(4, Math.min(16, Math.round(half / 0.4)));
+  const stepD = half / n;
+  const rise = Math.min(stepD * slope, maxH / n);
+  let z = top;
+  for (let i = 0; i < n; i++) {
+    const d = -ov + stepD * i;
+    if (W - 2 * d < 0.3) break;
+    add(kind, z, z + rise, q(-ov, L + ov, d, W - d));
+    z += rise;
+  }
+  return z - top;
 }
 
 const DECOR = {
@@ -337,20 +357,10 @@ const DECOR = {
     }
     // Gabled roof on rectangular buildings: the ridge runs along the long side.
     if (rect && top <= 12 && area <= 1500 && W >= 4) {
-      const ov = 0.4;
-      add('edge', top, top + 0.3, q(-ov, L + ov, -ov, W + ov));
-      const n = Math.max(2, Math.min(6, Math.round(W / 1.6)));
-      const stepD = (W / 2 + 0.1) / n;
-      let z = top + 0.3;
-      for (let i = 0; i < n; i++) {
-        const d = -0.3 + stepD * i;
-        if (W - 2 * d < 0.4) break;
-        add('tile', z, z + 0.5, q(-ov + 0.1, L + ov - 0.1, d, W - d));
-        z += 0.5;
-      }
+      const hr = gable(ctx, e, L, W, { ov: 0.45, kind: 'tile', maxH: 3.6, slope: 0.62 });
       if (house && h1 > 0.35) { // stone chimney against a gable end
         const m = end.len / 2;
-        add('chim', 0, z + 1.4, [toLL(close(quadOn(end, m - 0.7, m + 0.7, -0.9, 0.3)))]);
+        add('chim', 0, top + hr + 1.2, [toLL(close(quadOn(end, m - 0.7, m + 0.7, -0.9, 0.3)))]);
       }
       return true;
     }
@@ -383,20 +393,25 @@ const DECOR = {
     return false;
   },
 
-  // Brick Town: a chimney built from bricks on many of the houses.
+  // Brick Town: gabled slope-brick roofs on rectangular buildings, with a
+  // brick chimney on many of the houses.
   lego(ctx) {
-    const { add, om, toLL, top, area, c, S, wall, h2, edges, simple } = ctx;
-    if (!simple || !c || top > 24 || !/^(plank|brick)/.test(wall) || h2 > 0.7 || !edges.length) return false;
-    const e = longest(edges);
-    const mid = [e.a[0] + e.ux * e.len / 2, e.a[1] + e.uy * e.len / 2];
-    const p = [c[0] + (mid[0] - c[0]) * 0.5, c[1] + (mid[1] - c[1]) * 0.5];
-    if (!inside(p, om)) return false;
-    const per = ringPerimeter(close(om));
-    const steps = Math.min(S.maxSteps, Math.floor(((2 * area) / per) / S.inset));
-    const roofH = S.eaves + S.rise * (Math.max(1, steps) + 1);
-    const ring = toLL(close([[p[0] - 0.8, p[1] - 0.8], [p[0] + 0.8, p[1] - 0.8], [p[0] + 0.8, p[1] + 0.8], [p[0] - 0.8, p[1] + 0.8]]));
-    add('chim', top, top + roofH * 0.65 + 2.4, [ring]);
-    return false;
+    const { add, toLL, top, area, wall, edges, h2 } = ctx;
+    if (!edges.length || top > 24 || wall === 'hall' || area > 1500) return false;
+    const ei = edges.indexOf(longest(edges));
+    const e = edges[ei], L = e.len;
+    const rect = edges.length === 4 && edges.every((q, i) => {
+      const n = edges[(i + 1) % 4];
+      return Math.abs(q.ux * n.ux + q.uy * n.uy) < 0.3;
+    });
+    const W = rect ? edges[(ei + 1) % 4].len : 0;
+    if (!rect || L < 4 || W < 3) return false;
+    const hr = gable(ctx, e, L, W, { ov: 0.25, kind: ROOF_OF.lego(top, ctx.h2), maxH: 4.2, slope: 1 });
+    if (/^(plank|brick)/.test(wall) && h2 > 0.45 && L > 5) { // brick chimney near the ridge
+      const x = L * (0.2 + 0.2 * ctx.h1), m = W / 2;
+      add('chim', top, top + hr + 1.4, [toLL(close(quadOn(e, x - 0.7, x + 0.7, m - 0.7, m + 0.7)))]);
+    }
+    return true;
   },
 };
 
