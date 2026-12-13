@@ -85,7 +85,8 @@ jobs:
           args=()
           for pair in $COUNTRIES; do
             name="${pair%%:*}"; cc="${pair##*:}"
-            curl -fsSL --retry 3 -o "work/$name.osm.pbf" "https://download.geofabrik.de/europe/$name-latest.osm.pbf"
+            url="https://download.geofabrik.de/europe/$name-latest.osm.pbf"
+            tools/speed-index/download.sh "$url" "work/$name.osm.pbf" "$url.md5"
             osmium tags-filter "work/$name.osm.pbf" -o "work/$name-roads.osm.pbf" \
               w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link
             rm "work/$name.osm.pbf"
