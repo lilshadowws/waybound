@@ -25,6 +25,7 @@ It opens in a **block look** inspired by blocky voxel games (grass, water and pl
 - **Map data**: [OpenFreeMap](https://openfreemap.org/) vector tiles from [OpenStreetMap](https://www.openstreetmap.org/copyright). Free, no API key.
 - **Search**: [Photon](https://photon.komoot.io/) by komoot. Free, no key.
 - **Routing**: [OSRM](https://project-osrm.org/) servers run by FOSSGIS for car, bike and foot; [Transitous](https://transitous.org/) for public transport. Free, no key.
+- **Speed limits**: OpenStreetMap `maxspeed` tags via Overpass, plus a static index of Austria and Germany built monthly from [Geofabrik](https://download.geofabrik.de/) extracts and the Austrian authorities' [GIP](https://www.gip.gv.at/) data (CC BY 4.0), served with the app and saved with an offline area. See `tools/speed-index/README.md`.
 - **Fixed speed cameras**: OpenStreetMap `highway=speed_camera` points via the [Overpass API](https://overpass-api.de/), cached for a week per area. Coverage depends on local mappers: good in much of Austria and Germany, patchy elsewhere.
 - **Friends and parties**: [Firebase](https://firebase.google.com/) Authentication (Google sign-in) and Realtime Database, on the free Spark plan. Firebase SDK bundled in `vendor/firebase/`.
 
@@ -45,7 +46,11 @@ js/brickgrid.js       Brick Town's shared stud grid and brick mosaic (texture an
 js/locmark.js         the 3D "you are here" marker, one design per look, with a heading glow
 js/themes.js          the six game-inspired looks: palettes, walls, labels, menu groups
 js/previews.js        the little scene drawn on each menu tile
-js/limits.js          speed limit of the road you are on (OpenStreetMap)
+js/limits.js          speed limit of the road you are on: merges the sources below
+js/limitrules.js      reading OSM maxspeed tags (zones, country defaults, conditional limits)
+js/speedindex.js      static speed index for Austria and Germany (OSM + GIP), offline too
+js/speedtiles.js      the index's tile format, shared with tools/speed-index/build.mjs
+tools/speed-index/    monthly index build (see its README)
 js/meters.js          the speed limit meter, one shape per look
 js/hazicons.js        speed camera and police icons per look
 js/routing.js         all transport modes, turn instructions

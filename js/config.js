@@ -41,9 +41,13 @@ export const CONFIG = {
   // Transitous: community public transport routing (MOTIS).
   transit: 'https://api.transitous.org/api/',
 
-  // Overpass API: fixed speed cameras mapped in OpenStreetMap.
+  // Overpass API: fixed speed cameras and speed limits mapped in OpenStreetMap.
   overpass: 'https://overpass-api.de/api/interpreter',
   overpassFallback: ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'], // tried when the first fails
+
+  // Static speed index (Austria, Germany): OpenStreetMap limits plus the Austrian GIP limits, built
+  // monthly by .github/workflows/pages.yml and served next to the app. '' switches it off.
+  speedIndex: 'speed-index/',
 
   // Where the map starts before your location is known.
   start: { center: [10.0, 51.0], zoom: 5 },

@@ -1,0 +1,10 @@
+{
+  "attributes": { "id": true },
+  "linear_tags": true,
+  "area_tags": false,
+  "include_tags": [
+    "highway", "maxspeed", "maxspeed:forward", "maxspeed:backward", "maxspeed:type", "source:maxspeed",
+    "zone:maxspeed", "zone:traffic", "maxspeed:conditional", "maxspeed:forward:conditional",
+    "maxspeed:backward:conditional", "maxspeed:advisory"
+  ]
+}
