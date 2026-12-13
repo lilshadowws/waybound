@@ -440,7 +440,9 @@ body.block .road-alert { border-radius: 0; border: 3px solid #000; }
 }
 .toast button { background: transparent; border: 0; color: #8fb4ff; font-weight: 700; cursor: pointer; }
 
-.maplibregl-ctrl-bottom-right { bottom: max(0px, calc(var(--safe-bottom) - 8px)); right: calc(80px + var(--safe-right)); }
+.maplibregl-ctrl-bottom-right { bottom: calc(var(--dock) + var(--safe-bottom)); right: calc(80px + var(--safe-right)); }
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0; } /* sits on the same line as the speed circle and the locate button */
+body.driving .maplibregl-ctrl-scale { display: none; }
 .maplibregl-ctrl-attrib { font-size: 10px; }
 body.night .maplibregl-ctrl-attrib { background: rgba(0,0,0,.5); color: #ccc; }
 body.night .maplibregl-ctrl-attrib a { color: #ddd; }

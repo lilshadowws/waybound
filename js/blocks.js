@@ -425,6 +425,26 @@ const DECOR = {
   },
 };
 
+// The outline moved WALL_INSET metres inwards (lon/lat rings in, lon/lat rings out), or null
+// when it cannot be moved safely (tiny or odd shapes).
+const WALL_INSET = 0.06;
+function wallInset(poly, toM, toLL) {
+  if (poly.length > 30) return null;
+  const rings = poly.map((r, i) => {
+    const m = openRing(toM(r));
+    return (i === 0) === (ringArea(m) > 0) ? m : m.reverse();
+  });
+  if (rings.some((r) => r.length < 3)) return null;
+  const closed = rings.map(close);
+  const out = [];
+  for (const r of rings) {
+    const o = offsetRing(r, WALL_INSET, closed);
+    if (!o) return null;
+    out.push(toLL(close(o)));
+  }
+  return out;
+}
+
 // Builds the block features for one polygon (rings in lon/lat).
 
 // look 'lego+' is Brick Town with raised studs (when zoomed in); plain 'lego'
@@ -542,11 +562,13 @@ export function blockFeatures(poly, props, look = 'block') {
     }
   };
   const h1 = hash01(outer[0][0], outer[0][1], 1), h2 = hash01(outer[0][0], outer[0][1], 2);
-  add((KIND_OF[look] || wallKind)(top, area, h1), base, top, poly);
-
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of outer) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
   const clipped = tileX(minX) !== tileX(maxX) || tileY(minY) !== tileY(maxY);
+  // Neighbouring buildings share their party walls exactly. Two walls in the same place with
+  // different textures fight over the pixel (the windows flicker between them as you pan or
+  // zoom), so each wall sits a few centimetres inside the outline; roofs keep the full outline.
+  add((KIND_OF[look] || wallKind)(top, area, h1), base, top, clipped ? poly : (wallInset(poly, toM, toLL) || poly));
   const simple = poly.length === 1 && !clipped && outer.length <= 40;
   const c = simple ? centroid(om) : null;
 
@@ -651,6 +673,8 @@ export function createBlocks(map, look = () => 'block') {
       const g = f.geometry;
       if (!g) continue;
       const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+      // A building that has parts in the data is drawn from its parts; drawing its outline as well puts two solids in the same place.
+      if (f.properties.hide_3d === true || f.properties.hide_3d === 'true' || f.properties.hide_3d === 1) continue;
       const ph = f.properties.render_height, pm = f.properties.render_min_height;
       for (const poly of polys) {
         const r = poly[0];
