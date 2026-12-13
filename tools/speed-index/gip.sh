@@ -4,7 +4,7 @@
 set -euo pipefail
 url="$1"; out="$2"
 work="$(mktemp -d)"
-curl -fsSL --retry 3 -o "$work/gip.download" "$url"
+"$(dirname "$0")/download.sh" "$url" "$work/gip.download"
 if unzip -tq "$work/gip.download" >/dev/null 2>&1; then
   unzip -q "$work/gip.download" -d "$work/x"
 else
