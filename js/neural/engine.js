@@ -11,23 +11,37 @@ const SIMD = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123
 export const neuralSupported = () => typeof Worker !== 'undefined' && typeof WebAssembly === 'object' && typeof caches !== 'undefined'
   && (() => { try { return WebAssembly.validate(SIMD); } catch { return false; } })();
 
-// 16-bit mono WAV from sentences of float samples.
+// Loudness: every announcement is brought to the same average level (RMS), not the same peak, so a
+// quiet voice and a peaky one sound equally loud. Peaks above 0.8 are rounded off softly instead of clipped.
+const TARGET_RMS = 0.13; // about -18 dBFS, clearly audible over road noise with headroom left
+const softClip = (x) => { const a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.19 * Math.tanh((a - 0.8) / 0.19)); };
+
+// 16-bit mono WAV from sentences of float samples: rumble below 70 Hz removed, level matched,
+// a little silence in front and behind.
 export function wavOf(parts, rate) {
   const lead = Math.round(LEAD * rate), tail = Math.round(TAIL * rate), pause = Math.round(PAUSE * rate);
-  let peak = 0;
-  for (const p of parts) for (let i = 0; i < p.length; i++) { const a = Math.abs(p[i]); if (a > peak) peak = a; }
-  const gain = peak > 0 ? 0.92 / peak : 1; // one level for every announcement
-  const n = lead + parts.reduce((s, p) => s + p.length, 0) + pause * Math.max(0, parts.length - 1) + tail;
+  const a = Math.exp(-2 * Math.PI * 70 / rate); // one-pole high-pass
+  const clean = parts.map((p) => {
+    const y = new Float32Array(p.length);
+    let px = 0, py = 0;
+    for (let i = 0; i < p.length; i++) { const x = p[i]; py = a * (py + x - px); px = x; y[i] = py; }
+    return y;
+  });
+  let sum = 0, count = 0;
+  for (const p of clean) for (let i = 0; i < p.length; i++) { sum += p[i] * p[i]; count++; }
+  const rms = count ? Math.sqrt(sum / count) : 0;
+  const gain = rms > 1e-5 ? Math.min(TARGET_RMS / rms, 30) : 1; // never boost silence-like noise by more than 30x
+  const n = lead + clean.reduce((s, p) => s + p.length, 0) + pause * Math.max(0, clean.length - 1) + tail;
   const buf = new ArrayBuffer(44 + n * 2);
   const v = new DataView(buf);
-  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  const str = (o, s2) => { for (let i = 0; i < s2.length; i++) v.setUint8(o + i, s2.charCodeAt(i)); };
   str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true);
   v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
   v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
   let o = 44 + lead * 2;
-  parts.forEach((p, k) => {
-    for (let i = 0; i < p.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, p[i] * gain)) * 32767, true);
-    if (k < parts.length - 1) o += pause * 2;
+  clean.forEach((p, k) => {
+    for (let i = 0; i < p.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, softClip(p[i] * gain))) * 32767, true);
+    if (k < clean.length - 1) o += pause * 2;
   });
   return { blob: new Blob([buf], { type: 'audio/wav' }), duration: n / rate };
 }

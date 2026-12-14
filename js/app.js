@@ -16,7 +16,7 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
-import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf } from './voice.js';
+import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable } from './voice.js';
 import { createSpeaker } from './speaker.js';
 import { createNeural } from './neural/engine.js';
 import { voicesOf, familyOf } from './neural/catalog.js';
@@ -1137,19 +1137,19 @@ function speakStep(nav, step, dist, key, mark) {
   const l = voiceLang();
   const idx = nav.route.steps.indexOf(step);
   say({
-    id: `${nav.id}:${key}`, text: instruction(step, l, dist, S.imperial), lang: l,
+    id: `${nav.id}:${key}`, text: sayable(instruction(step, l, dist, S.imperial)), lang: l,
     topic: `${nav.id}:${idx}`, group: nav.id, priority: mark === 'last' ? 'urgent' : 'normal',
     isValid: () => navIs(nav)() && nav.step < Math.max(1, idx),
   });
 }
 function speakPhrase(key, nav, priority = 'normal') {
   const l = voiceLang();
-  say({ id: `${nav ? nav.id : 'x'}:${key}`, text: phrase(key, l), lang: l, group: key === 'arrive' ? 'arrive' : nav?.id, priority, isValid: key === 'updated' && nav ? navIs(nav) : undefined });
+  say({ id: `${nav ? nav.id : 'x'}:${key}`, text: sayable(phrase(key, l)), lang: l, group: key === 'arrive' ? 'arrive' : nav?.id, priority, isValid: key === 'updated' && nav ? navIs(nav) : undefined });
 }
 // Hazard warnings go next in line, but never cut off a sentence that is being spoken.
 function speakHazard(type) {
   const l = voiceLang();
-  say({ id: `hz:${l}:${type}`, ttl: 15000, text: hazardSpeech(type, l), lang: l, priority: 'high', maxAge: 8000 });
+  say({ id: `hz:${l}:${type}`, ttl: 15000, text: sayable(hazardSpeech(type, l)), lang: l, priority: 'high', maxAge: 8000 });
 }
 // Get the natural voice ready (loads the model), so the first sentence of a trip is not waiting for it.
 function warmVoice() { if (S.voice) neural.warm(voiceLang()).catch(() => {}); }
@@ -1304,7 +1304,7 @@ async function navUpdate() {
 
   const marks = n.mode === 'car' ? [800, 250, 40] : [150, 30];
   const lastMark = marks[marks.length - 1];
-  const textFor = (m) => instruction(next, voiceLang(), m === lastMark ? null : m, S.imperial);
+  const textFor = (m) => sayable(instruction(next, voiceLang(), m === lastMark ? null : m, S.imperial));
   const arriving = next.maneuver?.type === 'arrive'; // "You have arrived" is said once, on arrival, not at every distance
   for (const m of marks) {
     const key = `${i + 1}:${m}`;
@@ -1718,7 +1718,7 @@ function renderSettings(page = S.setPage || 'home') {
   document.querySelectorAll('[data-drivenow]').forEach((b) => { b.onclick = () => { if (b.dataset.drivenow === '1') { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast('Waiting for your location…'); return; } endDrive(true); renderSettings(); }; });
   document.querySelectorAll('[data-autostart]').forEach((b) => { b.onclick = () => { S.autoStart = b.dataset.autostart === '1'; store.set('autoStart', S.autoStart); if (!S.autoStart) cancelAutoStart(); renderSettings(); }; });
   document.querySelectorAll('[data-vlang]').forEach((b) => { b.onclick = () => { S.voiceLang = b.dataset.vlang; store.set('voiceLang', S.voiceLang); if (S.voiceLang === 'auto') refreshVoiceLang(); renderSettings(); }; });
-  if ($('voice-test')) $('voice-test').onclick = async () => { const l = voiceLang(); await neural.unlock(); say({ id: 'test:' + Date.now(), text: sampleOf(l), lang: l, priority: 'urgent' }, true); };
+  if ($('voice-test')) $('voice-test').onclick = async () => { const l = voiceLang(); await neural.unlock(); say({ id: 'test:' + Date.now(), text: sayable(sampleOf(l)), lang: l, priority: 'urgent' }, true); };
   if (page === 'voice') renderNaturalVoices();
   document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast('Close and reopen the app to apply.'); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });

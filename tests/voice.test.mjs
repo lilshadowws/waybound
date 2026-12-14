@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hazardSpeech, LANGS, chooseLang, deviceLang, distanceWords, stepSpeech, instruction, pickVoice } from '../js/voice.js';
+import { hazardSpeech, LANGS, chooseLang, deviceLang, distanceWords, stepSpeech, instruction, pickVoice, sayable } from '../js/voice.js';
 
 const turn = (type, modifier, name = '', extra = {}) => ({ maneuver: { type, modifier, ...extra }, name });
 
@@ -36,11 +36,31 @@ for (const l of LANGS) {
   assert.ok(/300/.test(full) && !/[{}]/.test(full), `${l.id}: ${full}`);
 }
 
-// Wording and regional variants
-assert.equal(stepSpeech(turn('turn', 'left', 'Park Ave'), 'en-US'), 'Turn left onto Park Ave');
-assert.equal(instruction(turn('turn', 'right', 'Main St'), 'en-US', 250, false), 'In 250 meters, Turn right onto Main St');
-assert.equal(stepSpeech(turn('turn', 'left', 'Hauptstraße'), 'de-DE'), 'Links abbiegen auf Hauptstraße');
-assert.equal(stepSpeech(turn('roundabout', 'right', '', { exit: 2 }), 'de-DE'), 'Nehmen Sie im Kreisverkehr die zweite Ausfahrt');
+// Wording
+const say = (type, mod, name, lang, extra) => stepSpeech(turn(type, mod, name, extra), lang);
+assert.equal(say('turn', 'left', 'Park Ave', 'en-US'), 'Turn left onto Park Avenue');
+assert.equal(instruction(turn('turn', 'right', 'Main St'), 'en-US', 250, false), 'In 250 meters, turn right onto Main Street');
+assert.equal(say('roundabout', 'right', 'Ring Rd', 'en-US', { exit: 2 }), 'At the roundabout, take the second exit onto Ring Road');
+assert.equal(say('turn', 'right', 'I-95', 'en-US'), 'Turn right onto Interstate 95');
+assert.equal(say('depart', 'straight', 'St Paul’s Road', 'en-US'), 'Head out on Saint Paul’s Road');
+// German: infinitive instructions, the right article, no name in the roundabout
+assert.equal(say('turn', 'left', 'Hauptstr.', 'de-DE'), 'Links abbiegen auf die Hauptstraße');
+assert.match(say('turn', 'right', 'Dr.-Karl-Renner-Ring', 'de-DE'), /Doktor-Karl-Renner-Ring/);
+assert.equal(say('turn', 'right', 'Kärntner Ring', 'de-DE'), 'Rechts abbiegen auf den Kärntner Ring');
+assert.equal(say('turn', 'right', 'A1', 'de-DE'), 'Rechts abbiegen auf die A 1');
+assert.equal(say('continue', 'straight', 'Mariahilfer Straße', 'de-DE'), 'Weiter auf der Mariahilfer Straße');
+assert.equal(say('turn', 'left', 'Am Graben', 'de-DE'), 'Links abbiegen, Am Graben');
+assert.equal(say('roundabout', 'right', 'Ringstraße', 'de-DE', { exit: 2 }), 'Im Kreisverkehr die zweite Ausfahrt nehmen');
+assert.equal(instruction(turn('turn', 'right', 'Bahnhofplatz'), 'de-DE', 300, false), 'In 300 Metern rechts abbiegen auf den Bahnhofplatz');
+assert.equal(instruction(turn('end of road', 'left', 'Lange Gasse'), 'de-DE', null, false), 'Am Ende der Straße links abbiegen auf die Lange Gasse');
+// French, Spanish, Dutch: the article; Polish and Czech: the name stays as it is, no wrong case
+assert.equal(say('turn', 'right', 'Rue de la Paix', 'fr-FR'), 'Tournez à droite sur la rue de la Paix');
+assert.equal(say('turn', 'right', 'Avenue Foch', 'fr-FR'), 'Tournez à droite sur l’avenue Foch');
+assert.equal(say('turn', 'right', 'Calle Mayor', 'es-ES'), 'Gire a la derecha por la calle Mayor');
+assert.equal(say('turn', 'right', 'Hoofdstraat', 'nl-NL'), 'Sla rechtsaf naar de Hoofdstraat');
+assert.equal(say('turn', 'right', 'ul. Główna', 'pl-PL'), 'Skręć w prawo, ulica Główna');
+assert.equal(sayable('In 300 meters, turn left'), 'In 300 meters, turn left.');
+assert.equal(sayable('Done!'), 'Done!');
 
 // Distances
 assert.equal(distanceWords(38, false, 'en-US'), '40 meters');
