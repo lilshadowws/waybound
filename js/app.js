@@ -812,6 +812,7 @@ const MODE_ORDER = ['car', 'transit', 'bike', 'foot'];
 function directions(dest = S.place) {
   if (!dest) return;
   S.place = dest;
+  warmVoice(); // load the natural voice while the routes are being chosen, so the first sentence is ready
   let from = S.here;
   if (!from) {
     startGeolocation();
