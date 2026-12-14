@@ -35,25 +35,6 @@ const DE = {
   sample: 'In 300 Metern rechts abbiegen auf Hauptstraße',
 };
 
-// Austrian: "Servus", motorway exits are Abfahrten, a few friendlier phrases.
-const DE_AT = {
-  ...DE,
-  depart: 'Los geht’s', arrive: 'Sie sind am Ziel. Servus!', offramp: 'Nehmen Sie die Abfahrt',
-  keepstraight: 'Immer geradeaus', straight: 'Immer geradeaus', uturn: 'Wenden Sie bitte, sobald es möglich ist',
-  merge: 'Bitte einordnen', in: 'In {d}: {t}', updated: 'Route neu berechnet',
-  sample: 'In 300 Metern rechts abbiegen auf die Hauptstraße. Servus!',
-};
-
-// Swiss: ss instead of ß, Kreisel, Einfahrt, "Merci vilmal".
-const DE_CH = {
-  ...DE,
-  depart: 'Es geht los', arrive: 'Sie sind am Ziel. Merci vilmal!', round: 'Fahren Sie in den Kreisel',
-  roundExit: 'Nehmen Sie im Kreisel die {o} Ausfahrt', exitRound: 'Verlassen Sie den Kreisel',
-  ramp: 'Nehmen Sie die Einfahrt', endroad: 'Am Ende der Strasse {t}', uturn: 'Wenden, wenn möglich',
-  merge: 'Einspuren', in: 'In {d}: {t}', updated: 'Route neu berechnet',
-  sample: 'In 300 Metern rechts abbiegen auf die Hauptstrasse. Merci vilmal!',
-};
-
 const FR = {
   left: 'Tournez à gauche', right: 'Tournez à droite', 'slight left': 'Tournez légèrement à gauche', 'slight right': 'Tournez légèrement à droite',
   'sharp left': 'Tournez franchement à gauche', 'sharp right': 'Tournez franchement à droite', straight: 'Continuez tout droit', uturn: 'Faites demi-tour',
@@ -162,8 +143,6 @@ const CS = {
 // Alerts for reported and fixed speed traps: "<what> ahead".
 EN.hz = { police: 'Police ahead', mobile: 'Mobile speed camera ahead', camera: 'Fixed speed camera ahead' };
 DE.hz = { police: 'Polizei voraus', mobile: 'Mobile Radarkontrolle voraus', camera: 'Fester Blitzer voraus' };
-DE_AT.hz = { police: 'Polizeikontrolle voraus', mobile: 'Radarkontrolle voraus', camera: 'Radarbox voraus' };
-DE_CH.hz = { police: 'Polizei voraus', mobile: 'Mobiles Radar voraus', camera: 'Fixes Radar voraus' };
 FR.hz = { police: 'Police devant', mobile: 'Radar mobile devant', camera: 'Radar fixe devant' };
 ES.hz = { police: 'Policía adelante', mobile: 'Radar móvil adelante', camera: 'Radar fijo adelante' };
 IT.hz = { police: 'Polizia più avanti', mobile: 'Autovelox mobile più avanti', camera: 'Autovelox fisso più avanti' };
@@ -177,8 +156,6 @@ export const LANGS = [
   { id: 'en-US', name: 'English (US)', speech: 'en-US', t: EN },
   { id: 'en-GB', name: 'English (UK)', speech: 'en-GB', t: EN },
   { id: 'de-DE', name: 'Deutsch', speech: 'de-DE', t: DE },
-  { id: 'de-AT', name: 'Deutsch (Österreich)', speech: 'de-AT', t: DE_AT },
-  { id: 'de-CH', name: 'Deutsch (Schweiz)', speech: 'de-CH', t: DE_CH },
   { id: 'fr-FR', name: 'Français', speech: 'fr-FR', t: FR },
   { id: 'es-ES', name: 'Español', speech: 'es-ES', t: ES },
   { id: 'it-IT', name: 'Italiano', speech: 'it-IT', t: IT },
@@ -191,13 +168,13 @@ const byId = (id) => LANGS.find((l) => l.id === id) || null;
 
 // Which voice language suits a country (ISO 3166-1 alpha-2). Unknown countries: the phone's language.
 const BY_COUNTRY = {
-  AT: 'de-AT', CH: 'de-CH', LI: 'de-CH', DE: 'de-DE', LU: 'de-DE',
+  AT: 'de-DE', CH: 'de-DE', LI: 'de-DE', DE: 'de-DE', LU: 'de-DE',
   FR: 'fr-FR', MC: 'fr-FR', ES: 'es-ES', AD: 'es-ES', MX: 'es-ES', AR: 'es-ES', CO: 'es-ES', CL: 'es-ES', PE: 'es-ES',
   IT: 'it-IT', SM: 'it-IT', VA: 'it-IT', NL: 'nl-NL', PT: 'pt-PT', BR: 'pt-PT', PL: 'pl-PL', CZ: 'cs-CZ',
   GB: 'en-GB', IE: 'en-GB', US: 'en-US', CA: 'en-US', AU: 'en-GB', NZ: 'en-GB',
 };
 
-// The phone's language as one of ours (a phone set to Austrian German gets Austrian German).
+// The phone's language as one of ours (Austrian and Swiss German phones get German).
 export function deviceLang(tag = (typeof navigator !== 'undefined' && navigator.language) || 'en-US') {
   const t = String(tag).replace('_', '-');
   const exact = LANGS.find((l) => l.id.toLowerCase() === t.toLowerCase());

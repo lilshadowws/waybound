@@ -29,7 +29,7 @@ export const VOICES = [
 
 // Voice language (from voice.js) -> the family of voices that speaks it. Portuguese has no neural voice yet.
 const FAMILY = {
-  'en-US': 'en-US', 'en-GB': 'en-GB', 'de-DE': 'de', 'de-AT': 'de', 'de-CH': 'de', 'fr-FR': 'fr',
+  'en-US': 'en-US', 'en-GB': 'en-GB', 'de-DE': 'de', 'fr-FR': 'fr',
   'es-ES': 'es', 'it-IT': 'it', 'nl-NL': 'nl', 'pl-PL': 'pl', 'cs-CZ': 'cs',
 };
 export const familyOf = (langId) => FAMILY[langId] || null;
