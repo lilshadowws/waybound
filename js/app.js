@@ -1095,7 +1095,7 @@ $('nav-end').onclick = () => { endNav(); clearRoute(); placeMarker.remove(); clo
 $('nav-voice').onclick = () => {
   S.voice = !S.voice; store.set('voice', S.voice);
   $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
-  if (!S.voice) speechSynthesis?.cancel();
+  if (!S.voice) { sayNext = null; sayNow = null; speechSynthesis?.cancel(); }
 };
 
 // The language the voice speaks: your pick, or by the country you are in.
@@ -1104,20 +1104,38 @@ function refreshVoiceLang() {
   if (S.voiceLang !== 'auto') return;
   countryAt(S.here).then(() => { if (S.panel === 'settings') renderSettings(); });
 }
-function speakIn(text, lang) {
+// Speech is queued, never cut off: a new announcement waits for the one still talking (only the newest
+// waiting one is kept). Urgent ones (speed trap alerts) interrupt. The utterance is kept in a variable
+// while it speaks, because Safari can drop one that nothing refers to and stop mid-word.
+let sayNow = null, sayNext = null, sayUntil = 0;
+function playUtterance(u) {
+  sayNow = u;
+  sayUntil = Date.now() + 15000; // if the end event never comes, carry on after this
+  const done = () => {
+    if (sayNow !== u) return;
+    sayNow = null;
+    if (sayNext) { const n = sayNext; sayNext = null; setTimeout(() => playUtterance(n), 120); }
+  };
+  u.onend = done; u.onerror = done;
+  speechSynthesis.speak(u);
+}
+function speakIn(text, lang, urgent = false) {
   if (!S.voice || !text || !('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(text);
   const tag = speechTag(lang);
-  u.lang = tag;
   const v = pickVoice(tag, speechSynthesis.getVoices());
   if (v) u.voice = v;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(u);
+  u.lang = v ? v.lang : tag.split('-')[0]; // the voice's own language, so no regional tag the phone cannot do
+  u.rate = 1; u.pitch = 1; u.volume = 1;
+  if (urgent) { sayNext = null; sayNow = null; speechSynthesis.cancel(); setTimeout(() => playUtterance(u), 80); return; }
+  if (sayNow && Date.now() < sayUntil) { sayNext = u; return; }
+  if (speechSynthesis.paused) speechSynthesis.resume();
+  playUtterance(u);
 }
 // A step, with its distance when announced ahead ("In 300 meters, turn right onto …").
 function speakStep(step, dist) { const l = voiceLang(); speakIn(instruction(step, l, dist, S.imperial), l); }
 function speakPhrase(key) { const l = voiceLang(); speakIn(phrase(key, l), l); }
-function speakHazard(type) { const l = voiceLang(); speakIn(hazardSpeech(type, l), l); }
+function speakHazard(type) { const l = voiceLang(); speakIn(hazardSpeech(type, l), l, true); }
 
 // Banner while travelling by public transport: the street-by-street walking steps, or the vehicle to take.
 function transitBanner(n) {

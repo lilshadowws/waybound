@@ -63,4 +63,9 @@ assert.equal(pickVoice('de-CH', [v('en-US')]), null);
 assert.equal(pickVoice('en_GB', [v('en-GB'), v('en-US')]).lang, 'en-GB');
 for (const l of LANGS) for (const k of ['police', 'mobile', 'camera']) assert.ok(hazardSpeech(k, l.id), `${l.id} ${k}`);
 assert.equal(hazardSpeech('camera', 'de-CH'), 'Fixes Radar voraus');
+// Joke voices are skipped, natural and on-phone ones win
+const named = (name, lang, local = true) => ({ name, lang, localService: local });
+assert.equal(pickVoice('en-US', [named('Bubbles', 'en-US'), named('Fred', 'en-US'), named('Samantha', 'en-US')]).name, 'Samantha');
+assert.equal(pickVoice('de-DE', [named('Zarvox', 'de-DE'), named('Anna', 'de-DE', false), named('Anna (Enhanced)', 'de-DE')]).name, 'Anna (Enhanced)');
+assert.equal(pickVoice('en-US', [named('Whisper', 'en-US')]), null);
 console.log('voice tests ok');
