@@ -89,7 +89,12 @@ jobs:
             tools/speed-index/download.sh "$url" "work/$name.osm.pbf" "$url.md5"
             osmium tags-filter "work/$name.osm.pbf" -o "work/$name-roads.osm.pbf" \
               w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link
-            rm "work/$name.osm.pbf"
+            # The country's states, for saving one state's limits on the phone
+            osmium tags-filter "work/$name.osm.pbf" -o "work/$name-states.osm.pbf" r/admin_level=4
+            osmium export "work/$name-states.osm.pbf" -c tools/speed-index/regions-export.json \
+              -f geojsonseq --geometry-types=polygon -o - > "work/$name-states.geojsonseq" || echo "::warning::Could not export the states of $name"
+            rm -f "work/$name.osm.pbf" "work/$name-states.osm.pbf"
+            [ -s "work/$name-states.geojsonseq" ] && args+=(--regions "$cc=work/$name-states.geojsonseq")
             osmium export "work/$name-roads.osm.pbf" -c tools/speed-index/osmium-export.json \
               -f geojsonseq --geometry-types=linestring -o - | gzip -1 > "work/$name.geojsonseq.gz"
             rm "work/$name-roads.osm.pbf"

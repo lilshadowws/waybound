@@ -1,0 +1,6 @@
+{
+  "attributes": { "id": true },
+  "linear_tags": false,
+  "area_tags": true,
+  "include_tags": ["boundary", "admin_level", "name", "name:de", "ISO3166-2"]
+}

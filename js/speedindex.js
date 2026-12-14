@@ -10,6 +10,8 @@ import { CONFIG } from './config.js';
 import { Z, tileX, tileY, tileBounds, decodeTile, toWay, SRC_GIP } from './speedtiles.js';
 
 export const CACHE = 'wb-speed-index';
+export const REGION_CACHE = 'wb-speed-regions'; // states saved on purpose (saveRegion), never trimmed
+const REGIONS_KEY = 'wb.speedRegions';
 const KEEP = 300;          // tiles kept in CACHE besides a saved area
 const NEAR_EDGE = 0.003;   // degrees: also load the next tile when this close to an edge (about 200-300 m)
 const RETRY = 10 * 60e3;   // ms before asking again for a tile that failed (a missing tile is final)
@@ -61,7 +63,89 @@ async function loadManifest() {
     manifest = hit ? await hit.json().catch(() => undefined) : undefined;
     return;
   }
-  if (manifest && hasCaches()) caches.open(CACHE).then((c) => c.put(`${baseUrl()}index.json`, new Response(JSON.stringify(manifest)))).catch(() => {});
+  if (manifest && hasCaches()) {
+    // A new month's index: the tiles kept from the old one are thrown away (saved states are kept
+    // until you update them, see regionsSaved).
+    const old = await caches.match(`${baseUrl()}index.json`).then((r) => r && r.json()).catch(() => null);
+    if (old && old.built !== manifest.built) await caches.delete(CACHE).catch(() => {});
+    await caches.open(CACHE).then((c) => c.put(`${baseUrl()}index.json`, new Response(JSON.stringify(manifest)))).catch(() => {});
+  }
+}
+
+// ---- Saving whole states (regions) for offline use ----
+// index.json lists the states ({ id: 'AT-9', name: 'Wien', c: 'AT', tiles, bytes }); regions/<id>.json
+// lists the tiles of one state.
+
+const readSaved = () => { try { return JSON.parse(localStorage.getItem(REGIONS_KEY) || '{}'); } catch { return {}; } };
+const writeSaved = (v) => localStorage.setItem(REGIONS_KEY, JSON.stringify(v));
+
+// The states the index offers, or [] (asks for index.json first when needed).
+export async function regions() {
+  await loadManifest();
+  return manifest?.regions || [];
+}
+
+// Saved states: { id: { name, t, built, tiles, bytes, outdated } }. outdated: a newer index exists.
+export function regionsSaved() {
+  const saved = readSaved();
+  for (const r of Object.values(saved)) r.outdated = !!(manifest && manifest.built && r.built && r.built !== manifest.built);
+  return saved;
+}
+
+const regionListUrl = (id) => `${baseUrl()}regions/${encodeURIComponent(id)}.json`;
+
+// Downloads every tile of a state into REGION_CACHE. onProgress(done, total). Resolves with the
+// saved entry. Also updates a state saved before.
+export async function saveRegion(id, onProgress = () => {}, signal) {
+  if (!hasCaches()) throw new Error('Saving is not supported in this browser');
+  await loadManifest();
+  const reg = manifest?.regions?.find((r) => r.id === id);
+  if (!reg) throw new Error('This area is not in the speed index');
+  navigator.storage?.persist?.().catch(() => {});
+  const cache = await caches.open(REGION_CACHE);
+  const listRes = await fetch(regionListUrl(id), { cache: 'no-cache', signal });
+  if (!listRes.ok) throw new Error(`Speed index ${listRes.status}`);
+  const list = await listRes.json();
+  const queue = list.map(([x, y]) => tileUrl(x, y));
+  const total = queue.length;
+  let done = 0, failed = 0;
+  const worker = async () => {
+    while (queue.length) {
+      if (signal?.aborted) return;
+      const url = queue.shift();
+      try {
+        const res = await fetch(url, { cache: 'no-cache', signal });
+        if (res.ok) await cache.put(url, res); else if (res.status !== 404) failed++;
+      } catch (err) { if (err.name === 'AbortError') return; failed++; }
+      onProgress(++done, total);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  if (failed > total * 0.02) throw new Error(`${failed} of ${total} pieces could not be downloaded; try again`);
+  await cache.put(regionListUrl(id), new Response(JSON.stringify(list)));
+  await cache.put(`${baseUrl()}index.json`, new Response(JSON.stringify(manifest)));
+  // Fresh tiles replace any decoded from an older copy.
+  for (const [x, y] of list) tiles.delete(`${x}/${y}`);
+  const saved = readSaved();
+  saved[id] = { name: reg.name, c: reg.c, t: Date.now(), built: manifest.built, tiles: total, bytes: reg.bytes };
+  writeSaved(saved);
+  return saved[id];
+}
+
+// Removes a saved state, keeping tiles another saved state still needs.
+export async function removeRegion(id) {
+  const saved = readSaved();
+  delete saved[id];
+  writeSaved(saved);
+  if (!hasCaches()) return;
+  const cache = await caches.open(REGION_CACHE);
+  const listOf = async (rid) => { const r = await cache.match(regionListUrl(rid)); return r ? r.json() : []; };
+  const keep = new Set();
+  for (const rid of Object.keys(saved)) for (const [x, y] of await listOf(rid)) keep.add(`${x}/${y}`);
+  for (const [x, y] of await listOf(id)) if (!keep.has(`${x}/${y}`)) await cache.delete(tileUrl(x, y));
+  await cache.delete(regionListUrl(id));
+  if (!Object.keys(saved).length) await caches.delete(REGION_CACHE);
 }
 
 function decode(json, x, y) {
@@ -144,4 +228,5 @@ export async function saveArea(cache, center, radiusKm, signal) {
 
 // For tests.
 export function _reset(m) { tiles.clear(); manifest = m; manifestTry = 0; }
+export const _manifest = () => manifest;
 export function _put(x, y, json) { tiles.set(`${x}/${y}`, decode(json, x, y)); }
