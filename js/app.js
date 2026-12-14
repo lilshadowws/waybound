@@ -10,6 +10,7 @@ import * as social from './social.js';
 import * as hazards from './hazards.js';
 import * as offline from './offline.js';
 import * as limits from './limits.js';
+import * as speedIndex from './speedindex.js';
 import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
@@ -1606,8 +1607,11 @@ function settingsPageHtml(page) {
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
     <p class="note">Saves the map, place names, fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, the cameras still warn and the limit still shows with a weak or no connection. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
+    <h3>Speed limits offline</h3>
+    <p class="note">Saves the speed limits of a whole state on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.</p>
+    <div id="lim-regions" class="lim-regions"><p class="note">Loading the list…</p></div>
     <div class="row"><button class="btn small" id="cache-clear">Clear map cache and reload</button></div>
-    <p class="note">Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area above stays.</p>
+    <p class="note">Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area and saved speed limits above stay.</p>
 `;
     case 'homescreen': return `
     <div class="setting"><span>Solid status bar</span>${switchBtn('solidbar', S.solidBar, 'Solid status bar')}</div>
@@ -1661,15 +1665,59 @@ function renderSettings(page = S.setPage || 'home') {
   if ($('cache-clear')) $('cache-clear').onclick = async () => {
     $('cache-clear').disabled = true; $('cache-clear').textContent = 'Clearing…';
     try {
-      for (const k of await caches.keys()) if (k !== offline.SAVED_CACHE) await caches.delete(k);
+      for (const k of await caches.keys()) if (k !== offline.SAVED_CACHE && k !== speedIndex.REGION_CACHE) await caches.delete(k);
       for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
     } catch { /* nothing to clear here */ }
     location.reload();
   };
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
-  if (page === 'offline') renderOffline();
+  if (page === 'offline') { renderOffline(); renderLimitRegions(); }
   const vv = window.visualViewport;
   if ($('scr-info')) $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}, compass ${compass.heading === null ? (compass.granted ? 'waiting' : 'not allowed yet') : Math.round(compass.heading) + '°'}`;
+}
+
+// "Speed limits offline": one row per state of the speed index, saved ones first.
+let regJob = null, regErr = '';
+const mb = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(b >= 1e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`);
+async function renderLimitRegions() {
+  const box = $('lim-regions');
+  if (!box) return;
+  const list = await speedIndex.regions().catch(() => []);
+  if (!$('lim-regions')) return; // settings closed meanwhile
+  const saved = speedIndex.regionsSaved();
+  if (!list.length && !Object.keys(saved).length) { box.innerHTML = '<p class="note">No list of states available right now (it needs a connection once).</p>'; return; }
+  const rows = list.length ? list : Object.entries(saved).map(([id, r]) => ({ id, name: r.name, c: r.c, bytes: r.bytes }));
+  rows.sort((a, b) => (!!saved[b.id] - !!saved[a.id]) || a.c.localeCompare(b.c) || a.name.localeCompare(b.name));
+  const country = { AT: 'Austria', DE: 'Germany' };
+  box.innerHTML = (regErr ? `<p class="note">${escapeHtml(regErr)}</p>` : '') + rows.map((r) => {
+    const sv = saved[r.id];
+    const busy = regJob && regJob.id === r.id;
+    const state = busy ? escapeHtml(regJob.text) : (sv ? (sv.outdated ? 'Saved, update available' : `Saved ${new Date(sv.t).toLocaleDateString()}`) : mb(r.bytes || 0));
+    const btns = busy ? '<button class="btn small" data-regcancel="1">Cancel</button>'
+      : (sv ? `${sv.outdated ? `<button class="btn small" data-regsave="${escapeHtml(r.id)}">Update</button>` : ''}<button class="btn small" data-regremove="${escapeHtml(r.id)}">Remove</button>`
+        : `<button class="btn small" data-regsave="${escapeHtml(r.id)}"${regJob ? ' disabled' : ''}>Save</button>`);
+    return `<div class="setting lim-region"><span>${escapeHtml(r.name)} <small>${escapeHtml(country[r.c] || r.c)} · <span data-regstate="${escapeHtml(r.id)}">${state}</span></small></span><span class="row">${btns}</span></div>`;
+  }).join('');
+  box.querySelectorAll('[data-regsave]').forEach((b) => { b.onclick = () => startRegionSave(b.dataset.regsave); });
+  box.querySelectorAll('[data-regremove]').forEach((b) => { b.onclick = async () => { await speedIndex.removeRegion(b.dataset.regremove); regErr = ''; renderLimitRegions(); }; });
+  box.querySelectorAll('[data-regcancel]').forEach((b) => { b.onclick = () => regJob?.ctl.abort(); });
+}
+async function startRegionSave(id) {
+  if (regJob) return;
+  const ctl = new AbortController();
+  regJob = { id, ctl, text: 'Starting…' }; regErr = '';
+  renderLimitRegions();
+  try {
+    await speedIndex.saveRegion(id, (done, total) => {
+      regJob.text = `Saving… ${Math.round((done / total) * 100)}%`;
+      const el = document.querySelector(`[data-regstate="${CSS.escape(id)}"]`);
+      if (el) el.textContent = regJob.text;
+    }, ctl.signal);
+  } catch (err) {
+    if (err.name !== 'AbortError') regErr = 'Could not save: ' + err.message;
+  }
+  regJob = null;
+  if (S.panel === 'settings') renderLimitRegions();
 }
 
 // Offline map section of the settings (updates its own lines so a running save is not redrawn away).
