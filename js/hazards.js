@@ -353,7 +353,7 @@ export function check({ here, course, speed, nav }) {
       state.alertSpots.push({ lon: h.lon, lat: h.lat, t: Date.now() });
       if (!twin) {
         ui.beep();
-        ui.speak(`${TYPES[h.type].label} ahead`);
+        ui.speak(`${TYPES[h.type].label} ahead`, h.type);
       }
     }
     state.active = h;

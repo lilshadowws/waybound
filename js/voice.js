@@ -1,0 +1,291 @@
+// Spoken directions in several languages.
+//
+// Routing gives us OSRM steps (maneuver type, modifier, street name). This turns a step into a spoken
+// sentence in the chosen language, picks the language from the country you are in when set to
+// "Automatic", and finds the best matching voice the phone has.
+//
+// Placeholders in the templates: {n} street name, {o} exit ordinal, {d} distance, {t} the sentence
+// that follows "in 300 metres", {k} a "keep left" phrase.
+
+const EN = {
+  left: 'Turn left', right: 'Turn right', 'slight left': 'Bear left', 'slight right': 'Bear right',
+  'sharp left': 'Turn sharp left', 'sharp right': 'Turn sharp right', straight: 'Go straight', uturn: 'Make a U-turn',
+  keepleft: 'Keep left', keepright: 'Keep right', keepstraight: 'Continue straight',
+  onto: ' onto {n}', on: ' on {n}',
+  depart: 'Head out', arrive: 'You have arrived', round: 'Enter the roundabout',
+  roundExit: 'At the roundabout take the {o} exit', exitRound: 'Exit the roundabout',
+  merge: 'Merge', ramp: 'Take the ramp', offramp: 'Take the exit', fork: 'Keep {k} at the fork',
+  endroad: 'At the end of the road, {t}', cont: 'Continue', in: 'In {d}, {t}', updated: 'Route updated',
+  ord: ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'],
+  unit: { m: (n) => (n === 1 ? 'meter' : 'meters'), km: (n) => (n === 1 ? 'kilometer' : 'kilometers'), ft: () => 'feet', mi: (n) => (n === 1 ? 'mile' : 'miles') },
+  sample: 'In 300 meters, turn right onto Main Street',
+};
+
+const DE = {
+  left: 'Links abbiegen', right: 'Rechts abbiegen', 'slight left': 'Leicht links halten', 'slight right': 'Leicht rechts halten',
+  'sharp left': 'Scharf links abbiegen', 'sharp right': 'Scharf rechts abbiegen', straight: 'Geradeaus weiterfahren', uturn: 'Bitte wenden',
+  keepleft: 'Links halten', keepright: 'Rechts halten', keepstraight: 'Geradeaus weiterfahren',
+  onto: ' auf {n}', on: ' auf {n}',
+  depart: 'Fahren Sie los', arrive: 'Sie haben Ihr Ziel erreicht', round: 'Fahren Sie in den Kreisverkehr',
+  roundExit: 'Nehmen Sie im Kreisverkehr die {o} Ausfahrt', exitRound: 'Verlassen Sie den Kreisverkehr',
+  merge: 'Einfädeln', ramp: 'Nehmen Sie die Auffahrt', offramp: 'Nehmen Sie die Ausfahrt', fork: 'An der Gabelung {k}',
+  endroad: 'Am Ende der Straße {t}', cont: 'Weiter', in: 'In {d} {t}', updated: 'Route aktualisiert',
+  ord: ['', 'erste', 'zweite', 'dritte', 'vierte', 'fünfte', 'sechste', 'siebte', 'achte', 'neunte'],
+  unit: { m: (n) => (n === 1 ? 'Meter' : 'Metern'), km: (n) => (n === 1 ? 'Kilometer' : 'Kilometern') },
+  sample: 'In 300 Metern rechts abbiegen auf Hauptstraße',
+};
+
+// Austrian: "Servus", motorway exits are Abfahrten, a few friendlier phrases.
+const DE_AT = {
+  ...DE,
+  depart: 'Los geht’s', arrive: 'Sie sind am Ziel. Servus!', offramp: 'Nehmen Sie die Abfahrt',
+  keepstraight: 'Immer geradeaus', straight: 'Immer geradeaus', uturn: 'Wenden Sie bitte, sobald es möglich ist',
+  merge: 'Bitte einordnen', in: 'In {d}: {t}', updated: 'Route neu berechnet',
+  sample: 'In 300 Metern rechts abbiegen auf die Hauptstraße. Servus!',
+};
+
+// Swiss: ss instead of ß, Kreisel, Einfahrt, "Merci vilmal".
+const DE_CH = {
+  ...DE,
+  depart: 'Es geht los', arrive: 'Sie sind am Ziel. Merci vilmal!', round: 'Fahren Sie in den Kreisel',
+  roundExit: 'Nehmen Sie im Kreisel die {o} Ausfahrt', exitRound: 'Verlassen Sie den Kreisel',
+  ramp: 'Nehmen Sie die Einfahrt', endroad: 'Am Ende der Strasse {t}', uturn: 'Wenden, wenn möglich',
+  merge: 'Einspuren', in: 'In {d}: {t}', updated: 'Route neu berechnet',
+  sample: 'In 300 Metern rechts abbiegen auf die Hauptstrasse. Merci vilmal!',
+};
+
+const FR = {
+  left: 'Tournez à gauche', right: 'Tournez à droite', 'slight left': 'Tournez légèrement à gauche', 'slight right': 'Tournez légèrement à droite',
+  'sharp left': 'Tournez franchement à gauche', 'sharp right': 'Tournez franchement à droite', straight: 'Continuez tout droit', uturn: 'Faites demi-tour',
+  keepleft: 'Restez à gauche', keepright: 'Restez à droite', keepstraight: 'Continuez tout droit',
+  onto: ' sur {n}', on: ' sur {n}',
+  depart: 'Démarrez', arrive: 'Vous êtes arrivé', round: 'Entrez dans le rond-point',
+  roundExit: 'Au rond-point, prenez la {o} sortie', exitRound: 'Sortez du rond-point',
+  merge: 'Insérez-vous', ramp: 'Prenez la bretelle', offramp: 'Prenez la sortie', fork: 'À la bifurcation, {k}',
+  endroad: 'Au bout de la route, {t}', cont: 'Continuez', in: 'Dans {d}, {t}', updated: 'Itinéraire mis à jour',
+  ord: ['', 'première', 'deuxième', 'troisième', 'quatrième', 'cinquième', 'sixième', 'septième', 'huitième', 'neuvième'],
+  unit: { m: (n) => (n === 1 ? 'mètre' : 'mètres'), km: (n) => (n === 1 ? 'kilomètre' : 'kilomètres') },
+  sample: 'Dans 300 mètres, tournez à droite sur la rue principale',
+};
+
+const ES = {
+  left: 'Gire a la izquierda', right: 'Gire a la derecha', 'slight left': 'Gire ligeramente a la izquierda', 'slight right': 'Gire ligeramente a la derecha',
+  'sharp left': 'Gire bruscamente a la izquierda', 'sharp right': 'Gire bruscamente a la derecha', straight: 'Siga recto', uturn: 'Haga un cambio de sentido',
+  keepleft: 'Manténgase a la izquierda', keepright: 'Manténgase a la derecha', keepstraight: 'Siga recto',
+  onto: ' por {n}', on: ' por {n}',
+  depart: 'Comience el recorrido', arrive: 'Ha llegado a su destino', round: 'Entre en la rotonda',
+  roundExit: 'En la rotonda, tome la {o} salida', exitRound: 'Salga de la rotonda',
+  merge: 'Incorpórese', ramp: 'Tome la rampa', offramp: 'Tome la salida', fork: 'En la bifurcación, {k}',
+  endroad: 'Al final de la calle, {t}', cont: 'Continúe', in: 'En {d}, {t}', updated: 'Ruta actualizada',
+  ord: ['', 'primera', 'segunda', 'tercera', 'cuarta', 'quinta', 'sexta', 'séptima', 'octava', 'novena'],
+  unit: { m: (n) => (n === 1 ? 'metro' : 'metros'), km: (n) => (n === 1 ? 'kilómetro' : 'kilómetros') },
+  sample: 'En 300 metros, gire a la derecha por la calle Mayor',
+};
+
+const IT = {
+  left: 'Svolta a sinistra', right: 'Svolta a destra', 'slight left': 'Svolta leggermente a sinistra', 'slight right': 'Svolta leggermente a destra',
+  'sharp left': 'Svolta decisamente a sinistra', 'sharp right': 'Svolta decisamente a destra', straight: 'Prosegui dritto', uturn: 'Fai inversione a U',
+  keepleft: 'Mantieni la sinistra', keepright: 'Mantieni la destra', keepstraight: 'Prosegui dritto',
+  onto: ' su {n}', on: ' su {n}',
+  depart: 'Parti', arrive: 'Sei arrivato a destinazione', round: 'Entra nella rotonda',
+  roundExit: 'Alla rotonda prendi la {o} uscita', exitRound: 'Esci dalla rotonda',
+  merge: 'Immettiti', ramp: 'Prendi la rampa', offramp: 'Prendi l’uscita', fork: 'Al bivio, {k}',
+  endroad: 'Alla fine della strada, {t}', cont: 'Continua', in: 'Tra {d}, {t}', updated: 'Percorso aggiornato',
+  ord: ['', 'prima', 'seconda', 'terza', 'quarta', 'quinta', 'sesta', 'settima', 'ottava', 'nona'],
+  unit: { m: (n) => (n === 1 ? 'metro' : 'metri'), km: (n) => (n === 1 ? 'chilometro' : 'chilometri') },
+  sample: 'Tra 300 metri, svolta a destra su via Roma',
+};
+
+const NL = {
+  left: 'Sla linksaf', right: 'Sla rechtsaf', 'slight left': 'Sla iets linksaf', 'slight right': 'Sla iets rechtsaf',
+  'sharp left': 'Sla scherp linksaf', 'sharp right': 'Sla scherp rechtsaf', straight: 'Ga rechtdoor', uturn: 'Keer om',
+  keepleft: 'Houd links aan', keepright: 'Houd rechts aan', keepstraight: 'Ga rechtdoor',
+  onto: ' naar {n}', on: ' op {n}',
+  depart: 'Vertrek', arrive: 'U bent gearriveerd', round: 'Ga de rotonde op',
+  roundExit: 'Neem op de rotonde de {o} afslag', exitRound: 'Verlaat de rotonde',
+  merge: 'Voeg in', ramp: 'Neem de oprit', offramp: 'Neem de afslag', fork: 'Bij de splitsing, {k}',
+  endroad: 'Aan het einde van de weg, {t}', cont: 'Ga verder', in: 'Over {d}, {t}', updated: 'Route bijgewerkt',
+  ord: ['', 'eerste', 'tweede', 'derde', 'vierde', 'vijfde', 'zesde', 'zevende', 'achtste', 'negende'],
+  unit: { m: () => 'meter', km: () => 'kilometer' },
+  sample: 'Over 300 meter, sla rechtsaf naar de Hoofdstraat',
+};
+
+const PT = {
+  left: 'Vire à esquerda', right: 'Vire à direita', 'slight left': 'Vire ligeiramente à esquerda', 'slight right': 'Vire ligeiramente à direita',
+  'sharp left': 'Vire acentuadamente à esquerda', 'sharp right': 'Vire acentuadamente à direita', straight: 'Siga em frente', uturn: 'Faça o retorno',
+  keepleft: 'Mantenha-se à esquerda', keepright: 'Mantenha-se à direita', keepstraight: 'Siga em frente',
+  onto: ' para {n}', on: ' em {n}',
+  depart: 'Inicie o trajeto', arrive: 'Chegou ao seu destino', round: 'Entre na rotunda',
+  roundExit: 'Na rotunda, pegue a {o} saída', exitRound: 'Saia da rotunda',
+  merge: 'Incorpore-se', ramp: 'Pegue a rampa', offramp: 'Pegue a saída', fork: 'Na bifurcação, {k}',
+  endroad: 'No fim da rua, {t}', cont: 'Continue', in: 'Em {d}, {t}', updated: 'Rota atualizada',
+  ord: ['', 'primeira', 'segunda', 'terceira', 'quarta', 'quinta', 'sexta', 'sétima', 'oitava', 'nona'],
+  unit: { m: (n) => (n === 1 ? 'metro' : 'metros'), km: (n) => (n === 1 ? 'quilómetro' : 'quilómetros') },
+  sample: 'Em 300 metros, vire à direita para a Rua Principal',
+};
+
+const PL = {
+  left: 'Skręć w lewo', right: 'Skręć w prawo', 'slight left': 'Skręć lekko w lewo', 'slight right': 'Skręć lekko w prawo',
+  'sharp left': 'Skręć ostro w lewo', 'sharp right': 'Skręć ostro w prawo', straight: 'Jedź prosto', uturn: 'Zawróć',
+  keepleft: 'Trzymaj się lewej strony', keepright: 'Trzymaj się prawej strony', keepstraight: 'Jedź prosto',
+  onto: ' w {n}', on: ' na {n}',
+  depart: 'Ruszaj', arrive: 'Dotarłeś do celu', round: 'Wjedź na rondo',
+  roundExit: 'Na rondzie zjedź {o} zjazdem', exitRound: 'Zjedź z ronda',
+  merge: 'Włącz się do ruchu', ramp: 'Wjedź na rampę', offramp: 'Skorzystaj ze zjazdu', fork: 'Na rozwidleniu, {k}',
+  endroad: 'Na końcu drogi, {t}', cont: 'Jedź dalej', in: 'Za {d}, {t}', updated: 'Trasa zaktualizowana',
+  ord: ['', 'pierwszym', 'drugim', 'trzecim', 'czwartym', 'piątym', 'szóstym', 'siódmym', 'ósmym', 'dziewiątym'],
+  unit: {
+    m: (n) => (n === 1 ? 'metr' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'metry' : 'metrów'),
+    km: (n) => (n === 1 ? 'kilometr' : Number.isInteger(n) ? (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'kilometry' : 'kilometrów') : 'kilometra'),
+  },
+  sample: 'Za 300 metrów, skręć w prawo w ulicę Główną',
+};
+
+const CS = {
+  left: 'Odbočte doleva', right: 'Odbočte doprava', 'slight left': 'Odbočte mírně doleva', 'slight right': 'Odbočte mírně doprava',
+  'sharp left': 'Odbočte ostře doleva', 'sharp right': 'Odbočte ostře doprava', straight: 'Jeďte rovně', uturn: 'Otočte se',
+  keepleft: 'Držte se vlevo', keepright: 'Držte se vpravo', keepstraight: 'Pokračujte rovně',
+  onto: ' na {n}', on: ' po {n}',
+  depart: 'Vyjeďte', arrive: 'Dorazili jste do cíle', round: 'Vjeďte na kruhový objezd',
+  roundExit: 'Na kruhovém objezdu vyjeďte {o} výjezdem', exitRound: 'Opusťte kruhový objezd',
+  merge: 'Zařaďte se', ramp: 'Najeďte na nájezd', offramp: 'Použijte výjezd', fork: 'Na rozcestí, {k}',
+  endroad: 'Na konci silnice, {t}', cont: 'Pokračujte', in: 'Za {d}, {t}', updated: 'Trasa aktualizována',
+  ord: ['', 'prvním', 'druhým', 'třetím', 'čtvrtým', 'pátým', 'šestým', 'sedmým', 'osmým', 'devátým'],
+  unit: {
+    m: (n) => (n === 1 ? 'metr' : n >= 2 && n <= 4 ? 'metry' : 'metrů'),
+    km: (n) => (n === 1 ? 'kilometr' : Number.isInteger(n) ? (n >= 2 && n <= 4 ? 'kilometry' : 'kilometrů') : 'kilometru'),
+  },
+  sample: 'Za 300 metrů odbočte doprava na Hlavní ulici',
+};
+
+
+// Alerts for reported and fixed speed traps: "<what> ahead".
+EN.hz = { police: 'Police ahead', mobile: 'Mobile speed camera ahead', camera: 'Fixed speed camera ahead' };
+DE.hz = { police: 'Polizei voraus', mobile: 'Mobile Radarkontrolle voraus', camera: 'Fester Blitzer voraus' };
+DE_AT.hz = { police: 'Polizeikontrolle voraus', mobile: 'Radarkontrolle voraus', camera: 'Radarbox voraus' };
+DE_CH.hz = { police: 'Polizei voraus', mobile: 'Mobiles Radar voraus', camera: 'Fixes Radar voraus' };
+FR.hz = { police: 'Police devant', mobile: 'Radar mobile devant', camera: 'Radar fixe devant' };
+ES.hz = { police: 'Policía adelante', mobile: 'Radar móvil adelante', camera: 'Radar fijo adelante' };
+IT.hz = { police: 'Polizia più avanti', mobile: 'Autovelox mobile più avanti', camera: 'Autovelox fisso più avanti' };
+NL.hz = { police: 'Politie voor u', mobile: 'Mobiele flitser voor u', camera: 'Vaste flitser voor u' };
+PT.hz = { police: 'Polícia à frente', mobile: 'Radar móvel à frente', camera: 'Radar fixo à frente' };
+PL.hz = { police: 'Policja z przodu', mobile: 'Mobilny fotoradar z przodu', camera: 'Stały fotoradar z przodu' };
+CS.hz = { police: 'Policie před vámi', mobile: 'Mobilní radar před vámi', camera: 'Stacionární radar před vámi' };
+
+// id, name shown in the list, BCP 47 tag for the speech engine, and the text table
+export const LANGS = [
+  { id: 'en-US', name: 'English (US)', speech: 'en-US', t: EN },
+  { id: 'en-GB', name: 'English (UK)', speech: 'en-GB', t: EN },
+  { id: 'de-DE', name: 'Deutsch', speech: 'de-DE', t: DE },
+  { id: 'de-AT', name: 'Deutsch (Österreich)', speech: 'de-AT', t: DE_AT },
+  { id: 'de-CH', name: 'Deutsch (Schweiz)', speech: 'de-CH', t: DE_CH },
+  { id: 'fr-FR', name: 'Français', speech: 'fr-FR', t: FR },
+  { id: 'es-ES', name: 'Español', speech: 'es-ES', t: ES },
+  { id: 'it-IT', name: 'Italiano', speech: 'it-IT', t: IT },
+  { id: 'nl-NL', name: 'Nederlands', speech: 'nl-NL', t: NL },
+  { id: 'pt-PT', name: 'Português', speech: 'pt-PT', t: PT },
+  { id: 'pl-PL', name: 'Polski', speech: 'pl-PL', t: PL },
+  { id: 'cs-CZ', name: 'Čeština', speech: 'cs-CZ', t: CS },
+];
+const byId = (id) => LANGS.find((l) => l.id === id) || null;
+
+// Which voice language suits a country (ISO 3166-1 alpha-2). Unknown countries: the phone's language.
+const BY_COUNTRY = {
+  AT: 'de-AT', CH: 'de-CH', LI: 'de-CH', DE: 'de-DE', LU: 'de-DE',
+  FR: 'fr-FR', MC: 'fr-FR', ES: 'es-ES', AD: 'es-ES', MX: 'es-ES', AR: 'es-ES', CO: 'es-ES', CL: 'es-ES', PE: 'es-ES',
+  IT: 'it-IT', SM: 'it-IT', VA: 'it-IT', NL: 'nl-NL', PT: 'pt-PT', BR: 'pt-PT', PL: 'pl-PL', CZ: 'cs-CZ',
+  GB: 'en-GB', IE: 'en-GB', US: 'en-US', CA: 'en-US', AU: 'en-GB', NZ: 'en-GB',
+};
+
+// The phone's language as one of ours (a phone set to Austrian German gets Austrian German).
+export function deviceLang(tag = (typeof navigator !== 'undefined' && navigator.language) || 'en-US') {
+  const t = String(tag).replace('_', '-');
+  const exact = LANGS.find((l) => l.id.toLowerCase() === t.toLowerCase());
+  if (exact) return exact.id;
+  const base = t.split('-')[0].toLowerCase();
+  const hit = LANGS.find((l) => l.id.split('-')[0] === base);
+  return hit ? hit.id : 'en-US';
+}
+
+// The language to speak: your choice, or (Automatic) the country's, else the phone's.
+export function chooseLang(setting, country, device) {
+  if (setting && setting !== 'auto' && byId(setting)) return setting;
+  const cc = String(country || '').toUpperCase();
+  if (cc === 'BE') return /^fr/i.test(device || '') ? 'fr-FR' : 'nl-NL';
+  return BY_COUNTRY[cc] || deviceLang(device);
+}
+
+const fill = (s, v) => s.replace(/\{(\w)\}/g, (_, k) => v[k] ?? '');
+
+// "300 meters", "1.2 kilometers"; English can use feet and miles.
+export function distanceWords(m, imperial, lang) {
+  const t = (byId(lang) || LANGS[0]).t;
+  const en = t === EN;
+  const dec = (x) => (en ? String(x) : String(x).replace('.', ','));
+  if (en && imperial) {
+    const ft = m * 3.28084;
+    if (ft < 1000) { const r = Math.max(50, Math.round(ft / 50) * 50); return `${r} ${t.unit.ft()}`; }
+    const mi = Math.round((m / 1609.344) * 10) / 10;
+    return `${dec(mi)} ${t.unit.mi(mi)}`;
+  }
+  if (m < 950) {
+    const r = m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50;
+    return `${r} ${t.unit.m(r)}`;
+  }
+  const km = m < 10000 ? Math.round(m / 100) / 10 : Math.round(m / 1000);
+  return `${dec(km)} ${t.unit.km(km)}`;
+}
+
+// The sentence for one OSRM step, in the language.
+export function stepSpeech(step, lang) {
+  const t = (byId(lang) || LANGS[0]).t;
+  const m = step.maneuver || {};
+  const name = step.name || step.ref || '';
+  const onto = name ? fill(t.onto, { n: name }) : '';
+  const mod = m.modifier || 'straight';
+  const turn = t[mod] || t.straight;
+  switch (m.type) {
+    case 'depart': return name ? `${t.depart}${fill(t.on, { n: name })}` : t.depart;
+    case 'arrive': return t.arrive;
+    case 'roundabout':
+    case 'rotary':
+      return m.exit ? `${fill(t.roundExit, { o: t.ord[m.exit] || m.exit })}${onto}` : `${t.round}${onto}`;
+    case 'exit roundabout':
+    case 'exit rotary': return `${t.exitRound}${onto}`;
+    case 'merge': return `${t.merge}${onto}`;
+    case 'on ramp': return `${t.ramp}${onto}`;
+    case 'off ramp': return `${t.offramp}${onto}`;
+    case 'fork': return fill(t.fork, { k: mod.includes('left') ? t.keepleft : t.keepright }) + onto;
+    case 'end of road': return `${fill(t.endroad, { t: turn })}${onto}`;
+    case 'continue':
+    case 'new name':
+      if (mod === 'straight') return `${t.cont}${name ? fill(t.on, { n: name }) : ''}`;
+      return `${mod.includes('left') ? t.keepleft : t.keepright}${onto}`;
+    default:
+      return `${turn}${onto}`;
+  }
+}
+
+// A step announced ahead of time: "In 300 meters, turn right onto …".
+export function instruction(step, lang, dist, imperial) {
+  const t = (byId(lang) || LANGS[0]).t;
+  const text = stepSpeech(step, lang);
+  return dist == null ? text : fill(t.in, { d: distanceWords(dist, imperial, lang), t: text });
+}
+
+export const hazardSpeech = (type, lang) => ((byId(lang) || LANGS[0]).t.hz[type]) || '';
+export const phrase = (key, lang) => (byId(lang) || LANGS[0]).t[key] || '';
+export const sampleOf = (lang) => (byId(lang) || LANGS[0]).t.sample;
+export const speechTag = (lang) => (byId(lang) || LANGS[0]).speech;
+
+// The best installed voice for a language tag: same region, then same language (Swiss and Austrian
+// German fall back to German), preferring voices that run on the phone itself.
+export function pickVoice(tag, voices) {
+  const want = String(tag).toLowerCase().replace('_', '-');
+  const base = want.split('-')[0];
+  const list = (voices || []).map((v) => ({ v, l: String(v.lang || '').toLowerCase().replace('_', '-') }));
+  const score = (x) => (x.l === want ? 2 : 0) + (x.v.localService ? 1 : 0) + (x.v.default ? 0.5 : 0);
+  const pool = list.filter((x) => x.l === want);
+  const same = pool.length ? pool : list.filter((x) => x.l.split('-')[0] === base);
+  return same.sort((a, b) => score(b) - score(a))[0]?.v || null;
+}

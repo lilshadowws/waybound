@@ -16,6 +16,8 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
+import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, speechTag, pickVoice } from './voice.js';
+import { countryAt, knownCountry } from './region.js';
 import { Glide, CameraEase } from './glide.js';
 import { routeColours } from './routecolors.js';
 import { destinationHtml } from './destmark.js';
@@ -40,6 +42,8 @@ const S = {
   buildings3d: store.get('buildings3d', true),
   imperial: store.get('imperial', false),
   voice: store.get('voice', true),
+  voiceLang: store.get('voiceLang', 'auto'), // 'auto' (by country) or a language id from voice.js
+  autoStart: store.get('autoStart', true), // start the fastest route by itself after 15 s while driving
   alerts: store.get('alerts', true),      // speed trap alerts
   limitsOn: store.get('limitsOn', true),  // speed limit bar (looks the road up on OpenStreetMap)
   limit: null,        // km/h of the road you are on, or null when unknown
@@ -779,8 +783,9 @@ map.on('touchstart', (e) => {
 // ---------------------------------------------------------------------------
 // Sheet
 // ---------------------------------------------------------------------------
-function openSheet(kind, html) {
+function openSheet(kind, html, big = false) {
   S.panel = kind;
+  $('sheet').classList.toggle('big', big);
   $('sheet-body').innerHTML = html;
   $('sheet').classList.remove('hidden');
 }
@@ -816,17 +821,49 @@ function directions(dest = S.place) {
   S.userPicked = false;
   S.tabOnly = null;
   S.drawnOnce = false;
+  // On the road, the fastest route starts by itself after 15 seconds (see beginAutoStart).
+  cancelAutoStart();
+  S.autoDone = false;
+  S.driveRoute = S.autoStart && (S.drive || S.speed > 15 / 3.6);
   planAll(from, dest.coord, MODE_ORDER, (mode, routes, err) => {
     S.results[mode] = routes || err;
-    const fastest = fastestMode();
-    // Pick the fastest so far, unless the person already picked one.
+    // Pick the fastest so far, unless the person already picked one. A driver gets the car route.
+    const fastest = S.driveRoute && Array.isArray(S.results.car) && S.results.car.length ? 'car' : fastestMode();
     if (!S.userPicked && fastest) S.selected = { mode: fastest, alternative: 0 };
     // They opened this tab while it was still loading: show it now.
     let refit = !S.drawnOnce;
     if (S.tabOnly === mode && Array.isArray(routes) && routes.length) { S.selected = { mode, alternative: 0 }; S.tabOnly = null; refit = true; }
     renderRoutes();
     drawSelected(refit);
+    if (S.driveRoute && !S.autoDone && !S.userPicked && S.selected && S.selected.mode === 'car') beginAutoStart();
   });
+}
+
+// While driving, the recommended route starts after 15 seconds; picking anything else, going Back or closing cancels it.
+function beginAutoStart() {
+  cancelAutoStart();
+  S.autoDone = true;
+  S.auto = { left: 15, timer: setInterval(tickAutoStart, 1000) };
+  paintAutoStart();
+}
+function cancelAutoStart() {
+  if (S.auto) { clearInterval(S.auto.timer); S.auto = null; }
+  const b = $('rt-start'), note = $('rt-auto');
+  if (b && b.textContent !== 'Start') b.textContent = 'Start';
+  if (note) note.textContent = '';
+}
+function tickAutoStart() {
+  if (!S.auto) return;
+  if (S.panel !== 'routes' || S.nav || !selectedRoute()) { cancelAutoStart(); return; }
+  S.auto.left -= 1;
+  if (S.auto.left <= 0) { cancelAutoStart(); startNav(); return; }
+  paintAutoStart();
+}
+function paintAutoStart() {
+  if (!S.auto) return;
+  const b = $('rt-start'), note = $('rt-auto');
+  if (b) b.textContent = `Start in ${S.auto.left} s`;
+  if (note) note.textContent = 'You are driving, so the fastest route starts by itself. Pick another route, tap Back or close to cancel.';
 }
 
 function fastestMode() {
@@ -920,11 +957,13 @@ function renderRoutes() {
     <div class="routes">${items}</div>
     ${detail}
     <div class="row"><button class="btn primary" id="rt-start" ${sel ? '' : 'disabled'}>Start</button>
-      <button class="btn" id="rt-back">Back</button></div>`);
+      <button class="btn" id="rt-back">Back</button></div>
+    <p class="note" id="rt-auto"></p>`);
+  paintAutoStart();
   document.querySelectorAll('.tab[data-tab]').forEach((b) => {
     b.onclick = () => {
       const m = b.dataset.tab, r = S.results[m];
-      S.userPicked = true;
+      S.userPicked = true; cancelAutoStart();
       if (Array.isArray(r) && r.length) { S.selected = { mode: m, alternative: 0 }; S.tabOnly = null; }
       else { S.selected = null; S.tabOnly = m; }
       renderRoutes(); drawSelected(true);
@@ -933,7 +972,7 @@ function renderRoutes() {
   document.querySelectorAll('.route[data-mode]').forEach((b) => {
     const pick = () => {
       S.selected = { mode: b.dataset.mode, alternative: Number(b.dataset.alt) };
-      S.userPicked = true;
+      S.userPicked = true; cancelAutoStart();
     };
     b.onclick = () => { pick(); renderRoutes(); drawSelected(true); };
     // The Start button sits on the right of every route, so you never scroll for it.
@@ -981,6 +1020,7 @@ function drawSelected(fit) {
 }
 
 function clearRoute() {
+  cancelAutoStart();
   setOverlay('wb-route', EMPTY);
   setOverlay('wb-alt', EMPTY);
   S.results = {}; S.selected = null;
@@ -1015,6 +1055,7 @@ function prepareNav(route) {
 function startNav() {
   const route = selectedRoute();
   if (!route) return;
+  cancelAutoStart();
   startGeolocation();
   S.nav = { ...prepareNav(route), mode: route.mode, dest: S.place };
   S.follow = true;
@@ -1026,7 +1067,13 @@ function startNav() {
   S.navOpen = false; navKey = ''; $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
   if (route.mode === 'transit') loadWalkSteps(route);
   keepAwake(true);
-  if (route.mode !== 'transit' && S.voice) speak(stepText(route.steps[0]));
+  // The first sentence waits briefly for the country lookup (Automatic voice language), then speaks.
+  const first = () => { if (route.mode !== 'transit' && S.voice) speakStep(route.steps[0], null); };
+  if (S.voiceLang === 'auto' && !knownCountry() && S.here) {
+    S.nav.holdVoice = true;
+    const nav = S.nav;
+    Promise.race([countryAt(S.here), new Promise((r) => setTimeout(r, 1500))]).then(() => { nav.holdVoice = false; if (S.nav === nav) first(); });
+  } else { refreshVoiceLang(); first(); }
   if (S.here) navUpdate();
   else { $('nav-instr').textContent = 'Waiting for your location…'; $('nav-dist').textContent = ''; }
 }
@@ -1051,13 +1098,26 @@ $('nav-voice').onclick = () => {
   if (!S.voice) speechSynthesis?.cancel();
 };
 
-function speak(text) {
-  if (!S.voice || !('speechSynthesis' in window)) return;
+// The language the voice speaks: your pick, or by the country you are in.
+const voiceLang = () => chooseLang(S.voiceLang, knownCountry(), navigator.language);
+function refreshVoiceLang() {
+  if (S.voiceLang !== 'auto') return;
+  countryAt(S.here).then(() => { if (S.panel === 'settings') renderSettings(); });
+}
+function speakIn(text, lang) {
+  if (!S.voice || !text || !('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'en';
+  const tag = speechTag(lang);
+  u.lang = tag;
+  const v = pickVoice(tag, speechSynthesis.getVoices());
+  if (v) u.voice = v;
   speechSynthesis.cancel();
   speechSynthesis.speak(u);
 }
+// A step, with its distance when announced ahead ("In 300 meters, turn right onto …").
+function speakStep(step, dist) { const l = voiceLang(); speakIn(instruction(step, l, dist, S.imperial), l); }
+function speakPhrase(key) { const l = voiceLang(); speakIn(phrase(key, l), l); }
+function speakHazard(type) { const l = voiceLang(); speakIn(hazardSpeech(type, l), l); }
 
 // Banner while travelling by public transport: the street-by-street walking steps, or the vehicle to take.
 function transitBanner(n) {
@@ -1144,7 +1204,7 @@ async function navUpdate() {
   $('nav-eta').textContent = fmtClock(new Date(Date.now() + durLeft * 1000));
 
   if (left < 25 || distance(S.here, n.dest.coord) < 20) {
-    speak('You have arrived');
+    speakPhrase('arrive');
     endNav(`You have arrived at ${n.dest.title}`);
     return;
   }
@@ -1174,7 +1234,7 @@ async function navUpdate() {
         S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest };
         setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(routes[0]) });
         setOverlay('wb-alt', EMPTY);
-        speak('Route updated');
+        speakPhrase('updated');
         navUpdate();
       }
     } catch {
@@ -1197,9 +1257,9 @@ async function navUpdate() {
   const marks = n.mode === 'car' ? [800, 250, 40] : [150, 30];
   for (const m of marks) {
     const key = `${i + 1}:${m}`;
-    if (toNext <= m && !n.announced.has(key)) {
+    if (toNext <= m && !n.announced.has(key) && !n.holdVoice) {
       marks.filter((x) => x >= m).forEach((x) => n.announced.add(`${i + 1}:${x}`));
-      speak(m === marks[marks.length - 1] ? stepText(next) : `In ${fmtDistance(toNext, S.imperial)}, ${stepText(next)}`);
+      speakStep(next, m === marks[marks.length - 1] ? null : toNext);
       break;
     }
   }
@@ -1502,31 +1562,48 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 // ---------------------------------------------------------------------------
 // An iOS-style switch. `value` is the data attribute value the click should set (the opposite of now).
 const switchBtn = (attr, on, label, value = on ? '0' : '1') => `<button class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${escapeHtml(label)}" data-${attr}="${escapeHtml(String(value))}"><i></i></button>`;
-function renderSettings() {
-  openSheet('settings', `
-    <h2>Settings</h2>
-    <h3>Driving</h3>
+// Settings are a list of sections; each opens its own page.
+const SETTINGS_PAGES = [
+  { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `Drive mode ${S.drive ? 'on' : 'off'} · auto drive ${S.autoDrive ? 'on' : 'off'} · auto start ${S.autoStart ? 'on' : 'off'}` },
+  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${S.voice ? 'On' : 'Off'} · ${S.voiceLang === 'auto' ? 'automatic, ' : ''}${LANGS.find((l) => l.id === voiceLang()).name}` },
+  { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${S.themeMode} · ${S.imperial ? 'mph' : 'km/h'}` },
+  { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `Speed limit bar ${S.limitsOn ? 'on' : 'off'} · trap alerts ${S.alerts ? 'on' : 'off'}` },
+  { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? `Saved: ${s.radiusKm} km` : 'Nothing saved'; } },
+  { id: 'homescreen', icon: '📱', title: 'Home screen app', sub: () => `Solid status bar ${S.solidBar ? 'on' : 'off'} · icon ${S.homeIcon === 'match' ? 'follows the map style' : S.homeIcon}` },
+  { id: 'about', icon: 'ℹ', title: 'About and credits', sub: () => 'Tips, screen info, credits' },
+];
+
+function settingsPageHtml(page) {
+  switch (page) {
+    case 'driving': return `
     <div class="setting"><span>Drive mode</span>${switchBtn('drivenow', S.drive, 'Drive mode')}</div>
     <p class="note">Switching drive mode on starts it right away, even when you stand still. It stays until you switch it off or tap Exit.</p>
     <div class="setting"><span>Auto drive mode</span>${switchBtn('autodrive', S.autoDrive, 'Auto drive mode')}</div>
     <p class="note">When on, drive mode starts by itself once you hold about 15 km/h. When off, it only starts when you switch it on above.</p>
-    <div class="setting"><span>Speed limit bar</span>${switchBtn('limits', S.limitsOn, 'Speed limit bar')}</div>
+    <div class="setting"><span>Start the fastest route by itself</span>${switchBtn('autostart', S.autoStart, 'Start the fastest route by itself')}</div>
+    <p class="note">When you ask for directions while driving (drive mode on, or faster than about 15 km/h), the fastest car route starts after 15 seconds. Pick another route, tap Back or close the routes to cancel.</p>`;
+    case 'voice': return `
+    <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
+    <h3>Language</h3>
+    <div class="lang-list" role="radiogroup" aria-label="Voice language">
+      <button class="lang${S.voiceLang === 'auto' ? ' on' : ''}" role="radio" aria-checked="${S.voiceLang === 'auto'}" data-vlang="auto"><b>Automatic</b><small>By the country you are in, now ${escapeHtml(LANGS.find((l) => l.id === voiceLang()).name)}</small></button>
+      ${LANGS.map((l) => `<button class="lang${S.voiceLang === l.id ? ' on' : ''}" role="radio" aria-checked="${S.voiceLang === l.id}" data-vlang="${l.id}"><b>${escapeHtml(l.name)}</b></button>`).join('')}
+    </div>
+    <div class="row"><button class="btn small" id="voice-test">▶ Play an example</button></div>
+    <p class="note">Automatic follows the country you are in (Austria gets Austrian German, Switzerland Swiss German, and so on) and falls back to your phone's language. It looks the country up from your position through the Photon service, like the place search does, and remembers it. The spoken sentences are translated by the app; the voice itself comes from your phone, so install more voices in the phone's Accessibility or Spoken Content settings if one sounds missing. Where the phone has no voice for a regional variant, the standard one for that language is used. The text in the banner at the top stays in English.</p>`;
+    case 'map': return `
     <div class="setting"><span>Map style</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
     <div class="setting"><span>3D buildings</span>${switchBtn('3d', S.buildings3d, '3D buildings')}</div>
-    <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
-    <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
+    <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>`;
+    case 'alerts': return `
+    <div class="setting"><span>Speed limit bar</span>${switchBtn('limits', S.limitsOn, 'Speed limit bar')}</div>
     <div class="setting"><span>Speed trap alerts</span>${switchBtn('alerts', S.alerts, 'Speed trap alerts')}</div>
     <div class="setting"><span>Fixed cameras from OpenStreetMap</span>${switchBtn('osm', S.osmCams, 'Fixed cameras from OpenStreetMap')}</div>
     <p class="note">The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and, in Austria and Germany, from a speed index served with the app that also works offline and adds the Austrian authorities' official limits (GIP). The small label above the number says where it came from: OSM, GIP, "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.</p>
     <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.</p>
-    <h3>Home screen icon</h3>
-    <div class="setting"><span>Solid status bar</span>${switchBtn('solidbar', S.solidBar, 'Solid status bar')}</div>
-    <p class="note">For the iPhone home-screen app. On: a black bar at the top and the map runs to the bottom edge, which works around an iOS fault that otherwise leaves a dark strip at the bottom. Off: the map shows under the clock. Close and reopen the app after changing it.</p>
-    <div class="setting"><span>Icon matches the map style</span>${switchBtn('homeicon', S.homeIcon === 'match', 'Icon matches the map style', S.homeIcon === 'match' ? 'default' : 'match')}</div>
-    <div class="icon-grid">${['default', ...ICON_LOOKS].map((id) => `<button class="icon-pick ${S.homeIcon === id ? 'on' : ''}" data-homeicon="${id}" aria-label="${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].name)}"><img alt="" width="52" height="52" src="${id === 'default' ? 'icons/icon-192.png' : iconUrl(id, 104)}"><span>${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].short)}</span></button>`).join('')}</div>
-    <p class="note">The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.</p>
-    <h3>Offline map</h3>
+`;
+    case 'offline': return `
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
     <p class="note">Saves the map, place names, fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, the cameras still warn and the limit still shows with a weak or no connection. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
@@ -1535,6 +1612,15 @@ function renderSettings() {
     <div id="lim-regions" class="lim-regions"><p class="note">Loading the list…</p></div>
     <div class="row"><button class="btn small" id="cache-clear">Clear map cache and reload</button></div>
     <p class="note">Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area and saved speed limits above stay.</p>
+`;
+    case 'homescreen': return `
+    <div class="setting"><span>Solid status bar</span>${switchBtn('solidbar', S.solidBar, 'Solid status bar')}</div>
+    <p class="note">For the iPhone home-screen app. On: a black bar at the top and the map runs to the bottom edge, which works around an iOS fault that otherwise leaves a dark strip at the bottom. Off: the map shows under the clock. Close and reopen the app after changing it.</p>
+    <div class="setting"><span>Icon matches the map style</span>${switchBtn('homeicon', S.homeIcon === 'match', 'Icon matches the map style', S.homeIcon === 'match' ? 'default' : 'match')}</div>
+    <div class="icon-grid">${['default', ...ICON_LOOKS].map((id) => `<button class="icon-pick ${S.homeIcon === id ? 'on' : ''}" data-homeicon="${id}" aria-label="${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].name)}"><img alt="" width="52" height="52" src="${id === 'default' ? 'icons/icon-192.png' : iconUrl(id, 104)}"><span>${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].short)}</span></button>`).join('')}</div>
+    <p class="note">The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.</p>
+`;
+    case 'about': return `
     <h3>In the car</h3>
     <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
     <h3>About</h3>
@@ -1542,8 +1628,26 @@ function renderSettings() {
     <p class="note" id="scr-info"></p>
     ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}
     <h3>Credits</h3>
-    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Austrian speed limits: Datenquelle: <a href="https://www.gip.gv.at/" target="_blank" rel="noopener">gip.gv.at</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>).</p>`);
-  $('open-looks').onclick = (e) => { e.stopPropagation(); setLookMenu(true); };
+    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Austrian speed limits: Datenquelle: <a href="https://www.gip.gv.at/" target="_blank" rel="noopener">gip.gv.at</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>).</p>`;
+    default: return '';
+  }
+}
+
+function renderSettings(page = S.setPage || 'home') {
+  S.setPage = page;
+  const info = SETTINGS_PAGES.find((x) => x.id === page);
+  let html;
+  if (!info) {
+    html = `<h2>Settings</h2><ul class="set-list">${SETTINGS_PAGES.map((x) => `<li><button class="set-row" data-page="${x.id}"><span class="set-icon">${x.icon}</span><span class="set-text"><b>${x.title}</b><small>${escapeHtml(x.sub())}</small></span><span class="set-chev">›</span></button></li>`).join('')}</ul>`;
+  } else {
+    html = `<div class="set-head"><button class="btn small" id="set-back" aria-label="Back to Settings">‹ Settings</button></div><h2>${info.title}</h2>${settingsPageHtml(page)}`;
+  }
+  openSheet('settings', html, true);
+  $('sheet').scrollTop = 0;
+  document.querySelectorAll('[data-page]').forEach((b) => { b.onclick = () => renderSettings(b.dataset.page); });
+  if ($('set-back')) $('set-back').onclick = () => renderSettings('home');
+  if (!info) return;
+  if ($('open-looks')) $('open-looks').onclick = (e) => { e.stopPropagation(); setLookMenu(true); };
   document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });
@@ -1552,10 +1656,13 @@ function renderSettings() {
   document.querySelectorAll('[data-limits]').forEach((b) => { b.onclick = () => { S.limitsOn = b.dataset.limits === '1'; store.set('limitsOn', S.limitsOn); if (!S.limitsOn) S.limit = null; renderLimit(true); renderSettings(); }; });
   document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (S.autoDrive) driveSuppressed = false; renderSettings(); }; });
   document.querySelectorAll('[data-drivenow]').forEach((b) => { b.onclick = () => { if (b.dataset.drivenow === '1') { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast('Waiting for your location…'); return; } endDrive(true); renderSettings(); }; });
+  document.querySelectorAll('[data-autostart]').forEach((b) => { b.onclick = () => { S.autoStart = b.dataset.autostart === '1'; store.set('autoStart', S.autoStart); if (!S.autoStart) cancelAutoStart(); renderSettings(); }; });
+  document.querySelectorAll('[data-vlang]').forEach((b) => { b.onclick = () => { S.voiceLang = b.dataset.vlang; store.set('voiceLang', S.voiceLang); if (S.voiceLang === 'auto') refreshVoiceLang(); renderSettings(); }; });
+  if ($('voice-test')) $('voice-test').onclick = () => { const l = voiceLang(); const was = S.voice; S.voice = true; speakIn(sampleOf(l), l); S.voice = was; };
   document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast('Close and reopen the app to apply.'); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
-  $('cache-clear').onclick = async () => {
+  if ($('cache-clear')) $('cache-clear').onclick = async () => {
     $('cache-clear').disabled = true; $('cache-clear').textContent = 'Clearing…';
     try {
       for (const k of await caches.keys()) if (k !== offline.SAVED_CACHE && k !== speedIndex.REGION_CACHE) await caches.delete(k);
@@ -1564,10 +1671,9 @@ function renderSettings() {
     location.reload();
   };
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
-  renderOffline();
-  renderLimitRegions();
+  if (page === 'offline') { renderOffline(); renderLimitRegions(); }
   const vv = window.visualViewport;
-  $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}, compass ${compass.heading === null ? (compass.granted ? 'waiting' : 'not allowed yet') : Math.round(compass.heading) + '°'}`;
+  if ($('scr-info')) $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}, compass ${compass.heading === null ? (compass.granted ? 'waiting' : 'not allowed yet') : Math.round(compass.heading) + '°'}`;
 }
 
 // "Speed limits offline": one row per state of the speed index, saved ones first.
@@ -1650,7 +1756,7 @@ async function startOfflineSave(center, km) {
   }
   if (S.panel === 'settings') renderOffline();
 }
-$('btn-settings').onclick = () => (S.panel === 'settings' ? closeSheet() : renderSettings());
+$('btn-settings').onclick = () => (S.panel === 'settings' ? closeSheet() : renderSettings('home'));
 
 // ---------------------------------------------------------------------------
 // Start
@@ -1765,7 +1871,7 @@ function openReport() {
 $('btn-report').onclick = () => (S.panel === 'report' ? closeSheet() : openReport());
 
 hazards.setup(map, {
-  ui: { banner: hzBanner, clear: hzClear, beep, speak: (text) => speak(text), details: hzDetails },
+  ui: { banner: hzBanner, clear: hzClear, beep, speak: (text, type) => speakHazard(type), details: hzDetails },
   look: () => S.look,
   enabled: () => S.alerts,
   osmEnabled: () => S.osmCams && S.alerts,
