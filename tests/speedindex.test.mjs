@@ -43,11 +43,26 @@ const gip = [
   feat({ SHORT_ID: 2, MAXSPEED_TOW_CAR: 3, MAXSPEED_BKW_CAR: -1 }, pts), // no car limit recorded: skipped
 ].join('\n');
 fs.writeFileSync(path.join(tmp, 'gip.geojsonseq'), gip);
+const box = (cx, cy, d) => [[cx - d, cy - d], [cx + d, cy - d], [cx + d, cy + d], [cx - d, cy + d], [cx - d, cy - d]];
+const poly = (props, rings) => '\x1e' + JSON.stringify({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: rings } });
+fs.writeFileSync(path.join(tmp, 'at-states.geojsonseq'), [
+  poly({ boundary: 'administrative', admin_level: '4', name: 'Wien', 'ISO3166-2': 'AT-9' }, [box(lon, lat, 0.01)]),
+  poly({ boundary: 'administrative', admin_level: '4', name: 'Niederösterreich', 'ISO3166-2': 'AT-3' }, [box(lon, lat, 0.3), box(lon, lat, 0.01)]),
+  poly({ boundary: 'administrative', admin_level: '4', name: 'Bayern', 'ISO3166-2': 'DE-BY' }, [box(lon, lat, 0.5)]), // another country's: ignored
+  poly({ boundary: 'administrative', admin_level: '6', name: 'Bezirk', 'ISO3166-2': 'AT-9-1' }, [box(lon, lat, 0.01)]),
+].join('\n'));
 const out = path.join(tmp, 'out');
-execFileSync(process.execPath, [path.join(root, 'tools/speed-index/build.mjs'), '--osm', `AT=${path.join(tmp, 'at.geojsonseq.gz')}`, '--osm', `DE=${path.join(tmp, 'de.geojsonseq')}`, '--gip', path.join(tmp, 'gip.geojsonseq'), '--out', out], { stdio: 'pipe' });
+execFileSync(process.execPath, [path.join(root, 'tools/speed-index/build.mjs'), '--osm', `AT=${path.join(tmp, 'at.geojsonseq.gz')}`, '--osm', `DE=${path.join(tmp, 'de.geojsonseq')}`, '--gip', path.join(tmp, 'gip.geojsonseq'), '--regions', `AT=${path.join(tmp, 'at-states.geojsonseq')}`, '--out', out], { stdio: 'pipe' });
 const manifest = JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8'));
 assert.equal(manifest.z, Z); assert.deepEqual(manifest.osm, ['AT', 'DE']); assert.equal(manifest.gip, true);
 assert.ok(manifest.tiles >= 3, 'the long road spans several tiles');
+// States: Wien is the one tile around the city, Niederösterreich also has the tiles of the long road
+assert.deepEqual(manifest.regions.map((r) => r.id), ['AT-3', 'AT-9']);
+const wien = JSON.parse(fs.readFileSync(path.join(out, 'regions', 'AT-9.json'), 'utf8'));
+assert.deepEqual(wien, [[x, y]]);
+const noe = manifest.regions.find((r) => r.id === 'AT-3');
+assert.equal(noe.tiles, manifest.tiles);
+assert.ok(manifest.regions.find((r) => r.id === 'AT-9').bytes > 0);
 const tile = JSON.parse(fs.readFileSync(path.join(out, String(Z), `${x}/${y}.json`), 'utf8'));
 assert.equal(tile.c, 'AT');
 const lines = decodeTile(tile, x, y);
@@ -64,7 +79,8 @@ const trunk = osm.find((l) => l.cls === 'trunk');
 assert.ok(trunk.pts.length <= 3, `straight road simplified (${trunk.pts.length} points)`);
 
 // The app side: speedindex.js loads that tile and limits.js uses it when Overpass has not answered
-globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+const ls = new Map();
+globalThis.localStorage = { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) };
 globalThis.fetch = async (url) => {
   url = String(url);
   if (url.includes('overpass') || url.includes('interpreter')) throw new Error('offline');
@@ -93,5 +109,44 @@ assert.ok(limits.snap([lon + 0.001, lat + 0.001 + 5 / 110540], 90));
 const store = new Map();
 const saved = await idx.saveArea({ put: async (u) => { store.set(u, true); } }, [lon, lat], 3);
 assert.ok(saved >= 1 && store.has(`${idx.baseUrl()}index.json`));
+
+// Saving a state: every tile into its own cache, and removing it keeps tiles another saved state needs
+const cachesStore = new Map(); // name -> Map(url -> body)
+const mkCache = (name) => {
+  if (!cachesStore.has(name)) cachesStore.set(name, new Map());
+  const m = cachesStore.get(name);
+  return {
+    put: async (u, r) => { m.set(String(u), typeof r.text === 'function' ? await r.text() : r.body); },
+    match: async (u) => (m.has(String(u)) ? { json: async () => JSON.parse(m.get(String(u))) } : undefined),
+    delete: async (u) => m.delete(String(u)), keys: async () => [...m.keys()],
+  };
+};
+globalThis.caches = {
+  open: async (n) => mkCache(n),
+  delete: async (n) => cachesStore.delete(n),
+  match: async (u) => { for (const m of cachesStore.values()) if (m.has(String(u))) { const b = m.get(String(u)); return { json: async () => JSON.parse(b) }; } return undefined; },
+};
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, opts) => { const r = await realFetch(url, opts); if (r.ok) { const body = JSON.stringify(await r.json()); return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body, clone() { return this; } }; } return r; };
+idx._reset(undefined);
+assert.deepEqual((await idx.regions()).map((r) => r.id), ['AT-3', 'AT-9']);
+let progress = 0;
+await idx.saveRegion('AT-9', (d) => { progress = d; });
+await idx.saveRegion('AT-3');
+assert.equal(progress, 1);
+const regCache = cachesStore.get(idx.REGION_CACHE);
+assert.ok(regCache.has(idx.tileUrl(x, y)));
+assert.deepEqual(Object.keys(idx.regionsSaved()).sort(), ['AT-3', 'AT-9']);
+assert.equal(idx.regionsSaved()['AT-9'].outdated, false);
+await idx.removeRegion('AT-9');
+assert.ok(regCache.has(idx.tileUrl(x, y)), 'still needed by Niederösterreich');
+await idx.removeRegion('AT-3');
+assert.ok(!cachesStore.has(idx.REGION_CACHE), 'nothing left saved');
+await assert.rejects(idx.saveRegion('XX-1'));
+// A newer index marks a saved state as outdated
+await idx.saveRegion('AT-9');
+idx._reset({ ...idx.info() ?? manifest, built: '2099-01-01' });
+assert.equal(idx.regionsSaved()['AT-9'].outdated, true);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('speed index ok');

@@ -36,4 +36,11 @@ tools/speed-index/gip.sh "<GIP GeoPackage link>" gip.geojsonseq.gz   # optional
 node tools/speed-index/build.mjs --osm AT=at.geojsonseq.gz --gip gip.geojsonseq.gz --out speed-index
 ```
 
+## States
+
+The build also exports each country's states (OpenStreetMap `admin_level=4` boundaries with an
+`ISO3166-2` code, from the same extract) and writes `regions/<code>.json`, the tiles of that state;
+`index.json` lists them with their size. In Settings → Speed limits offline a state can be saved on
+the phone (cache `wb-speed-regions`), updated when a newer monthly index is out, and removed.
+
 Tile format: see `js/speedtiles.js`. Merge order in the app: see the top of `js/limits.js`.

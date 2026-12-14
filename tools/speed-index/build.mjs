@@ -7,6 +7,10 @@
 //   --gip gip-links.geojsonseq.gz    Austrian GIP links with their car speed limits, from
 //                                    `ogr2ogr -f GeoJSONSeq -t_srs EPSG:4326` of the GIP network's
 //                                    link layer. Optional.
+//   --regions AT=states.geojsonseq   States (admin_level=4 boundaries with an ISO3166-2 code) from
+//                                    `osmium export` with regions-export.json. Repeatable. Each gets a
+//                                    list of its tiles (regions/<code>.json), so the app can save a
+//                                    whole state for offline use.
 //   --out speed-index                output folder (12/<x>/<y>.json and index.json)
 //
 // Run by .github/workflows/pages.yml; see tools/speed-index/README.md.
@@ -16,20 +20,22 @@ import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { tagLimit, hasLimitTags } from '../../js/limitrules.js';
-import { Z, VERSION, MARGIN, CLASSES, SRC_OSM, SRC_GIP, tileX, tileY, encodeLine } from '../../js/speedtiles.js';
+import { Z, VERSION, MARGIN, CLASSES, SRC_OSM, SRC_GIP, tileX, tileY, tileBounds, encodeLine } from '../../js/speedtiles.js';
 
-const args = { osm: [], gip: null, out: 'speed-index', tolerance: 2 };
+const args = { osm: [], gip: null, regions: [], out: 'speed-index', tolerance: 2 };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const k = argv[i], v = argv[i + 1];
   if (k === '--osm') { const [cc, file] = v.split('='); args.osm.push({ cc: cc.toUpperCase(), file }); i++; }
   else if (k === '--gip') { args.gip = v; i++; }
+  else if (k === '--regions') { const [cc, file] = v.split('='); args.regions.push({ cc: cc.toUpperCase(), file }); i++; }
   else if (k === '--out') { args.out = v; i++; }
   else if (k === '--tolerance') { args.tolerance = Number(v); i++; }
   else { console.error(`Unknown argument ${k}`); process.exit(2); }
 }
 
 const tiles = new Map(); // "x/y" -> { lines: [], countries: { AT: n } }
+const tileBytes = new Map(); // "x/y" -> bytes of the written tile
 const seen = new Set();  // OSM way ids already taken
 const stats = { osm: 0, osmTagged: 0, gip: 0, gipSkipped: 0, points: 0 };
 
@@ -168,10 +174,74 @@ for (const [key, t] of tiles) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, json);
   bytes += json.length;
+  tileBytes.set(key, json.length);
 }
+// ---- States: which tiles each one covers ----
+// Point in polygon (even-odd over all rings, so holes such as Berlin inside Brandenburg count).
+function inside(pt, rings) {
+  let c = false;
+  for (const r of rings) {
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = r[i], [xj, yj] = r[j];
+      if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c;
+    }
+  }
+  return c;
+}
+function ringsOf(geom) {
+  if (!geom) return [];
+  if (geom.type === 'Polygon') return geom.coordinates;
+  if (geom.type === 'MultiPolygon') return geom.coordinates.flat();
+  return [];
+}
+async function readRegions({ cc, file }) {
+  const out = [];
+  for await (const line of lines(file)) {
+    const f = parseFeature(line);
+    const p = f?.properties || {};
+    const code = p['ISO3166-2'];
+    if (!code || !code.startsWith(cc + '-') || String(p.admin_level) !== '4') continue;
+    if (out.some((r) => r.id === code)) continue;
+    const rings = ringsOf(f.geometry).map((r) => simplify(r, 150)).filter((r) => r.length >= 4);
+    if (!rings.length) continue;
+    const bbox = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const r of rings) for (const [px, py] of r) {
+      bbox[0] = Math.min(bbox[0], px); bbox[1] = Math.min(bbox[1], py); bbox[2] = Math.max(bbox[2], px); bbox[3] = Math.max(bbox[3], py);
+    }
+    out.push({ id: code, name: p['name:de'] || p.name || code, c: cc, rings, bbox });
+  }
+  if (!out.length) console.log(`::warning::No states found for ${cc} in ${file}`);
+  return out;
+}
+// A tile belongs to a state when its middle or a corner lies inside, or the outline passes through it.
+function tileInRegion(x, y, reg) {
+  const [w, s, e, n] = tileBounds(x, y);
+  const [bw, bs, be, bn] = reg.bbox;
+  if (e < bw || w > be || n < bs || s > bn) return false;
+  const probes = [[(w + e) / 2, (s + n) / 2], [w, s], [w, n], [e, s], [e, n]];
+  if (probes.some((p) => inside(p, reg.rings))) return true;
+  return reg.rings.some((r) => r.some(([px, py]) => px >= w && px <= e && py >= s && py <= n));
+}
+const regions = [];
+for (const r of args.regions) { console.log(`Reading states of ${r.cc} from ${r.file}`); regions.push(...await readRegions(r)); }
+const regionList = [];
+for (const reg of regions) {
+  const list = [];
+  let rb = 0;
+  for (const key of tiles.keys()) {
+    const [x, y] = key.split('/').map(Number);
+    if (tileInRegion(x, y, reg)) { list.push([x, y]); rb += tileBytes.get(key) || 0; }
+  }
+  if (!list.length) continue;
+  fs.mkdirSync(path.join(args.out, 'regions'), { recursive: true });
+  fs.writeFileSync(path.join(args.out, 'regions', `${reg.id}.json`), JSON.stringify(list));
+  regionList.push({ id: reg.id, name: reg.name, c: reg.c, tiles: list.length, bytes: rb });
+  console.log(`State ${reg.id} ${reg.name}: ${list.length} tiles, ${(rb / 1e6).toFixed(1)} MB`);
+}
+regionList.sort((a, b) => a.c.localeCompare(b.c) || a.name.localeCompare(b.name));
 const manifest = {
   v: VERSION, z: Z, built: new Date().toISOString(), tiles: tiles.size, bytes,
-  osm: args.osm.map((o) => o.cc), gip: stats.gip > 0,
+  osm: args.osm.map((o) => o.cc), gip: stats.gip > 0, regions: regionList,
   attribution: ['© OpenStreetMap contributors (ODbL)', ...(args.gip ? ['Datenquelle: gip.gv.at (CC BY 4.0)'] : [])],
 };
 fs.mkdirSync(args.out, { recursive: true });
