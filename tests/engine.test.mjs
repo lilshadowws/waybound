@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { wavOf } from '../js/neural/engine.js';
+import { VOICES, familyOf, voicesOf, defaultVoice, urlsOf } from '../js/neural/catalog.js';
+import { LANGS } from '../js/voice.js';
+
+// WAV: header, length, quiet start and end, one loudness for every announcement
+const rate = 22050;
+const sine = (n, amp) => Float32Array.from({ length: n }, (_, i) => Math.sin(i / 8) * amp);
+const { blob, duration } = wavOf([sine(rate, 0.2), sine(rate, 0.4)], rate); // two sentences
+const buf = new DataView(await blob.arrayBuffer());
+const tag = (o) => String.fromCharCode(...[0, 1, 2, 3].map((i) => buf.getUint8(o + i)));
+assert.equal(tag(0), 'RIFF'); assert.equal(tag(8), 'WAVE'); assert.equal(tag(36), 'data');
+assert.equal(buf.getUint32(24, true), rate);
+assert.equal(buf.getUint32(40, true), buf.byteLength - 44);
+const samples = (buf.byteLength - 44) / 2;
+assert.ok(Math.abs(duration - samples / rate) < 1e-6);
+assert.ok(duration > 2 + 0.2 + 0.1, 'two seconds of speech plus lead, pause and tail');
+let peak = 0, leadPeak = 0, tailPeak = 0;
+for (let i = 0; i < samples; i++) { const v = Math.abs(buf.getInt16(44 + i * 2, true)); peak = Math.max(peak, v); if (i < rate * 0.2) leadPeak = Math.max(leadPeak, v); if (i > samples - rate * 0.1) tailPeak = Math.max(tailPeak, v); }
+assert.equal(leadPeak, 0, 'silence in front, so a car speaker has time to wake up');
+assert.equal(tailPeak, 0, 'and behind');
+assert.ok(peak > 0.9 * 32767 * 0.92 && peak < 32767 * 0.93, 'normalised to one level');
+const quiet = await wavOf([sine(rate, 0.01)], rate).blob.arrayBuffer();
+const qv = new DataView(quiet); let qp = 0; for (let i = 44; i < quiet.byteLength; i += 2) qp = Math.max(qp, Math.abs(qv.getInt16(i, true)));
+assert.ok(Math.abs(qp - peak) < 400, 'a quiet voice comes out as loud as a loud one');
+assert.doesNotThrow(() => wavOf([new Float32Array(100)], rate)); // all-zero audio
+
+// Catalog: every voice has a family, files and a size; every language with a family has a default
+for (const v of VOICES) {
+  assert.ok(v.id && v.name && v.family && v.size > 20e6, v.id);
+  const u = urlsOf(v);
+  assert.ok(u.modelUrl.endsWith(`${v.id}.onnx`) && u.configUrl.endsWith(`${v.id}.onnx.json`) && u.modelUrl.startsWith('https://huggingface.co/rhasspy/piper-voices/resolve/main/'), v.id);
+}
+assert.equal(new Set(VOICES.map((v) => v.id)).size, VOICES.length);
+for (const l of LANGS) {
+  const fam = familyOf(l.id);
+  if (!fam) { assert.equal(l.id, 'pt-PT', l.id + ' has no neural voice'); continue; }
+  assert.ok(defaultVoice(fam), l.id);
+  assert.ok(voicesOf(fam).length >= 1);
+}
+assert.equal(familyOf('de-AT'), 'de');
+assert.equal(familyOf('en-GB'), 'en-GB');
+console.log('engine: all passed');

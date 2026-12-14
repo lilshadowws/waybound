@@ -1,0 +1,123 @@
+// Turns the phoneme list from the eSpeak build we ship into the symbol ids a Piper voice expects.
+//
+// The voices were trained on phonemes from a newer eSpeak than the WebAssembly build can run.
+// Most languages come out identical. A few sounds are written differently; ADAPT fixes those
+// (the rules are checked against the reference phonemizer in tests/phonemes.test.mjs).
+
+const ENDS = new Set(['.', '?', '!']);
+const VOWELS = new Set([...'aeiouyæøœɐɑɒɔəɚɛɜɞɪɨʉʊʌʏɵɘɤɯɶ']);
+const isStress = (p) => p === 'ˈ' || p === 'ˌ';
+
+// "r" in front of a vowel or stress mark is a real r; at the end of a syllable the new eSpeak writes ɾ.
+function germanR(ph) {
+  return ph.map((p, i) => {
+    if (p !== 'ɾ') return p;
+    const n = ph[i + 1];
+    return n !== undefined && (isStress(n) || VOWELS.has(n)) ? 'r' : p;
+  });
+}
+
+const nextSound = (ph, i) => { let j = i + 1; while (ph[j] === ' ' || isStress(ph[j])) j++; return ph[j]; };
+
+function italian(ph) {
+  const out = [];
+  for (let i = 0; i < ph.length; i++) {
+    const nextI = ph[i + 1] === 'i' && VOWELS.has(ph[i + 2] || ''); // "Vittorio": that r stays
+    const p = ph[i] === 'r' && !nextI && ph[i + 1] !== 'ɾ' ? 'ɾ' : ph[i];
+    out.push(p);
+    if (p === 'i' && VOWELS.has(ph[i + 1 + (isStress(ph[i + 1]) ? 1 : 0)] || '')) out.push('ʲ'); // "via", "destinazione"
+  }
+  return out;
+}
+
+function german(ph) {
+  return germanR(ph).map((p, i) => (p === 'y' && ph[i + 1] !== 'ː' ? 'ʏ' : p)); // short ü
+}
+
+function english(ph) {
+  const out = [];
+  for (let i = 0; i < ph.length; i++) {
+    const p = ph[i];
+    if (p === 'o' && ph[i + 1] === 'ː' && ph[i + 2] === 'ɹ') out.push('ɔ'); // "forty", "north"
+    else out.push(p);
+  }
+  return out;
+}
+
+function spanish(ph) {
+  const out = [];
+  for (let i = 0; i < ph.length; i++) {
+    out.push(ph[i]);
+    if (ph[i] === 'i' && isStress(ph[i - 1]) && VOWELS.has(ph[i + 1] || '')) out.push('ʲ'); // "Policía"
+  }
+  return out;
+}
+
+export const ADAPT = {
+  es: spanish,
+  de: german,
+  en: english,
+  it: italian,
+};
+
+// Vowel pairs a voice treats as one symbol ("aɪ"), listed in its config as vowel_clusters.
+export function mergeClusters(ph, clusters) {
+  if (!clusters || !clusters.length) return ph;
+  const set = new Set(clusters.map((c) => c.join('\u0000')));
+  const max = Math.max(...clusters.map((c) => c.length));
+  const out = [];
+  for (let i = 0; i < ph.length;) {
+    let hit = 0;
+    for (let n = Math.min(max, ph.length - i); n > 1; n--) {
+      if (set.has(ph.slice(i, i + n).join('\u0000'))) { hit = n; break; }
+    }
+    if (hit) { out.push(ph.slice(i, i + hit).join('')); i += hit; } else out.push(ph[i++]);
+  }
+  return out;
+}
+
+// One list of phonemes into sentences, the way Piper speaks them one at a time.
+export function sentences(ph) {
+  const out = [];
+  let cur = [];
+  for (const p of ph) {
+    cur.push(p);
+    if (ENDS.has(p)) { out.push(cur); cur = []; }
+  }
+  if (cur.some((p) => p.trim())) out.push(cur);
+  return out;
+}
+
+// espeak voice name -> adaptation family
+export const family = (espeakVoice) => String(espeakVoice || '').split(/[-_]/)[0];
+
+// Between words: "i" at the end of one and a vowel at the start of the next get a glide ("ʲ").
+const GLIDE_BETWEEN = new Set(['en', 'fr', 'cs']);
+function glide(ph) {
+  const out = [];
+  for (let i = 0; i < ph.length; i++) {
+    out.push(ph[i]);
+    const p = ph[i];
+    if ((p === 'i' || p === 'ɪ' || (p === 'ː' && ph[i - 1] === 'i')) && ph[i + 1] === ' ' && VOWELS.has(nextSound(ph, i))) out.push('ʲ');
+  }
+  return out;
+}
+
+export function phonemesFor(espeakVoice, raw, clusters) {
+  const adapt = ADAPT[family(espeakVoice)];
+  const fam = family(espeakVoice);
+  const adapted = adapt ? adapt(raw) : raw;
+  const ph = GLIDE_BETWEEN.has(fam) ? glide(adapted) : adapted;
+  return sentences(ph).map((s) => mergeClusters(s, clusters));
+}
+
+// Phonemes of one sentence into ids: ^ _ p _ p _ ... $
+export function toIds(sentence, map) {
+  const ids = [...map['^'], ...map['_']];
+  for (const p of sentence) {
+    if (!(p in map)) continue;
+    ids.push(...map[p], ...map['_']);
+  }
+  ids.push(...map['$']);
+  return ids;
+}
