@@ -1,0 +1,269 @@
+// The neural voice for the speaker: owns the worker, the downloaded voices and the one <audio> element
+// that plays every spoken announcement.
+import { VOICES, byId, defaultVoice, familyOf, urlsOf } from './catalog.js';
+
+const LEAD = 0.22;  // seconds of silence before the words: car speakers and Bluetooth need a moment to wake up
+const TAIL = 0.12;  // and a little after, so the last syllable is never clipped
+const PAUSE = 0.18; // between two sentences of one announcement
+const KEEP = 24;    // rendered announcements kept for reuse
+
+const SIMD = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+export const neuralSupported = () => typeof Worker !== 'undefined' && typeof WebAssembly === 'object' && typeof caches !== 'undefined'
+  && (() => { try { return WebAssembly.validate(SIMD); } catch { return false; } })();
+
+// 16-bit mono WAV from sentences of float samples.
+export function wavOf(parts, rate) {
+  const lead = Math.round(LEAD * rate), tail = Math.round(TAIL * rate), pause = Math.round(PAUSE * rate);
+  let peak = 0;
+  for (const p of parts) for (let i = 0; i < p.length; i++) { const a = Math.abs(p[i]); if (a > peak) peak = a; }
+  const gain = peak > 0 ? 0.92 / peak : 1; // one level for every announcement
+  const n = lead + parts.reduce((s, p) => s + p.length, 0) + pause * Math.max(0, parts.length - 1) + tail;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+  let o = 44 + lead * 2;
+  parts.forEach((p, k) => {
+    for (let i = 0; i < p.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, p[i] * gain)) * 32767, true);
+    if (k < parts.length - 1) o += pause * 2;
+  });
+  return { blob: new Blob([buf], { type: 'audio/wav' }), duration: n / rate };
+}
+
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+
+export function createNeural({
+  store = globalThis.localStorage,
+  makeWorker = () => new Worker(new URL('./worker.js', import.meta.url)),
+  makeAudio = () => new Audio(),
+  idleMs = 8 * 60 * 1000,
+} = {}) {
+  const subs = new Set();
+  const changed = () => subs.forEach((f) => { try { f(); } catch { /* ignore */ } });
+  const get = (k, d) => { try { const v = store.getItem('wb.nv.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
+  const set = (k, v) => { try { store.setItem('wb.nv.' + k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
+
+  const supported = neuralSupported();
+  let mode = get('mode', 'natural'); // 'natural' | 'system'
+  let have = new Set(get('have', []));
+  const progress = new Map(); // voice id -> { loaded, total }
+  const errors = new Map();   // voice id -> message
+  let loadedId = null, loadingId = null;
+
+  // ---- worker ---------------------------------------------------------------
+  let worker = null, seq = 0, idleTimer = null;
+  const pending = new Map(); // req -> { resolve, reject }
+  const downloads = new Map(); // voice id -> { resolve, reject }
+  const busy = () => pending.size > 0 || downloads.size > 0;
+
+  function killWorker(why) {
+    if (!worker) return;
+    try { worker.terminate(); } catch { /* ignore */ }
+    worker = null; loadedId = null; loadingId = null;
+    for (const p of pending.values()) p.reject(new Error(why));
+    pending.clear();
+    for (const d of downloads.values()) d.reject(new Error(why));
+    downloads.clear();
+  }
+  function touch() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (!busy()) { killWorker('idle'); changed(); } else touch(); }, idleMs);
+  }
+  function getWorker() {
+    if (worker) { touch(); return worker; }
+    const w = makeWorker();
+    worker = w;
+    w.onmessage = (e) => {
+      if (worker !== w) return;
+      const m = e.data;
+      if (m.ev === 'progress') { progress.set(m.voice, { loaded: m.loaded, total: m.total }); changed(); }
+      else if (m.ev === 'downloaded') { const d = downloads.get(m.voice); downloads.delete(m.voice); progress.delete(m.voice); d?.resolve(); }
+      else if (m.ev === 'error') {
+        if (m.req && pending.has(m.req)) { const p = pending.get(m.req); pending.delete(m.req); p.reject(new Error(m.message)); }
+        else if (m.op === 'download' && downloads.has(m.voice)) { const d = downloads.get(m.voice); downloads.delete(m.voice); d.reject(new Error(m.message)); }
+      } else if (m.req && pending.has(m.req)) {
+        const p = pending.get(m.req); pending.delete(m.req); p.resolve(m);
+      }
+    };
+    w.onerror = (e) => { if (worker === w) { killWorker((e && e.message) || 'worker failed'); changed(); } };
+    touch();
+    return w;
+  }
+  function ask(msg, transfer) {
+    const req = ++seq;
+    return new Promise((resolve, reject) => {
+      pending.set(req, { resolve, reject });
+      try { getWorker().postMessage({ ...msg, req }, transfer || []); } catch (e) { pending.delete(req); reject(e); }
+    });
+  }
+  const voiceMsg = (v) => ({ id: v.id, size: v.size, ...urlsOf(v) });
+
+  // ---- voices ---------------------------------------------------------------
+  const persistHave = () => set('have', [...have]);
+  const pickOf = (family) => byId(get('pick.' + family, '')) || defaultVoice(family);
+
+  // Which downloaded voices are really there (the browser may have cleared its storage).
+  async function verify() {
+    if (!supported) return;
+    for (const id of [...have]) {
+      const v = byId(id);
+      if (!v) { have.delete(id); continue; }
+      try { const r = await ask({ op: 'has', voice: voiceMsg(v) }); if (!r.has) have.delete(id); } catch { /* keep what we believe */ }
+    }
+    persistHave(); changed();
+  }
+
+  async function download(id) {
+    const v = byId(id);
+    if (!v || !supported) throw new Error('This voice cannot be used on this device');
+    if (downloads.has(id)) return downloads.get(id).promise;
+    errors.delete(id);
+    try {
+      const est = await navigator.storage?.estimate?.();
+      if (est && est.quota && est.usage != null && est.quota - est.usage < v.size * 1.3) throw new Error('Not enough free storage on this device');
+      navigator.storage?.persist?.().catch?.(() => {});
+    } catch (e) { if (/storage/.test(e.message)) { errors.set(id, e.message); changed(); throw e; } }
+    progress.set(id, { loaded: 0, total: v.size });
+    let entry;
+    const promise = new Promise((resolve, reject) => { entry = { resolve, reject }; });
+    entry.promise = promise;
+    downloads.set(id, entry);
+    changed();
+    try {
+      getWorker().postMessage({ op: 'download', voice: voiceMsg(v) });
+      await promise;
+      have.add(id); persistHave();
+    } catch (e) {
+      errors.set(id, e.message || 'Download failed');
+      downloads.delete(id);
+      throw e;
+    } finally { progress.delete(id); changed(); }
+  }
+
+  async function remove(id) {
+    const v = byId(id);
+    if (!v) return;
+    try { await ask({ op: 'remove', voice: voiceMsg(v) }); } catch { /* ignore */ }
+    have.delete(id); persistHave();
+    if (loadedId === id) loadedId = null;
+    clips.forEach((c, k) => { if (k.startsWith(id + '|')) dropClip(k); });
+    changed();
+  }
+
+  const installedVoice = (langId) => {
+    const fam = familyOf(langId);
+    if (!fam) return null;
+    const chosen = pickOf(fam);
+    if (chosen && have.has(chosen.id)) return chosen;
+    return VOICES.find((v) => v.family === fam && have.has(v.id)) || null; // any downloaded one of the language
+  };
+
+  // Load a voice into the worker ahead of time (starting navigation does this, so the first sentence is ready).
+  async function warm(langId) {
+    const v = installedVoice(langId);
+    if (!v || !supported) return false;
+    if (loadedId === v.id) return true;
+    if (loadingId === v.id) return loadReady;
+    loadingId = v.id;
+    loadReady = (async () => {
+      try { await ask({ op: 'load', voice: voiceMsg(v) }); loadedId = v.id; errors.delete(v.id); return true; }
+      catch (e) { errors.set(v.id, e.message); if (/not downloaded/.test(e.message)) { have.delete(v.id); persistHave(); } return false; }
+      finally { loadingId = null; changed(); }
+    })();
+    changed();
+    return loadReady;
+  }
+  let loadReady = null;
+
+  // ---- rendered announcements ---------------------------------------------------------
+  const clips = new Map(); // "voice|text" -> Promise<clip>, newest last
+  const urls = new Map();  // key -> object url
+  let playingUrl = '';
+  function dropClip(k) {
+    clips.delete(k);
+    const u = urls.get(k); urls.delete(k);
+    if (u && u !== playingUrl) URL.revokeObjectURL(u);
+  }
+  function render(langId, text) {
+    const v = installedVoice(langId);
+    if (!v) return Promise.reject(new Error('no voice'));
+    const key = v.id + '|' + text;
+    if (clips.has(key)) { const p = clips.get(key); clips.delete(key); clips.set(key, p); return p; }
+    const p = (async () => {
+      await warm(langId);
+      if (loadedId !== v.id) throw new Error(errors.get(v.id) || 'voice not ready');
+      const r = await ask({ op: 'synth', voice: voiceMsg(v), text });
+      const { blob, duration } = wavOf(r.parts, r.rate);
+      const url = URL.createObjectURL(blob);
+      urls.set(key, url);
+      return { url, duration, key, ms: r.ms };
+    })();
+    clips.set(key, p);
+    p.catch(() => { if (clips.get(key) === p) clips.delete(key); });
+    while (clips.size > KEEP) dropClip(clips.keys().next().value);
+    return p;
+  }
+
+  // ---- audio ----------------------------------------------------------------------------
+  const audio = makeAudio();
+  audio.preload = 'auto';
+  audio.setAttribute?.('playsinline', '');
+  let unlocked = false;
+  // Browsers only let a page play sound after a tap. Playing a silent clip once on a tap unlocks this
+  // audio element for good, and every later announcement can use it.
+  let unlocking = null;
+  function unlock() {
+    if (unlocked) return Promise.resolve(true);
+    if (unlocking) return unlocking;
+    unlocking = new Promise((resolve) => {
+      try {
+        audio.src = SILENT_WAV;
+        const p = audio.play();
+        (p && p.then ? p : Promise.resolve()).then(() => { unlocked = true; audio.pause(); changed(); resolve(true); }).catch(() => resolve(false));
+      } catch { resolve(false); }
+    }).then((ok) => { unlocking = null; return ok; });
+    return unlocking;
+  }
+
+  // ---- the engine the speaker uses -------------------------------------------------------
+  const engine = {
+    available(item) {
+      return supported && mode === 'natural' && unlocked && !!installedVoice(item.lang) && !errors.has(installedVoice(item.lang).id);
+    },
+    prepare(item) { return render(item.lang, item.text); },
+    prefetch(item) { return render(item.lang, item.text); },
+    play(clip, hooks) {
+      let dead = false;
+      const done = (fn, arg) => { if (dead) return; dead = true; audio.onended = audio.onerror = null; fn(arg); };
+      playingUrl = clip.url;
+      audio.onended = () => done(hooks.onEnd);
+      audio.onerror = () => done(hooks.onError, new Error('audio error'));
+      audio.src = clip.url;
+      const p = audio.play();
+      if (p && p.catch) p.catch((e) => done(hooks.onError, e));
+      return { stop() { dead = true; audio.onended = audio.onerror = null; try { audio.pause(); } catch { /* ignore */ } } };
+    },
+  };
+
+  verify();
+
+  return {
+    engine, supported, unlock, warm, download, remove, verify,
+    get mode() { return mode; },
+    set mode(m) { mode = m === 'system' ? 'system' : 'natural'; set('mode', mode); changed(); },
+    get unlocked() { return unlocked; },
+    pick(family, id) { set('pick.' + family, id); changed(); },
+    pickOf, installedVoice,
+    isInstalled: (id) => have.has(id),
+    status(id) {
+      if (progress.has(id) || downloads.has(id)) return { state: 'downloading', ...(progress.get(id) || {}) };
+      if (errors.has(id) && !have.has(id)) return { state: 'error', message: errors.get(id) };
+      if (have.has(id)) return { state: loadedId === id ? 'ready' : loadingId === id ? 'loading' : 'installed', message: errors.get(id) };
+      return { state: 'none' };
+    },
+    subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+    stats: () => ({ clips: clips.size, loadedId }),
+  };
+}

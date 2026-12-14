@@ -1,0 +1,168 @@
+// Runs the neural voice off the main thread: downloads voice files, turns text into phonemes
+// (eSpeak NG) and then into audio (Piper voice model through ONNX Runtime). Plain script, not a module.
+/* global importScripts, ort, createPiperPhonemize */
+'use strict';
+
+const BASE = new URL('../../', self.location.href).href; // the app's root
+importScripts(BASE + 'vendor/ort/ort.wasm.min.js', BASE + 'vendor/piper/piper_phonemize.js');
+let lib = null; // the phoneme rules, a module shared with the tests
+const phonemeLib = () => (lib || (lib = import(BASE + 'js/neural/phonemes.js')));
+
+ort.env.wasm.numThreads = 1; // a static site cannot be cross-origin isolated, so no threads
+ort.env.wasm.simd = true;
+ort.env.wasm.proxy = false;
+ort.env.wasm.wasmPaths = BASE + 'vendor/ort/';
+
+const CACHE = 'wb-voices-v1';
+const post = (msg, transfer) => self.postMessage(msg, transfer || []);
+
+// ---- phonemes -------------------------------------------------------------
+// The eSpeak build slows down and finally fails after a few dozen calls, so it is rebuilt now and then.
+let phon = null, phonCalls = 0, phonOut = [];
+async function phonModule() {
+  if (phon && phonCalls < 30) return phon;
+  phon = await createPiperPhonemize({
+    print: (l) => phonOut.push(l),
+    printErr: () => {},
+    locateFile: (f) => BASE + 'vendor/piper/' + f,
+  });
+  phonCalls = 0;
+  return phon;
+}
+async function rawPhonemes(espeakVoice, text) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const m = await phonModule();
+      phonOut = [];
+      phonCalls++;
+      m.callMain(['-l', espeakVoice, '--input', JSON.stringify([{ text }]), '--espeak_data', '/espeak-ng-data']);
+      return JSON.parse(phonOut.join('')).phonemes;
+    } catch (e) {
+      phon = null; // start over with a fresh instance
+      if (attempt === 2) throw e;
+    }
+  }
+  return [];
+}
+
+// ---- voice files ------------------------------------------------------------
+async function cachedResponse(url) {
+  const cache = await caches.open(CACHE);
+  return cache.match(url);
+}
+
+async function download(voice) {
+  const cache = await caches.open(CACHE);
+  const have = await cache.match(voice.modelUrl);
+  const haveCfg = await cache.match(voice.configUrl);
+  if (have && haveCfg) return;
+  const cfgRes = await fetch(voice.configUrl);
+  if (!cfgRes.ok) throw new Error('voice settings: HTTP ' + cfgRes.status);
+  const cfgText = await cfgRes.text();
+  JSON.parse(cfgText); // must be valid
+  const res = await fetch(voice.modelUrl);
+  if (!res.ok || !res.body) throw new Error('voice: HTTP ' + res.status);
+  const total = Number(res.headers.get('content-length')) || voice.size || 0;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let loaded = 0, last = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); loaded += value.length;
+    const t = Date.now();
+    if (t - last > 150) { last = t; post({ ev: 'progress', voice: voice.id, loaded, total }); }
+  }
+  if (voice.size && Math.abs(loaded - voice.size) > 2048) throw new Error(`download incomplete (${loaded} of ${voice.size} bytes)`);
+  post({ ev: 'progress', voice: voice.id, loaded, total: loaded });
+  await cache.put(voice.configUrl, new Response(cfgText, { headers: { 'content-type': 'application/json' } }));
+  await cache.put(voice.modelUrl, new Response(new Blob(chunks), { headers: { 'content-type': 'application/octet-stream' } }));
+}
+
+// ---- loaded voice -------------------------------------------------------------
+let loaded = null; // { id, session, config, adapt }
+let loading = null;
+
+async function load(voice) {
+  if (loaded && loaded.id === voice.id) return loaded;
+  if (loading && loading.id === voice.id) return loading.promise;
+  const promise = (async () => {
+    const [m, c] = await Promise.all([cachedResponse(voice.modelUrl), cachedResponse(voice.configUrl)]);
+    if (!m || !c) throw new Error('voice is not downloaded');
+    const config = await c.json();
+    const bytes = new Uint8Array(await m.arrayBuffer());
+    if (loaded) { try { await loaded.session.release(); } catch { /* ignore */ } loaded = null; }
+    const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+    loaded = { id: voice.id, session, config, adapt: !!(config.vowel_clusters && config.vowel_clusters.length) };
+    return loaded;
+  })();
+  loading = { id: voice.id, promise };
+  try { return await promise; } finally { loading = null; }
+}
+
+// ---- speech ---------------------------------------------------------------------
+async function speak(v, text) {
+  const { session, config } = v;
+  const map = config.phoneme_id_map;
+  const P = await phonemeLib();
+  const raw = await rawPhonemes(config.espeak.voice, text);
+  // Voices made with the newer eSpeak (they list vowel_clusters) need the phonemes adapted; older ones take them as they are.
+  const sentences = v.adapt ? P.phonemesFor(config.espeak.voice, raw, config.vowel_clusters) : P.sentences(raw);
+  const inf = config.inference || {};
+  const rate = config.audio.sample_rate;
+  const parts = [];
+  for (const s of sentences) {
+    if (!s.some((p) => p.trim())) continue;
+    const ids = P.toIds(s, map);
+    const feeds = {
+      input: new ort.Tensor('int64', BigInt64Array.from(ids, (x) => BigInt(x)), [1, ids.length]),
+      input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),
+      scales: new ort.Tensor('float32', Float32Array.from([inf.noise_scale ?? 0.667, inf.length_scale ?? 1, inf.noise_w ?? 0.8]), [3]),
+    };
+    if ((config.num_speakers || 1) > 1) feeds.sid = new ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
+    const out = await session.run(feeds);
+    parts.push(out[session.outputNames[0]].data);
+  }
+  return { parts, rate };
+}
+
+// Requests run one after the other; a cancelled one that has not started is skipped.
+const cancelled = new Set();
+let chain = Promise.resolve();
+
+self.onmessage = (e) => {
+  const m = e.data;
+  if (m.op === 'cancel') { cancelled.add(m.req); return; }
+  chain = chain.then(() => handle(m)).catch(() => {});
+};
+
+async function handle(m) {
+  try {
+    if (m.op === 'download') {
+      await download(m.voice);
+      post({ ev: 'downloaded', voice: m.voice.id });
+    } else if (m.op === 'remove') {
+      const cache = await caches.open(CACHE);
+      await cache.delete(m.voice.modelUrl); await cache.delete(m.voice.configUrl);
+      if (loaded && loaded.id === m.voice.id) { try { await loaded.session.release(); } catch { /* ignore */ } loaded = null; }
+      post({ ev: 'removed', voice: m.voice.id });
+    } else if (m.op === 'has') {
+      const [a, b] = await Promise.all([cachedResponse(m.voice.modelUrl), cachedResponse(m.voice.configUrl)]);
+      post({ ev: 'has', voice: m.voice.id, req: m.req, has: !!(a && b) });
+    } else if (m.op === 'load') {
+      await load(m.voice);
+      post({ ev: 'loaded', voice: m.voice.id, req: m.req });
+    } else if (m.op === 'synth') {
+      if (cancelled.delete(m.req)) { post({ ev: 'cancelled', req: m.req }); return; }
+      const v = await load(m.voice);
+      if (cancelled.delete(m.req)) { post({ ev: 'cancelled', req: m.req }); return; }
+      const t0 = performance.now();
+      const { parts, rate } = await speak(v, m.text);
+      post({ ev: 'audio', req: m.req, parts, rate, ms: Math.round(performance.now() - t0) }, parts.map((p) => p.buffer));
+    }
+  } catch (err) {
+    post({ ev: 'error', req: m.req, voice: m.voice && m.voice.id, op: m.op, message: String((err && err.message) || err) });
+  }
+}
+
+post({ ev: 'ready' });

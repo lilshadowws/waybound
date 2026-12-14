@@ -1,8 +1,8 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v55';
+const VERSION = 'wb-v56';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/region.js',
+  'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/systemvoice.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png',
 ];
 const TILE_CACHE = 'wb-tiles';
@@ -11,6 +11,8 @@ const SAVED_CACHE = 'wb-saved-tiles'; // the area saved on purpose (js/offline.j
 const STATIC_CACHE = 'wb-map-static'; // fonts, icons and tile index
 const LIMIT_CACHE = 'wb-speed-index'; // speed index tiles (js/speedindex.js reads and trims it itself)
 const LIMIT_SAVED = 'wb-speed-regions'; // states saved on purpose (js/speedindex.js)
+const VOICE_CACHE = 'wb-voices-v1'; // natural voices downloaded on purpose (js/neural/worker.js)
+const NEURAL_CACHE = 'wb-neural-assets'; // the voice engine itself (vendor/ort, vendor/piper): big, and unchanged between app versions
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -18,7 +20,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((k) => k !== VERSION && k !== TILE_CACHE && k !== SAVED_CACHE && k !== STATIC_CACHE && k !== LIMIT_CACHE && k !== LIMIT_SAVED).map((k) => caches.delete(k)),
+    keys.filter((k) => k !== VERSION && k !== TILE_CACHE && k !== SAVED_CACHE && k !== STATIC_CACHE && k !== LIMIT_CACHE && k !== LIMIT_SAVED && k !== VOICE_CACHE && k !== NEURAL_CACHE).map((k) => caches.delete(k)),
   )).then(() => self.clients.claim()));
 });
 
@@ -33,6 +35,18 @@ self.addEventListener('fetch', (e) => {
 
   // The speed index: js/speedindex.js keeps its own cache, so it is not copied here too.
   if (url.origin === location.origin && url.pathname.includes('/speed-index/')) return;
+
+  // The voice engine files are large and never change in place: cache first, kept across app updates.
+  if (url.origin === location.origin && /\/vendor\/(ort|piper)\//.test(url.pathname)) {
+    e.respondWith(caches.open(NEURAL_CACHE).then(async (c) => {
+      const hit = await c.match(e.request, { ignoreSearch: true });
+      if (hit) return hit;
+      const res = await fetch(e.request);
+      if (res.ok) c.put(e.request, res.clone());
+      return res;
+    }));
+    return;
+  }
 
   // Same-origin app files: network first so updates arrive, cache when offline.
   if (url.origin === location.origin) {

@@ -16,7 +16,12 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
-import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, speechTag, pickVoice } from './voice.js';
+import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf } from './voice.js';
+import { createSpeaker } from './speaker.js';
+import { createNeural } from './neural/engine.js';
+import { voicesOf, familyOf } from './neural/catalog.js';
+import { createSystemVoice } from './systemvoice.js';
+import { createProgress, advance, stepAt } from './progress.js';
 import { countryAt, knownCountry } from './region.js';
 import { Glide, CameraEase } from './glide.js';
 import { routeColours } from './routecolors.js';
@@ -1040,6 +1045,7 @@ document.addEventListener('visibilitychange', () => { if (S.nav && document.visi
 
 let navKey = '';
 
+let routeSeq = 0;
 function prepareNav(route) {
   const geometry = route.geometry;
   const cum = cumulative(geometry);
@@ -1049,7 +1055,7 @@ function prepareNav(route) {
   const starts = [];
   let acc = 0;
   route.steps.forEach((st) => { starts.push(acc); acc += st.distance * k; });
-  return { route, geometry, cum, total, starts, announced: new Set(), off: 0, rerouting: false, free: false };
+  return { id: 'r' + (++routeSeq), route, geometry, cum, total, starts, announced: new Set(), progress: createProgress(), step: 0, off: 0, rerouting: false, free: false };
 }
 
 function startNav() {
@@ -1068,17 +1074,19 @@ function startNav() {
   if (route.mode === 'transit') loadWalkSteps(route);
   keepAwake(true);
   // The first sentence waits briefly for the country lookup (Automatic voice language), then speaks.
-  const first = () => { if (route.mode !== 'transit' && S.voice) speakStep(route.steps[0], null); };
+  const nav = S.nav;
+  const first = () => { if (route.mode !== 'transit') { warmVoice(); speakStep(nav, route.steps[0], null, 'start'); } };
   if (S.voiceLang === 'auto' && !knownCountry() && S.here) {
-    S.nav.holdVoice = true;
-    const nav = S.nav;
+    nav.holdVoice = true;
     Promise.race([countryAt(S.here), new Promise((r) => setTimeout(r, 1500))]).then(() => { nav.holdVoice = false; if (S.nav === nav) first(); });
   } else { refreshVoiceLang(); first(); }
+  if (route.mode !== 'transit') offerNaturalVoice();
   if (S.here) navUpdate();
   else { $('nav-instr').textContent = 'Waiting for your location…'; $('nav-dist').textContent = ''; }
 }
 
 function endNav(msg) {
+  if (S.nav) { const id = S.nav.id; speaker.cancel((q) => q.group === id); } // what is still waiting is no use now; the one speaking finishes
   S.nav = null;
   if (!S.drive) { camGoal = null; camActive = false; }
   document.body.classList.remove('navigating');
@@ -1091,11 +1099,11 @@ function endNav(msg) {
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   if (msg) toast(msg);
 }
-$('nav-end').onclick = () => { endNav(); clearRoute(); placeMarker.remove(); closeSheet(); };
+$('nav-end').onclick = () => { speaker.stop(); endNav(); clearRoute(); placeMarker.remove(); closeSheet(); };
 $('nav-voice').onclick = () => {
   S.voice = !S.voice; store.set('voice', S.voice);
   $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
-  if (!S.voice) { sayNext = null; sayNow = null; speechSynthesis?.cancel(); }
+  if (!S.voice) speaker.stop();
 };
 
 // The language the voice speaks: your pick, or by the country you are in.
@@ -1104,38 +1112,56 @@ function refreshVoiceLang() {
   if (S.voiceLang !== 'auto') return;
   countryAt(S.here).then(() => { if (S.panel === 'settings') renderSettings(); });
 }
-// Speech is queued, never cut off: a new announcement waits for the one still talking (only the newest
-// waiting one is kept). Urgent ones (speed trap alerts) interrupt. The utterance is kept in a variable
-// while it speaks, because Safari can drop one that nothing refers to and stop mid-word.
-let sayNow = null, sayNext = null, sayUntil = 0;
-function playUtterance(u) {
-  sayNow = u;
-  sayUntil = Date.now() + 15000; // if the end event never comes, carry on after this
-  const done = () => {
-    if (sayNow !== u) return;
-    sayNow = null;
-    if (sayNext) { const n = sayNext; sayNext = null; setTimeout(() => playUtterance(n), 120); }
-  };
-  u.onend = done; u.onerror = done;
-  speechSynthesis.speak(u);
+// ---- Speech ----------------------------------------------------------------------------------
+// Every spoken sentence goes through one queue (speaker.js): each has an id, so asking again never
+// repeats it; one plays at a time and is never cut off by a normal one; sentences about a turn that
+// is already behind you are dropped. The sound comes from a natural neural voice that runs on the
+// phone (neural/), or from the phone's own voice while that is not downloaded or fails.
+const neural = createNeural();
+const speechLog = new URLSearchParams(location.search).has('debug') ? (window.wbSpeech = []) : null; // what the speaker did, for testing
+const speaker = createSpeaker({
+  engine: neural.engine, fallback: createSystemVoice(), prepareTimeout: 4000, gap: 150, maxAge: 30000,
+  onEvent: speechLog ? (e) => speechLog.push({ t: Math.round(performance.now()), ...e }) : undefined,
+});
+// Browsers allow sound only after a tap; the first tap anywhere unlocks it for good.
+addEventListener('pointerdown', () => { if (!neural.unlocked) neural.unlock(); }, { capture: true, passive: true });
+
+function say(spec, force = false) {
+  if (!S.voice && !force) return;
+  speaker.say(spec);
 }
-function speakIn(text, lang, urgent = false) {
-  if (!S.voice || !text || !('speechSynthesis' in window)) return;
-  const u = new SpeechSynthesisUtterance(text);
-  const tag = speechTag(lang);
-  const v = pickVoice(tag, speechSynthesis.getVoices());
-  if (v) u.voice = v;
-  u.lang = v ? v.lang : tag.split('-')[0]; // the voice's own language, so no regional tag the phone cannot do
-  u.rate = 1; u.pitch = 1; u.volume = 1;
-  if (urgent) { sayNext = null; sayNow = null; speechSynthesis.cancel(); setTimeout(() => playUtterance(u), 80); return; }
-  if (sayNow && Date.now() < sayUntil) { sayNext = u; return; }
-  if (speechSynthesis.paused) speechSynthesis.resume();
-  playUtterance(u);
-}
+const navIs = (nav) => () => !!S.nav && S.nav.id === nav.id;
 // A step, with its distance when announced ahead ("In 300 meters, turn right onto …").
-function speakStep(step, dist) { const l = voiceLang(); speakIn(instruction(step, l, dist, S.imperial), l); }
-function speakPhrase(key) { const l = voiceLang(); speakIn(phrase(key, l), l); }
-function speakHazard(type) { const l = voiceLang(); speakIn(hazardSpeech(type, l), l, true); }
+function speakStep(nav, step, dist, key, mark) {
+  const l = voiceLang();
+  const idx = nav.route.steps.indexOf(step);
+  say({
+    id: `${nav.id}:${key}`, text: instruction(step, l, dist, S.imperial), lang: l,
+    topic: `${nav.id}:${idx}`, group: nav.id, priority: mark === 'last' ? 'urgent' : 'normal',
+    isValid: () => navIs(nav)() && nav.step < Math.max(1, idx),
+  });
+}
+function speakPhrase(key, nav, priority = 'normal') {
+  const l = voiceLang();
+  say({ id: `${nav ? nav.id : 'x'}:${key}`, text: phrase(key, l), lang: l, group: key === 'arrive' ? 'arrive' : nav?.id, priority, isValid: key === 'updated' && nav ? navIs(nav) : undefined });
+}
+// Hazard warnings go next in line, but never cut off a sentence that is being spoken.
+function speakHazard(type) {
+  const l = voiceLang();
+  say({ id: `hz:${l}:${type}`, ttl: 15000, text: hazardSpeech(type, l), lang: l, priority: 'high', maxAge: 8000 });
+}
+// Get the natural voice ready (loads the model), so the first sentence of a trip is not waiting for it.
+function warmVoice() { if (S.voice) neural.warm(voiceLang()).catch(() => {}); }
+// Once per language: tell people a natural voice exists, if they have none yet.
+function offerNaturalVoice() {
+  const l = voiceLang(), fam = familyOf(l);
+  if (!S.voice || !fam || !neural.supported || neural.mode !== 'natural' || neural.installedVoice(l)) return;
+  const asked = store.get('nvAsked', []);
+  if (asked.includes(fam)) return;
+  store.set('nvAsked', [...asked, fam]);
+  const v = neural.pickOf(fam);
+  toast(`A natural voice is available (${mb(v.size)} download, once).`, { label: 'Download', run: () => { neural.download(v.id).then(() => { toast('Natural voice ready'); warmVoice(); }).catch((e) => toast('Download failed: ' + e.message)); toast('Downloading the natural voice…'); } }, 6000);
+}
 
 // Banner while travelling by public transport: the street-by-street walking steps, or the vehicle to take.
 function transitBanner(n) {
@@ -1211,7 +1237,9 @@ async function navUpdate() {
   const n = S.nav;
   if (!n || !S.here) return;
   const near = nearestOnLine(n.geometry, n.cum, S.here);
-  const left = Math.max(0, n.total - near.along);
+  // How far along you are only ever grows (GPS noise would otherwise flip the step and repeat announcements).
+  const along = advance(n.progress, near.along, Date.now(), S.speed);
+  const left = Math.max(0, n.total - along);
   const frac = left / n.total;
   const durLeft = n.route.mode === 'transit'
     ? Math.max(0, (n.route.end - Date.now()) / 1000)
@@ -1222,7 +1250,7 @@ async function navUpdate() {
   $('nav-eta').textContent = fmtClock(new Date(Date.now() + durLeft * 1000));
 
   if (left < 25 || distance(S.here, n.dest.coord) < 20) {
-    speakPhrase('arrive');
+    speakPhrase('arrive', n, 'high');
     endNav(`You have arrived at ${n.dest.title}`);
     return;
   }
@@ -1250,9 +1278,10 @@ async function navUpdate() {
       const routes = await planOne(n.mode, S.here, n.dest.coord);
       if (S.nav === n) {
         S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest };
+        speaker.cancel((q) => q.group === n.id); // directions of the old route are no use any more
         setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(routes[0]) });
         setOverlay('wb-alt', EMPTY);
-        speakPhrase('updated');
+        speakPhrase('updated', S.nav);
         navUpdate();
       }
     } catch {
@@ -1262,10 +1291,10 @@ async function navUpdate() {
   }
 
   // Next maneuver.
-  let i = 0;
-  while (i + 1 < n.starts.length && n.starts[i + 1] <= near.along) i++;
+  const i = stepAt(n.starts, along);
+  n.step = i;
   const next = n.route.steps[i + 1] || n.route.steps[i];
-  const toNext = Math.max(0, (n.starts[i + 1] ?? n.total) - near.along);
+  const toNext = Math.max(0, (n.starts[i + 1] ?? n.total) - along);
   $('nav-arrow').textContent = stepArrow(next);
   $('nav-dist').textContent = fmtDistance(toNext, S.imperial);
   $('nav-instr').textContent = stepText(next);
@@ -1273,13 +1302,21 @@ async function navUpdate() {
   if (S.navOpen) renderNavSteps(i, toNext);
 
   const marks = n.mode === 'car' ? [800, 250, 40] : [150, 30];
+  const lastMark = marks[marks.length - 1];
+  const textFor = (m) => instruction(next, voiceLang(), m === lastMark ? null : m, S.imperial);
+  const arriving = next.maneuver?.type === 'arrive'; // "You have arrived" is said once, on arrival, not at every distance
   for (const m of marks) {
     const key = `${i + 1}:${m}`;
-    if (toNext <= m && !n.announced.has(key) && !n.holdVoice) {
+    if (!arriving && toNext <= m && !n.announced.has(key) && !n.holdVoice) {
       marks.filter((x) => x >= m).forEach((x) => n.announced.add(`${i + 1}:${x}`));
-      speakStep(next, m === marks[marks.length - 1] ? null : toNext);
+      speakStep(n, next, m === lastMark ? null : toNext, key, m === lastMark ? 'last' : '');
       break;
     }
+  }
+  // Prepare the audio of the next announcement while it is still ahead, so it starts the moment it is due.
+  if (S.voice && !n.holdVoice && !arriving) {
+    const upcoming = marks.find((m) => !n.announced.has(`${i + 1}:${m}`) && toNext > m && toNext <= m + 500);
+    if (upcoming) speaker.prefetch({ lang: voiceLang(), text: textFor(upcoming) });
   }
 }
 
@@ -1583,7 +1620,7 @@ const switchBtn = (attr, on, label, value = on ? '0' : '1') => `<button class="s
 // Settings are a list of sections; each opens its own page.
 const SETTINGS_PAGES = [
   { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `Drive mode ${S.drive ? 'on' : 'off'} · auto drive ${S.autoDrive ? 'on' : 'off'} · auto start ${S.autoStart ? 'on' : 'off'}` },
-  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${S.voice ? 'On' : 'Off'} · ${S.voiceLang === 'auto' ? 'automatic, ' : ''}${LANGS.find((l) => l.id === voiceLang()).name}` },
+  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${S.voice ? 'On' : 'Off'} · ${S.voiceLang === 'auto' ? 'automatic, ' : ''}${LANGS.find((l) => l.id === voiceLang()).name} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' ? 'natural voice' : 'phone voice'}` },
   { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${S.themeMode} · ${S.imperial ? 'mph' : 'km/h'}` },
   { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `Speed limit bar ${S.limitsOn ? 'on' : 'off'} · trap alerts ${S.alerts ? 'on' : 'off'}` },
   { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? `Saved: ${s.radiusKm} km` : 'Nothing saved'; } },
@@ -1602,13 +1639,17 @@ function settingsPageHtml(page) {
     <p class="note">When you ask for directions while driving (drive mode on, or faster than about 15 km/h), the fastest car route starts after 15 seconds. Pick another route, tap Back or close the routes to cancel.</p>`;
     case 'voice': return `
     <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
+    <h3>Natural voice</h3>
+    <div class="setting"><span>Use natural voices</span>${switchBtn('natural', neural.mode === 'natural', 'Use natural voices')}</div>
+    <p class="note">Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. Until a voice is downloaded, or if it fails, your phone's own voice speaks.</p>
+    <div id="nv-list" class="lim-regions"></div>
+    <div class="row"><button class="btn small" id="voice-test">▶ Play an example</button></div>
     <h3>Language</h3>
     <div class="lang-list" role="radiogroup" aria-label="Voice language">
       <button class="lang${S.voiceLang === 'auto' ? ' on' : ''}" role="radio" aria-checked="${S.voiceLang === 'auto'}" data-vlang="auto"><b>Automatic</b><small>By the country you are in, now ${escapeHtml(LANGS.find((l) => l.id === voiceLang()).name)}</small></button>
       ${LANGS.map((l) => `<button class="lang${S.voiceLang === l.id ? ' on' : ''}" role="radio" aria-checked="${S.voiceLang === l.id}" data-vlang="${l.id}"><b>${escapeHtml(l.name)}</b></button>`).join('')}
     </div>
-    <div class="row"><button class="btn small" id="voice-test">▶ Play an example</button></div>
-    <p class="note">Automatic follows the country you are in (Austria gets Austrian German, Switzerland Swiss German, and so on) and falls back to your phone's language. It looks the country up from your position through the Photon service, like the place search does, and remembers it. The spoken sentences are translated by the app; the voice itself comes from your phone, so install more voices in the phone's Accessibility or Spoken Content settings if one sounds missing. Where the phone has no voice for a regional variant, the standard one for that language is used. The text in the banner at the top stays in English.</p>`;
+    <p class="note">Automatic follows the country you are in (Austria gets Austrian German, Switzerland Swiss German, and so on) and falls back to your phone's language. It looks the country up from your position through the Photon service, like the place search does, and remembers it. The sentences are put together by the app in each language. Portuguese has no natural voice yet and uses the phone's voice. The text in the banner at the top stays in English.</p>`;
     case 'map': return `
     <div class="setting"><span>Map style</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
@@ -1629,7 +1670,7 @@ function settingsPageHtml(page) {
     <p class="note">Saves the speed limits of a whole state on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.</p>
     <div id="lim-regions" class="lim-regions"><p class="note">Loading the list…</p></div>
     <div class="row"><button class="btn small" id="cache-clear">Clear map cache and reload</button></div>
-    <p class="note">Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area and saved speed limits above stay.</p>
+    <p class="note">Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area, saved speed limits and downloaded natural voices stay.</p>
 `;
     case 'homescreen': return `
     <div class="setting"><span>Solid status bar</span>${switchBtn('solidbar', S.solidBar, 'Solid status bar')}</div>
@@ -1676,14 +1717,16 @@ function renderSettings(page = S.setPage || 'home') {
   document.querySelectorAll('[data-drivenow]').forEach((b) => { b.onclick = () => { if (b.dataset.drivenow === '1') { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast('Waiting for your location…'); return; } endDrive(true); renderSettings(); }; });
   document.querySelectorAll('[data-autostart]').forEach((b) => { b.onclick = () => { S.autoStart = b.dataset.autostart === '1'; store.set('autoStart', S.autoStart); if (!S.autoStart) cancelAutoStart(); renderSettings(); }; });
   document.querySelectorAll('[data-vlang]').forEach((b) => { b.onclick = () => { S.voiceLang = b.dataset.vlang; store.set('voiceLang', S.voiceLang); if (S.voiceLang === 'auto') refreshVoiceLang(); renderSettings(); }; });
-  if ($('voice-test')) $('voice-test').onclick = () => { const l = voiceLang(); const was = S.voice; S.voice = true; speakIn(sampleOf(l), l); S.voice = was; };
+  if ($('voice-test')) $('voice-test').onclick = async () => { const l = voiceLang(); await neural.unlock(); say({ id: 'test:' + Date.now(), text: sampleOf(l), lang: l, priority: 'urgent' }, true); };
+  if (page === 'voice') renderNaturalVoices();
   document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast('Close and reopen the app to apply.'); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
+  document.querySelectorAll('[data-natural]').forEach((b) => { b.onclick = () => { neural.mode = b.dataset.natural === '1' ? 'natural' : 'system'; renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('cache-clear')) $('cache-clear').onclick = async () => {
     $('cache-clear').disabled = true; $('cache-clear').textContent = 'Clearing…';
     try {
-      for (const k of await caches.keys()) if (k !== offline.SAVED_CACHE && k !== speedIndex.REGION_CACHE) await caches.delete(k);
+      for (const k of await caches.keys()) if (k !== offline.SAVED_CACHE && k !== speedIndex.REGION_CACHE && k !== 'wb-voices-v1') await caches.delete(k);
       for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
     } catch { /* nothing to clear here */ }
     location.reload();
@@ -1693,6 +1736,41 @@ function renderSettings(page = S.setPage || 'home') {
   const vv = window.visualViewport;
   if ($('scr-info')) $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}, compass ${compass.heading === null ? (compass.granted ? 'waiting' : 'not allowed yet') : Math.round(compass.heading) + '°'}`;
 }
+
+// "Natural voice": the voices of the current language, with download, use and remove.
+function renderNaturalVoices() {
+  const box = $('nv-list');
+  if (!box) return;
+  const l = voiceLang(), fam = familyOf(l);
+  const langName = LANGS.find((x) => x.id === l).name;
+  if (!neural.supported) { box.innerHTML = '<p class="note">This browser cannot run natural voices (it needs WebAssembly with SIMD and offline storage). The phone\'s own voice is used.</p>'; return; }
+  if (!fam) { box.innerHTML = `<p class="note">There is no natural voice for ${escapeHtml(langName)} yet. The phone's own voice speaks it.</p>`; return; }
+  const using = neural.mode === 'natural' ? neural.installedVoice(l) : null;
+  const head = using ? `<p class="note"><b>Speaking with ${escapeHtml(using.name)}</b>, a natural voice stored on this phone.</p>`
+    : `<p class="note"><b>Speaking with the phone's own voice.</b> ${neural.mode === 'natural' ? 'Download a natural voice below for much better sound.' : 'Natural voices are switched off.'}</p>`;
+  box.innerHTML = head + voicesOf(fam).map((v) => {
+    const st = neural.status(v.id);
+    const inUse = using && using.id === v.id;
+    let state = mb(v.size), btns = '';
+    if (st.state === 'downloading') { const pc = st.total ? Math.min(100, Math.round((st.loaded / st.total) * 100)) : 0; state = `Downloading ${pc}%`; btns = `<span class="nv-bar"><i style="width:${pc}%"></i></span>`; }
+    else if (st.state === 'error') { state = escapeHtml(st.message || 'Failed'); btns = `<button class="btn small" data-nvget="${v.id}">Try again</button>`; }
+    else if (neural.isInstalled(v.id)) {
+      state = inUse ? 'In use' : 'On this phone';
+      btns = (inUse ? '' : `<button class="btn small" data-nvuse="${v.id}">Use</button>`) + `<button class="btn small" data-nvdel="${v.id}">Remove</button>`;
+    } else btns = `<button class="btn small" data-nvget="${v.id}">Download</button>`;
+    return `<div class="setting lim-region nv-row${inUse ? ' on' : ''}"><span>${escapeHtml(v.name)} <small>${escapeHtml(v.note)} · ${state}</small></span><span class="row">${btns}</span></div>`;
+  }).join('');
+  box.querySelectorAll('[data-nvget]').forEach((b) => {
+    b.onclick = () => {
+      const id = b.dataset.nvget;
+      neural.unlock();
+      neural.download(id).then(() => { neural.pick(fam, id); neural.warm(l); }).catch(() => {});
+    };
+  });
+  box.querySelectorAll('[data-nvuse]').forEach((b) => { b.onclick = () => { neural.pick(fam, b.dataset.nvuse); neural.warm(l); }; });
+  box.querySelectorAll('[data-nvdel]').forEach((b) => { b.onclick = () => { neural.remove(b.dataset.nvdel); }; });
+}
+neural.subscribe(() => { if (S.panel === 'settings' && S.setPage === 'voice') renderNaturalVoices(); });
 
 // "Speed limits offline": one row per state of the speed index, saved ones first.
 let regJob = null, regErr = '';
