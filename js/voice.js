@@ -278,13 +278,20 @@ export const phrase = (key, lang) => (byId(lang) || LANGS[0]).t[key] || '';
 export const sampleOf = (lang) => (byId(lang) || LANGS[0]).t.sample;
 export const speechTag = (lang) => (byId(lang) || LANGS[0]).speech;
 
-// The best installed voice for a language tag: same region, then same language (Swiss and Austrian
-// German fall back to German), preferring voices that run on the phone itself.
+// Voices that are jokes or very robotic (iOS and macOS ship them for every language).
+const BAD_VOICE = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|organ|pipe organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|grandma|grandpa)\b/i;
+// Natural-sounding ones: Siri, premium and enhanced voices, and the well-known standard voices.
+const GOOD_VOICE = /siri|premium|enhanced|neural|natural|samantha|daniel|karen|moira|serena|anna|petra|markus|helena|thomas|amelie|audrey|alice|luca|monica|paulina|joana|ellen|claire|zuzana|zosia|ewa|milena/i;
+
+// The best installed voice for a language tag: same region first, then the same language (Swiss and
+// Austrian German fall back to German). Joke voices are never used; natural ones and voices that run
+// on the phone itself (they do not cut out without a connection) win.
 export function pickVoice(tag, voices) {
   const want = String(tag).toLowerCase().replace('_', '-');
   const base = want.split('-')[0];
-  const list = (voices || []).map((v) => ({ v, l: String(v.lang || '').toLowerCase().replace('_', '-') }));
-  const score = (x) => (x.l === want ? 2 : 0) + (x.v.localService ? 1 : 0) + (x.v.default ? 0.5 : 0);
+  const list = (voices || []).map((v) => ({ v, l: String(v.lang || '').toLowerCase().replace('_', '-') }))
+    .filter((x) => !BAD_VOICE.test(String(x.v.name || '')));
+  const score = (x) => (GOOD_VOICE.test(String(x.v.name || '')) ? 3 : 0) + (x.v.localService ? 2 : 0) + (x.v.default ? 0.5 : 0);
   const pool = list.filter((x) => x.l === want);
   const same = pool.length ? pool : list.filter((x) => x.l.split('-')[0] === base);
   return same.sort((a, b) => score(b) - score(a))[0]?.v || null;
