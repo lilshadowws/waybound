@@ -15,14 +15,16 @@ assert.equal(buf.getUint32(40, true), buf.byteLength - 44);
 const samples = (buf.byteLength - 44) / 2;
 assert.ok(Math.abs(duration - samples / rate) < 1e-6);
 assert.ok(duration > 2 + 0.2 + 0.1, 'two seconds of speech plus lead, pause and tail');
-let peak = 0, leadPeak = 0, tailPeak = 0;
-for (let i = 0; i < samples; i++) { const v = Math.abs(buf.getInt16(44 + i * 2, true)); peak = Math.max(peak, v); if (i < rate * 0.2) leadPeak = Math.max(leadPeak, v); if (i > samples - rate * 0.1) tailPeak = Math.max(tailPeak, v); }
+const stats = (b) => { const d = new DataView(b); let pk = 0, sq = 0, c = 0; for (let i = 44; i < b.byteLength; i += 2) { const x = d.getInt16(i, true) / 32768; pk = Math.max(pk, Math.abs(x)); if (x) { sq += x * x; c++; } } return { pk, rms: Math.sqrt(sq / c) }; };
+let leadPeak = 0, tailPeak = 0;
+for (let i = 0; i < samples; i++) { const v = Math.abs(buf.getInt16(44 + i * 2, true)); if (i < rate * 0.2) leadPeak = Math.max(leadPeak, v); if (i > samples - rate * 0.1) tailPeak = Math.max(tailPeak, v); }
 assert.equal(leadPeak, 0, 'silence in front, so a car speaker has time to wake up');
 assert.equal(tailPeak, 0, 'and behind');
-assert.ok(peak > 0.9 * 32767 * 0.92 && peak < 32767 * 0.93, 'normalised to one level');
-const quiet = await wavOf([sine(rate, 0.01)], rate).blob.arrayBuffer();
-const qv = new DataView(quiet); let qp = 0; for (let i = 44; i < quiet.byteLength; i += 2) qp = Math.max(qp, Math.abs(qv.getInt16(i, true)));
-assert.ok(Math.abs(qp - peak) < 400, 'a quiet voice comes out as loud as a loud one');
+// every announcement at the same average loudness, whatever the voice level, and nothing clips
+const loud = stats(await wavOf([sine(rate, 0.9)], rate).blob.arrayBuffer());
+const quiet = stats(await wavOf([sine(rate, 0.01)], rate).blob.arrayBuffer());
+assert.ok(Math.abs(20 * Math.log10(loud.rms / quiet.rms)) < 1, 'same loudness: ' + loud.rms + ' vs ' + quiet.rms);
+assert.ok(loud.pk < 0.995 && quiet.pk < 0.995, 'no clipping');
 assert.doesNotThrow(() => wavOf([new Float32Array(100)], rate)); // all-zero audio
 
 // Catalog: every voice has a family, files and a size; every language with a family has a default

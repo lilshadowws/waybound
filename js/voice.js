@@ -7,13 +7,15 @@
 // Placeholders in the templates: {n} street name, {o} exit ordinal, {d} distance, {t} the sentence
 // that follows "in 300 metres", {k} a "keep left" phrase.
 
+import { spokenName, germanOn, frenchOn, spanishOn, dutchOn } from './names.js';
+
 const EN = {
   left: 'Turn left', right: 'Turn right', 'slight left': 'Bear left', 'slight right': 'Bear right',
   'sharp left': 'Turn sharp left', 'sharp right': 'Turn sharp right', straight: 'Go straight', uturn: 'Make a U-turn',
   keepleft: 'Keep left', keepright: 'Keep right', keepstraight: 'Continue straight',
   onto: ' onto {n}', on: ' on {n}',
   depart: 'Head out', arrive: 'You have arrived', round: 'Enter the roundabout',
-  roundExit: 'At the roundabout take the {o} exit', exitRound: 'Exit the roundabout',
+  roundExit: 'At the roundabout, take the {o} exit', exitRound: 'Exit the roundabout',
   merge: 'Merge', ramp: 'Take the ramp', offramp: 'Take the exit', fork: 'Keep {k} at the fork',
   endroad: 'At the end of the road, {t}', cont: 'Continue', in: 'In {d}, {t}', updated: 'Route updated',
   ord: ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'],
@@ -22,24 +24,24 @@ const EN = {
 };
 
 const DE = {
-  left: 'Links abbiegen', right: 'Rechts abbiegen', 'slight left': 'Leicht links halten', 'slight right': 'Leicht rechts halten',
+  left: 'Links abbiegen', right: 'Rechts abbiegen', 'slight left': 'Leicht links abbiegen', 'slight right': 'Leicht rechts abbiegen',
   'sharp left': 'Scharf links abbiegen', 'sharp right': 'Scharf rechts abbiegen', straight: 'Geradeaus weiterfahren', uturn: 'Bitte wenden',
   keepleft: 'Links halten', keepright: 'Rechts halten', keepstraight: 'Geradeaus weiterfahren',
-  onto: ' auf {n}', on: ' auf {n}',
-  depart: 'Fahren Sie los', arrive: 'Sie haben Ihr Ziel erreicht', round: 'Fahren Sie in den Kreisverkehr',
-  roundExit: 'Nehmen Sie im Kreisverkehr die {o} Ausfahrt', exitRound: 'Verlassen Sie den Kreisverkehr',
-  merge: 'Einfädeln', ramp: 'Nehmen Sie die Auffahrt', offramp: 'Nehmen Sie die Ausfahrt', fork: 'An der Gabelung {k}',
-  endroad: 'Am Ende der Straße {t}', cont: 'Weiter', in: 'In {d} {t}', updated: 'Route aktualisiert',
+  prep: (name, kind) => germanOn(name, kind),
+  depart: 'Losfahren', arrive: 'Sie haben Ihr Ziel erreicht', round: 'In den Kreisverkehr einfahren',
+  roundExit: 'Im Kreisverkehr die {o} Ausfahrt nehmen', exitRound: 'Den Kreisverkehr verlassen', roundNoName: true,
+  merge: 'Einfädeln', ramp: 'Auffahren', offramp: 'Die Ausfahrt nehmen', fork: 'An der Gabelung {k}',
+  endroad: 'Am Ende der Straße {t}', cont: 'Weiter', in: 'In {d} {t}', updated: 'Die Route wurde neu berechnet',
   ord: ['', 'erste', 'zweite', 'dritte', 'vierte', 'fünfte', 'sechste', 'siebte', 'achte', 'neunte'],
   unit: { m: (n) => (n === 1 ? 'Meter' : 'Metern'), km: (n) => (n === 1 ? 'Kilometer' : 'Kilometern') },
-  sample: 'In 300 Metern rechts abbiegen auf Hauptstraße',
+  sample: 'In 300 Metern rechts abbiegen auf die Hauptstraße',
 };
 
 const FR = {
   left: 'Tournez à gauche', right: 'Tournez à droite', 'slight left': 'Tournez légèrement à gauche', 'slight right': 'Tournez légèrement à droite',
   'sharp left': 'Tournez franchement à gauche', 'sharp right': 'Tournez franchement à droite', straight: 'Continuez tout droit', uturn: 'Faites demi-tour',
   keepleft: 'Restez à gauche', keepright: 'Restez à droite', keepstraight: 'Continuez tout droit',
-  onto: ' sur {n}', on: ' sur {n}',
+  prep: (name) => frenchOn(name),
   depart: 'Démarrez', arrive: 'Vous êtes arrivé', round: 'Entrez dans le rond-point',
   roundExit: 'Au rond-point, prenez la {o} sortie', exitRound: 'Sortez du rond-point',
   merge: 'Insérez-vous', ramp: 'Prenez la bretelle', offramp: 'Prenez la sortie', fork: 'À la bifurcation, {k}',
@@ -53,7 +55,7 @@ const ES = {
   left: 'Gire a la izquierda', right: 'Gire a la derecha', 'slight left': 'Gire ligeramente a la izquierda', 'slight right': 'Gire ligeramente a la derecha',
   'sharp left': 'Gire bruscamente a la izquierda', 'sharp right': 'Gire bruscamente a la derecha', straight: 'Siga recto', uturn: 'Haga un cambio de sentido',
   keepleft: 'Manténgase a la izquierda', keepright: 'Manténgase a la derecha', keepstraight: 'Siga recto',
-  onto: ' por {n}', on: ' por {n}',
+  prep: (name, kind) => spanishOn(name, kind),
   depart: 'Comience el recorrido', arrive: 'Ha llegado a su destino', round: 'Entre en la rotonda',
   roundExit: 'En la rotonda, tome la {o} salida', exitRound: 'Salga de la rotonda',
   merge: 'Incorpórese', ramp: 'Tome la rampa', offramp: 'Tome la salida', fork: 'En la bifurcación, {k}',
@@ -81,7 +83,7 @@ const NL = {
   left: 'Sla linksaf', right: 'Sla rechtsaf', 'slight left': 'Sla iets linksaf', 'slight right': 'Sla iets rechtsaf',
   'sharp left': 'Sla scherp linksaf', 'sharp right': 'Sla scherp rechtsaf', straight: 'Ga rechtdoor', uturn: 'Keer om',
   keepleft: 'Houd links aan', keepright: 'Houd rechts aan', keepstraight: 'Ga rechtdoor',
-  onto: ' naar {n}', on: ' op {n}',
+  prep: (name, kind) => dutchOn(name, kind),
   depart: 'Vertrek', arrive: 'U bent gearriveerd', round: 'Ga de rotonde op',
   roundExit: 'Neem op de rotonde de {o} afslag', exitRound: 'Verlaat de rotonde',
   merge: 'Voeg in', ramp: 'Neem de oprit', offramp: 'Neem de afslag', fork: 'Bij de splitsing, {k}',
@@ -109,7 +111,7 @@ const PL = {
   left: 'Skręć w lewo', right: 'Skręć w prawo', 'slight left': 'Skręć lekko w lewo', 'slight right': 'Skręć lekko w prawo',
   'sharp left': 'Skręć ostro w lewo', 'sharp right': 'Skręć ostro w prawo', straight: 'Jedź prosto', uturn: 'Zawróć',
   keepleft: 'Trzymaj się lewej strony', keepright: 'Trzymaj się prawej strony', keepstraight: 'Jedź prosto',
-  onto: ' w {n}', on: ' na {n}',
+  onto: ', {n}', on: ', {n}', roundNoName: true, departNoName: true,
   depart: 'Ruszaj', arrive: 'Dotarłeś do celu', round: 'Wjedź na rondo',
   roundExit: 'Na rondzie zjedź {o} zjazdem', exitRound: 'Zjedź z ronda',
   merge: 'Włącz się do ruchu', ramp: 'Wjedź na rampę', offramp: 'Skorzystaj ze zjazdu', fork: 'Na rozwidleniu, {k}',
@@ -126,7 +128,7 @@ const CS = {
   left: 'Odbočte doleva', right: 'Odbočte doprava', 'slight left': 'Odbočte mírně doleva', 'slight right': 'Odbočte mírně doprava',
   'sharp left': 'Odbočte ostře doleva', 'sharp right': 'Odbočte ostře doprava', straight: 'Jeďte rovně', uturn: 'Otočte se',
   keepleft: 'Držte se vlevo', keepright: 'Držte se vpravo', keepstraight: 'Pokračujte rovně',
-  onto: ' na {n}', on: ' po {n}',
+  onto: ', {n}', on: ', {n}', roundNoName: true, departNoName: true,
   depart: 'Vyjeďte', arrive: 'Dorazili jste do cíle', round: 'Vjeďte na kruhový objezd',
   roundExit: 'Na kruhovém objezdu vyjeďte {o} výjezdem', exitRound: 'Opusťte kruhový objezd',
   merge: 'Zařaďte se', ramp: 'Najeďte na nájezd', offramp: 'Použijte výjezd', fork: 'Na rozcestí, {k}',
@@ -192,6 +194,7 @@ export function chooseLang(setting, country, device) {
   return BY_COUNTRY[cc] || deviceLang(device);
 }
 
+const lcfirst = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 const fill = (s, v) => s.replace(/\{(\w)\}/g, (_, k) => v[k] ?? '');
 
 // "300 meters", "1.2 kilometers"; English can use feet and miles.
@@ -217,26 +220,28 @@ export function distanceWords(m, imperial, lang) {
 export function stepSpeech(step, lang) {
   const t = (byId(lang) || LANGS[0]).t;
   const m = step.maneuver || {};
-  const name = step.name || step.ref || '';
-  const onto = name ? fill(t.onto, { n: name }) : '';
+  const name = spokenName(step.name || step.ref || '', lang);
+  const phrase = (kind) => (!name ? '' : t.prep ? t.prep(name, kind) : fill(t[kind], { n: name }));
+  const onto = phrase('onto');
+  const on = phrase('on');
   const mod = m.modifier || 'straight';
   const turn = t[mod] || t.straight;
   switch (m.type) {
-    case 'depart': return name ? `${t.depart}${fill(t.on, { n: name })}` : t.depart;
+    case 'depart': return `${t.depart}${t.departNoName ? '' : on}`;
     case 'arrive': return t.arrive;
     case 'roundabout':
     case 'rotary':
-      return m.exit ? `${fill(t.roundExit, { o: t.ord[m.exit] || m.exit })}${onto}` : `${t.round}${onto}`;
+      return m.exit ? `${fill(t.roundExit, { o: t.ord[m.exit] || m.exit })}${t.roundNoName ? '' : onto}` : `${t.round}${t.roundNoName ? '' : onto}`;
     case 'exit roundabout':
-    case 'exit rotary': return `${t.exitRound}${onto}`;
+    case 'exit rotary': return `${t.exitRound}${t.roundNoName ? '' : onto}`;
     case 'merge': return `${t.merge}${onto}`;
     case 'on ramp': return `${t.ramp}${onto}`;
     case 'off ramp': return `${t.offramp}${onto}`;
-    case 'fork': return fill(t.fork, { k: mod.includes('left') ? t.keepleft : t.keepright }) + onto;
-    case 'end of road': return `${fill(t.endroad, { t: turn })}${onto}`;
+    case 'fork': return fill(t.fork, { k: lcfirst(mod.includes('left') ? t.keepleft : t.keepright) }) + onto;
+    case 'end of road': return `${fill(t.endroad, { t: lcfirst(turn) })}${onto}`;
     case 'continue':
     case 'new name':
-      if (mod === 'straight') return `${t.cont}${name ? fill(t.on, { n: name }) : ''}`;
+      if (mod === 'straight') return `${t.cont}${on}`;
       return `${mod.includes('left') ? t.keepleft : t.keepright}${onto}`;
     default:
       return `${turn}${onto}`;
@@ -247,9 +252,11 @@ export function stepSpeech(step, lang) {
 export function instruction(step, lang, dist, imperial) {
   const t = (byId(lang) || LANGS[0]).t;
   const text = stepSpeech(step, lang);
-  return dist == null ? text : fill(t.in, { d: distanceWords(dist, imperial, lang), t: text });
+  return dist == null ? text : fill(t.in, { d: distanceWords(dist, imperial, lang), t: lcfirst(text) });
 }
 
+// Sentence-final punctuation gives the voice its falling tone and a clean stop.
+export const sayable = (text) => { const x = String(text || '').trim(); return x && !/[.!?…]$/.test(x) ? x + '.' : x; };
 export const hazardSpeech = (type, lang) => ((byId(lang) || LANGS[0]).t.hz[type]) || '';
 export const phrase = (key, lang) => (byId(lang) || LANGS[0]).t[key] || '';
 export const sampleOf = (lang) => (byId(lang) || LANGS[0]).t.sample;
