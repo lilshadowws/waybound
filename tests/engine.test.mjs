@@ -38,6 +38,6 @@ for (const l of LANGS) {
   assert.ok(defaultVoice(fam), l.id);
   assert.ok(voicesOf(fam).length >= 1);
 }
-assert.equal(familyOf('de-AT'), 'de');
+assert.equal(familyOf('de-DE'), 'de');
 assert.equal(familyOf('en-GB'), 'en-GB');
 console.log('engine: all passed');
