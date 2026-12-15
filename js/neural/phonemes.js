@@ -30,7 +30,14 @@ function italian(ph) {
   return out;
 }
 
+// The shipped eSpeak build writes the German "ur" vowel (ʊɐ, as in Burg, Turm, Kurz) as two broken "?" symbols, which
+// used to be dropped: "Burg" was spoken "Bk". Put the two sounds back.
 function german(ph) {
+  const fixed = [];
+  for (let i = 0; i < ph.length; i++) {
+    if (ph[i] === '?' && ph[i + 1] === '?') { fixed.push('ʊ', 'ɐ'); i++; } else fixed.push(ph[i]);
+  }
+  ph = fixed;
   return germanR(ph).map((p, i) => (p === 'y' && ph[i + 1] !== 'ː' ? 'ʏ' : p)); // short ü
 }
 
@@ -103,10 +110,33 @@ function glide(ph) {
   return out;
 }
 
+// Street-name words eSpeak gets wrong when it has to guess. Key: what eSpeak writes (stress marks removed); value: the
+// sounds a German speaker says. Vienna's long streets are the first entries; more come from what drivers report.
+export const GERMAN_NAMES = {
+  'alsɜ': 'ˈalzɜ', // Alser: it said "elsö" (weak stress, voiceless s)
+  'mɑriːɑːɪlfɜ': 'maˌriːaˈhɪlfɜ', // Mariahilfer: an extra "ahi" in the middle
+  'zɪmeːrɪŋɜ': 'zˈɪmərˌɪŋɜ', // Simmeringer: long "e" instead of a short unstressed one
+};
+const noStress = (w) => w.filter((p) => !isStress(p)).join('');
+function names(ph) {
+  const out = [];
+  let word = [];
+  const flush = () => {
+    let tail = [];
+    while (word.length && /^[.,?!;:]$/.test(word[word.length - 1])) tail.unshift(word.pop());
+    const hit = GERMAN_NAMES[noStress(word)];
+    out.push(...(hit ? [...hit] : word), ...tail); word = [];
+  };
+  for (const p of ph) { if (p === ' ') { flush(); out.push(p); } else word.push(p); }
+  flush();
+  return out;
+}
+
 export function phonemesFor(espeakVoice, raw, clusters) {
   const adapt = ADAPT[family(espeakVoice)];
   const fam = family(espeakVoice);
-  const adapted = adapt ? adapt(raw) : raw;
+  let adapted = adapt ? adapt(raw) : raw;
+  if (fam === 'de') adapted = names(adapted);
   const ph = GLIDE_BETWEEN.has(fam) ? glide(adapted) : adapted;
   return sentences(ph).map((s) => mergeClusters(s, clusters));
 }

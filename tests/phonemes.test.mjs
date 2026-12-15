@@ -44,3 +44,9 @@ assert.deepEqual(toIds(['a', 'b', 'x'], map), [1, 0, 14, 0, 15, 0, 2]);
 const de = phonemesFor('de', [...'dɾˈaɪ', ' ', ...'fˈiːɾ'], CLUSTERS)[0].join('');
 assert.equal(de, 'drˈaɪ fˈiːɾ');
 console.log(`phonemes: ${n} sentences match the reference`);
+// German "ur" (Burg, Turm): the shipped eSpeak writes ʊɐ as two broken symbols; they must come back as ʊɐ
+assert.equal(phonemesFor('de', [...'bˈ', '?', '?', 'k'], CLUSTERS)[0].join(''), 'bˈʊɐk');
+assert.equal(phonemesFor('de', [...'zˈaltsb', '?', '?', 'ɡɜ'], CLUSTERS)[0].join(''), 'zˈaltsbʊɐɡɜ');
+// German street names that eSpeak guesses wrong, also at the end of a sentence or clause
+assert.equal(phonemesFor('de', [...'ˌalsɜ', '.'], CLUSTERS)[0].join(''), 'ˈalzɜ.');
+assert.equal(phonemesFor('de', [...'ˌalsɜ', ' ', ...'ʃtrˈɑːsə'], CLUSTERS)[0].join(''), 'ˈalzɜ ʃtrˈɑːsə');
