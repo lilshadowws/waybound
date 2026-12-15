@@ -108,7 +108,9 @@ async function speak(v, text) {
   const raw = await rawPhonemes(config.espeak.voice, text);
   // Voices made with the newer eSpeak (they list vowel_clusters) need the phonemes adapted; older ones take them as they are.
   const sentences = v.adapt ? P.phonemesFor(config.espeak.voice, raw, config.vowel_clusters) : P.sentences(raw);
-  const inf = config.inference || {};
+  // German is spoken a little slower and with less random variation: at the model's own pace the articles and
+  // endings blur together, which listeners found hard to follow (measured: fewer recogniser errors when slower).
+  const inf = { ...(config.inference || {}), ...(/^de/.test(config.espeak.voice) ? { length_scale: 1.15, noise_scale: 0.4 } : {}) };
   const rate = config.audio.sample_rate;
   const parts = [];
   for (const s of sentences) {
