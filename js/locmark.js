@@ -193,18 +193,23 @@ function sheriffStar() { // Wild West: a rough, weathered cream arrowhead cut fr
   ];
 }
 
-function stellarBlade() { // Stellar Ruins: a glowing amber drone seen from above, a pointed body between four rotor lights
-  const GLOW = '#ff8f1c', AMBER = '#ffb53b', HOT = '#ffe08a', DEEP = '#d9780f';
-  const body = [[0, 0.72], [0.22, 0.34], [0.32, -0.08], [0.22, -0.5], [0, -0.64], [-0.22, -0.5], [-0.32, -0.08], [-0.22, 0.34]];
-  const halo = [[0, 0.86], [0.3, 0.4], [0.42, -0.08], [0.3, -0.6], [0, -0.78], [-0.3, -0.6], [-0.42, -0.08], [-0.3, 0.4]];
-  const rotors = [[-0.56, -0.56], [0.56, -0.56], [-0.56, 0.5], [0.56, 0.5]];
-  const out = [];
-  for (const [x, y] of rotors) { out.push(P(circle(x, y, 0.27, 12), 0, 0.2, GLOW)); out.push(P(circle(x, y, 0.19, 12), 0.2, 0.42, AMBER)); out.push(P(circle(x, y, 0.08, 8), 0.42, 0.5, HOT)); }
-  out.push(P(halo, 0, 0.22, GLOW));
-  out.push(P(body, 0.22, 0.46, AMBER));
-  out.push(P(rightHalf(body), 0.22, 0.46, DEEP));
-  out.push(P([[0, 0.5], [0.12, 0.2], [0, 0.04], [-0.12, 0.2]], 0.46, 0.56, HOT)); // lit nose
-  return out;
+function stellarBlade() { // Stellar Ruins: a white ceramic blade-arrow with dark armour edges and a glowing blue core
+  const INK = '#0b1118', ARMOUR = '#2b333c', WHITE = '#f3f5f7', SHADE = '#c9d1d8', BLUE = '#2f9cff', CYAN = '#6fd0ff', CORE = '#eaf8ff', GOLD = '#d9b45a';
+  const bez = (a, c, b, n = 8) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n, u = 1 - t; return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]; });
+  const mx = (pts) => pts.map(([x, y]) => [-x, y]).reverse();
+  // one smooth wing blade (left): convex outer edge sweeping to the lower corner, concave inner edge back to the body
+  const wing = (k) => [...bez([-0.04, 1.0 * k], [-0.82 * k, 0.1], [-0.98 * k, -1.0 * k]), ...bez([-0.98 * k, -1.0 * k], [-0.5 * k, -0.5], [-0.22, -0.3]).slice(1), [-0.12, -0.2], [-0.1, 0.5]];
+  const hull = wing(1.0), hullR = mx(hull);
+  const rimL = wing(1.08), rimR = mx(rimL);
+  const blade = [...bez([-0.34, 0.1], [-0.72, -0.2], [-0.9, -0.9]), ...bez([-0.9, -0.9], [-0.5, -0.5], [-0.24, -0.34]).slice(1)];
+  const fin = [[-0.05, 0.82], [-0.3, 0.24], [-0.22, -0.2], [-0.07, -0.12]];
+  const light = [[-0.34, 0.2], [-0.3, 0.04], [-0.4, -0.02], [-0.45, 0.14]];
+  const spine = [[-0.05, 0.9], [-0.11, 0.0], [-0.05, -0.62], [0, -1.0], [0.05, -0.62], [0.11, 0.0], [0.05, 0.9], [0, 1.0]];
+  return [ P(rimL,0,0.14,INK), P(rimR,0,0.14,INK), P(hull,0.14,0.26,ARMOUR), P(hullR,0.14,0.26,ARMOUR),
+    P(blade,0.26,0.36,WHITE), P(mx(blade),0.26,0.36,SHADE), P(fin,0.26,0.4,WHITE), P(mx(fin),0.26,0.4,SHADE),
+    P(bar([-0.36,-0.5],[-0.72,-0.86],0.03),0.36,0.4,GOLD), P(bar([0.36,-0.5],[0.72,-0.86],0.03),0.36,0.4,GOLD),
+    P(light,0.4,0.46,CYAN), P(mx(light),0.4,0.46,CYAN), P(spine,0.26,0.44,BLUE),
+    P(bar([0,0.7],[0,-0.55],0.045),0.44,0.5,CYAN), P(bar([-0.3,-0.02],[0.3,-0.02],0.05),0.5,0.56,CORE), P(circle(0,-0.02,0.08,10),0.56,0.6,CORE) ];
 }
 
 function kart() { // Kart Circuit: a little racing kart seen from above
