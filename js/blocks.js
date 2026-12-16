@@ -153,11 +153,13 @@ const KIND_OF = {
     if (top > 8 || area >= 300) return pick(['brick', 'brickb', 'bricksaloon', 'brickhotel', 'brickgen'], l);
     return pick(['plank', 'plankb', 'plankc', 'plankd', 'plankadobe'], l); // log cabins, weathered and painted boards, adobe
   },
-  kart(top, area, h) {
+  kart(top, area, h, g) {
+    const l = g === undefined ? h : g;
     if (top > 36) return 'quartz';
-    if (top > 16) return h < 0.5 ? 'stone' : 'stoneb';
+    if (top > 16) return pick(['stone', 'stoneb'], l * 0.99);
     if (area >= 1500) return 'hall';
-    return pick(['plank', 'plankb', 'brick', 'brickb'], h);
+    if (area >= 300 || top > 8) return pick(['plankc', 'plankd', 'plankc', 'plankd', 'brickb'], l); // item shops and pit garages
+    return pick(['plank', 'plankb', 'brick', 'plank', 'plankb', 'brickb'], l);
   },
   lego(top, area, h) {
     if (top > 36) return 'quartz';
@@ -375,8 +377,13 @@ const DECOR = {
 
   // Kart Circuit: mushroom caps on houses, striped cones on towers.
   kart(ctx) {
-    const { add, poly, om, top, area, c, wall, h2, simple } = ctx;
+    const { add, poly, om, top, area, c, wall, h2, simple, toLL } = ctx;
     if (!simple || !c) return false;
+    if (wall === 'plankd' && top <= 16) { // pit garage: flat roof with a chequered fascia and a rooftop box
+      add('check', top, top + 0.9, poly);
+      if (fits(om, c, [1.6])) { add('box', top + 0.9, top + 2.6, [toLL(close([[c[0] - 1.5, c[1] - 1.5], [c[0] + 1.5, c[1] - 1.5], [c[0] + 1.5, c[1] + 1.5], [c[0] - 1.5, c[1] + 1.5]]))]); }
+      return true;
+    }
     if (/^(plank|brick)/.test(wall) && top <= 16) {
       if (!fits(om, c, [0.5])) return false;
       add('edge', top, top + 0.5, poly);
