@@ -730,7 +730,9 @@ const TEXTURE_KINDS = {
   ashhovel: 'gothic', ashhouse: 'gothic', ashtower: 'gothic', ashkeep: 'gothic', ashspire: 'gothic',
   westlog: 'wlog', westclap: 'wclap', westclapb: 'wclap', westclapc: 'wclap', westclapd: 'wclap',
   weststore: 'wstore', weststoreb: 'wstore', westbarn: 'wbarn', westbrick: 'wbrick', westfront: 'wfront', westchim: 'wchim',
-  westshingle: 'wshingle', westedge: 'wedge', westflat: 'wflat',
+  westshingle: 'wshingle', westedge: 'wedge', westflat: 'wflat', westtin: 'wtin',
+  westadobe: 'wadobe', westsaloon: 'wsaloon', westhotel: 'whotel', westgeneral: 'wgeneral', westbank: 'wbank', westjail: 'wjail', westcourt: 'wcourt',
+  westbarnb: 'wbarn', westfrontb: 'wfront', westfrontc: 'wfront', westfrontd: 'wfront', weststorec: 'wstore',
   neonplank: 'wallneon', neonbrick: 'wallneon', neonstone: 'wallneon', neonhall: 'wallneon', neonquartz: 'wallneon',
   kartfront: 'kartwall', kartfrontb: 'kartwall', kartfrontc: 'kartwall', kartfrontd: 'kartwall',
   kartcastle: 'kartwall', kartcastleb: 'kartwall', kartstand: 'kartwall', kartglass: 'kartwall',
@@ -753,7 +755,7 @@ const TEXTURE_OPTS = {
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
   wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lmosaic: [64, 64], lmosaicp: [64, 64],
-  gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], kartwall: [20, 16],
+  gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], wadobe: [30, 16], wsaloon: [34, 16], whotel: [34, 16], wgeneral: [30, 16], wbank: [30, 16], wjail: [30, 16], wcourt: [34, 16], wtin: [16, 16], kartwall: [20, 16],
 };
 
 // Building textures have one fixed ground size at every zoom: a texel is

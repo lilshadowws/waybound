@@ -144,11 +144,14 @@ const pick = (arr, h) => arr[Math.min(arr.length - 1, Math.floor(h * arr.length)
 
 // Wall kind by size (and a hash for colour variety) per look; others use wallKind.
 const KIND_OF = {
-  west(top, area, h) {
-    if (top > 16) return 'stone';
-    if (area >= 1500) return 'hall';
-    if (top > 8 || area >= 300) return h < 0.6 ? 'brick' : 'brickb';
-    return pick(['plank', 'plank', 'plankb', 'plankb', 'plankc', 'plankd'], h); // log cabins, weathered and painted boards
+  // Neighbour-aware: g is a 5-step lattice over the building's position, so buildings next to
+  // each other get different kinds (a hash alone repeats on neighbours by chance).
+  west(top, area, h, g) {
+    const l = g === undefined ? h : g;
+    if (top > 16) return pick(['stone', 'stonebank', 'stonejail', 'stonecourt', 'stone'], l);
+    if (area >= 1500) return l < 0.5 ? 'hall' : 'hallb';
+    if (top > 8 || area >= 300) return pick(['brick', 'brickb', 'bricksaloon', 'brickhotel', 'brickgen'], l);
+    return pick(['plank', 'plankb', 'plankc', 'plankd', 'plankadobe'], l); // log cabins, weathered and painted boards, adobe
   },
   kart(top, area, h) {
     if (top > 36) return 'quartz';
@@ -332,7 +335,7 @@ const DECOR = {
   // default shallow roof.
   west(ctx) {
     const { add, toLL, top, area, wall, edges, h1, h2 } = ctx;
-    const house = /^plank/.test(wall), store = /^brick/.test(wall);
+    const house = /^plank(?!adobe)/.test(wall) || wall === 'plankadobe', store = /^brick/.test(wall);
     if ((!house && !store) || area < 25 || area > 2500 || !edges.length) return false;
     const ei = edges.indexOf(longest(edges));
     const e = edges[ei], L = e.len;
@@ -354,12 +357,13 @@ const DECOR = {
     }
     // False front: a board above the roof edge, taller in the middle.
     if (store || (house && h2 < 0.3 && area >= 80 && L >= 7)) {
-      add('front', top, top + 2.2, q(0, L, -0.06, 0.5));
-      add('front', top + 2.2, top + 3.4, q(L * 0.3, L * 0.7, -0.06, 0.5));
+      const fk = pick(['front', 'frontb', 'frontc', 'frontd'], h2 * 0.999 + (wall === 'brick' ? 0 : 0.0));
+      add(fk, top, top + 2.2, q(0, L, -0.06, 0.5));
+      add(fk, top + 2.2, top + 3.4, q(L * 0.3, L * 0.7, -0.06, 0.5));
     }
     // Gabled roof on rectangular buildings: the ridge runs along the long side.
     if (rect && top <= 12 && area <= 1500 && W >= 4) {
-      const hr = gable(ctx, e, L, W, { ov: 0.45, kind: 'tile', maxH: 3.6, slope: 0.62 });
+      const hr = gable(ctx, e, L, W, { ov: 0.45, kind: pick(['tile', 'tile', 'tileb', 'tilec'], h1 * 0.97 + 0.01), maxH: 3.6, slope: 0.62 });
       if (house && h1 > 0.35) { // stone chimney against a gable end
         const m = end.len / 2;
         add('chim', 0, top + hr + 1.2, [toLL(close(quadOn(end, m - 0.7, m + 0.7, -0.9, 0.3)))]);
@@ -568,7 +572,9 @@ export function blockFeatures(poly, props, look = 'block') {
   // Neighbouring buildings share their party walls exactly. Two walls in the same place with
   // different textures fight over the pixel (the windows flicker between them as you pan or
   // zoom), so each wall sits a few centimetres inside the outline; roofs keep the full outline.
-  add((KIND_OF[look] || wallKind)(top, area, h1), base, top, clipped ? poly : (wallInset(poly, toM, toLL) || poly));
+  const cellOf = (m) => Math.floor(m / 8);
+  const gx = cellOf(lon0 * kx), gy = cellOf(lat0 * M_PER_DEG_LAT), g = (((gx + 2 * gy) % 5) + 5) % 5 / 5 + 0.1 + h1 * 0.05;
+  add((KIND_OF[look] || wallKind)(top, area, h1, g), base, top, clipped ? poly : (wallInset(poly, toM, toLL) || poly));
   const simple = poly.length === 1 && !clipped && outer.length <= 40;
   const c = simple ? centroid(om) : null;
 

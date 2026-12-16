@@ -16,7 +16,7 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
-import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable } from './voice.js';
+import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag } from './voice.js';
 import { createSpeaker } from './speaker.js';
 import { createNeural } from './neural/engine.js';
 import { voicesOf, familyOf } from './neural/catalog.js';
@@ -1156,7 +1156,7 @@ function warmVoice() { if (S.voice) neural.warm(voiceLang()).catch(() => {}); }
 // Once per language: tell people a natural voice exists, if they have none yet.
 function offerNaturalVoice() {
   const l = voiceLang(), fam = familyOf(l);
-  if (!S.voice || !fam || !neural.supported || neural.mode !== 'natural' || neural.installedVoice(l)) return;
+  if (!S.voice || !fam || !neural.supported || neural.mode !== 'natural' || neural.phoneFirst(fam) || neural.installedVoice(l)) return;
   const asked = store.get('nvAsked', []);
   if (asked.includes(fam)) return;
   store.set('nvAsked', [...asked, fam]);
@@ -1621,7 +1621,7 @@ const switchBtn = (attr, on, label, value = on ? '0' : '1') => `<button class="s
 // Settings are a list of sections; each opens its own page.
 const SETTINGS_PAGES = [
   { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `Drive mode ${S.drive ? 'on' : 'off'} · auto drive ${S.autoDrive ? 'on' : 'off'} · auto start ${S.autoStart ? 'on' : 'off'}` },
-  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${S.voice ? 'On' : 'Off'} · ${S.voiceLang === 'auto' ? 'automatic, ' : ''}${LANGS.find((l) => l.id === voiceLang()).name} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' ? 'natural voice' : 'phone voice'}` },
+  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${S.voice ? 'On' : 'Off'} · ${S.voiceLang === 'auto' ? 'automatic, ' : ''}${LANGS.find((l) => l.id === voiceLang()).name} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? 'natural voice' : 'phone voice'}` },
   { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${S.themeMode} · ${S.imperial ? 'mph' : 'km/h'}` },
   { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `Speed limit bar ${S.limitsOn ? 'on' : 'off'} · trap alerts ${S.alerts ? 'on' : 'off'}` },
   { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? `Saved: ${s.radiusKm} km` : 'Nothing saved'; } },
@@ -1746,9 +1746,13 @@ function renderNaturalVoices() {
   const langName = LANGS.find((x) => x.id === l).name;
   if (!neural.supported) { box.innerHTML = '<p class="note">This browser cannot run natural voices (it needs WebAssembly with SIMD and offline storage). The phone\'s own voice is used.</p>'; return; }
   if (!fam) { box.innerHTML = `<p class="note">There is no natural voice for ${escapeHtml(langName)} yet. The phone's own voice speaks it.</p>`; return; }
-  const using = neural.mode === 'natural' ? neural.installedVoice(l) : null;
-  const head = using ? `<p class="note"><b>Speaking with ${escapeHtml(using.name)}</b>, a natural voice stored on this phone.</p>`
-    : `<p class="note"><b>Speaking with the phone's own voice.</b> ${neural.mode === 'natural' ? 'Download a natural voice below for much better sound.' : 'Natural voices are switched off.'}</p>`;
+  const phone = neural.phoneFirst(fam);
+  const using = neural.mode === 'natural' && !phone ? neural.installedVoice(l) : null;
+  const phoneVoice = typeof speechSynthesis !== 'undefined' ? pickVoice(speechTag(l), speechSynthesis.getVoices()) : null;
+  const pref = `<div class="setting"><span>Use my phone's voice for ${escapeHtml(langName)}</span><button class="btn small" data-phonefirst="${phone ? 0 : 1}">${phone ? 'On' : 'Off'}</button></div>`
+    + (phone ? `<p class="note">${phoneVoice ? `The phone voice is <b>${escapeHtml(phoneVoice.name)}</b>.` : 'No phone voice found for this language.'} For a much better sound, download a Premium or Enhanced voice: on iPhone, Settings → Accessibility → Spoken Content → Voices; on Android, Settings → Text-to-speech output. It is picked up automatically.</p>` : '');
+  const head = pref + (using ? `<p class="note"><b>Speaking with ${escapeHtml(using.name)}</b>, a natural voice stored on this phone.</p>`
+    : phone ? '' : `<p class="note"><b>Speaking with the phone's own voice.</b> ${neural.mode === 'natural' ? 'Download a natural voice below for much better sound.' : 'Natural voices are switched off.'}</p>`);
   box.innerHTML = head + voicesOf(fam).map((v) => {
     const st = neural.status(v.id);
     const inUse = using && using.id === v.id;
@@ -1761,6 +1765,7 @@ function renderNaturalVoices() {
     } else btns = `<button class="btn small" data-nvget="${v.id}">Download</button>`;
     return `<div class="setting lim-region nv-row${inUse ? ' on' : ''}"><span>${escapeHtml(v.name)} <small>${escapeHtml(v.note)} · ${state}</small></span><span class="row">${btns}</span></div>`;
   }).join('');
+  box.querySelectorAll('[data-phonefirst]').forEach((b) => { b.onclick = () => neural.setPhoneFirst(fam, b.dataset.phonefirst === '1'); });
   box.querySelectorAll('[data-nvget]').forEach((b) => {
     b.onclick = () => {
       const id = b.dataset.nvget;

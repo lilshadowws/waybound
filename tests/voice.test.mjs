@@ -85,3 +85,11 @@ assert.equal(pickVoice('en-US', [named('Bubbles', 'en-US'), named('Fred', 'en-US
 assert.equal(pickVoice('de-DE', [named('Zarvox', 'de-DE'), named('Anna', 'de-DE', false), named('Anna (Enhanced)', 'de-DE')]).name, 'Anna (Enhanced)');
 assert.equal(pickVoice('en-US', [named('Whisper', 'en-US')]), null);
 console.log('voice tests ok');
+// The best phone voice wins: premium over enhanced over a plain one
+{
+  const mk = (name, extra = {}) => ({ name, lang: 'de-DE', localService: true, ...extra });
+  const picked = pickVoice('de-DE', [mk('Helena'), mk('Anna (Enhanced)'), mk('Anna (Premium)'), mk('Markus (Compact)')]);
+  assert.equal(picked.name, 'Anna (Premium)');
+  assert.equal(pickVoice('de-DE', [mk('Anna (Compact)'), mk('Anna (Enhanced)')]).name, 'Anna (Enhanced)');
+}
+console.log('voice choice ok');
