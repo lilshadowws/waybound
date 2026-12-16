@@ -275,7 +275,9 @@ export function pickVoice(tag, voices) {
   const base = want.split('-')[0];
   const list = (voices || []).map((v) => ({ v, l: String(v.lang || '').toLowerCase().replace('_', '-') }))
     .filter((x) => !BAD_VOICE.test(String(x.v.name || '')));
-  const score = (x) => (GOOD_VOICE.test(String(x.v.name || '')) ? 3 : 0) + (x.v.localService ? 2 : 0) + (x.v.default ? 0.5 : 0);
+  // Premium and enhanced voices (iPhone) are the most natural, then Siri/neural/network voices; "compact" ones are the plainest.
+  const name = (x) => String(x.v.name || '') + ' ' + String(x.v.voiceURI || '');
+  const score = (x) => (/premium/i.test(name(x)) ? 6 : 0) + (/enhanced|neural|natural|siri|wavenet|online/i.test(name(x)) ? 4 : 0) + (GOOD_VOICE.test(String(x.v.name || '')) ? 3 : 0) + (/compact/i.test(name(x)) ? -1 : 0) + (x.v.localService ? 1 : 0) + (x.v.default ? 0.5 : 0);
   const pool = list.filter((x) => x.l === want);
   const same = pool.length ? pool : list.filter((x) => x.l.split('-')[0] === base);
   return same.sort((a, b) => score(b) - score(a))[0]?.v || null;

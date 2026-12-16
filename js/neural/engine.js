@@ -61,6 +61,9 @@ export function createNeural({
 
   const supported = neuralSupported();
   let mode = get('mode', 'natural'); // 'natural' | 'system'
+  // Per language family: speak with the phone's own voice even when a downloaded one exists. German starts that way:
+  // the downloaded German voice sounded unnatural to listeners, and the phone's premium voices are made by far larger models.
+  const phoneFirst = (fam) => get('phone.' + fam, fam === 'de');
   let have = new Set(get('have', []));
   const progress = new Map(); // voice id -> { loaded, total }
   const errors = new Map();   // voice id -> message
@@ -244,7 +247,7 @@ export function createNeural({
   // ---- the engine the speaker uses -------------------------------------------------------
   const engine = {
     available(item) {
-      return supported && mode === 'natural' && unlocked && !!installedVoice(item.lang) && !errors.has(installedVoice(item.lang).id);
+      return supported && mode === 'natural' && unlocked && !phoneFirst(familyOf(item.lang)) && !!installedVoice(item.lang) && !errors.has(installedVoice(item.lang).id);
     },
     prepare(item) { return render(item.lang, item.text); },
     prefetch(item) { return render(item.lang, item.text); },
@@ -268,6 +271,8 @@ export function createNeural({
     get mode() { return mode; },
     set mode(m) { mode = m === 'system' ? 'system' : 'natural'; set('mode', mode); changed(); },
     get unlocked() { return unlocked; },
+    phoneFirst,
+    setPhoneFirst(family, on) { set('phone.' + family, !!on); changed(); },
     pick(family, id) { set('pick.' + family, id); changed(); },
     pickOf, installedVoice,
     isInstalled: (id) => have.has(id),
