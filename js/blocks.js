@@ -212,7 +212,7 @@ const HEIGHT_SCALE = { west: 0.5 };
 const SHAPE = {
   block: { inset: 1.4, rise: 1.1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2.6, pitchedMax: 30, snap: true },
   normal: { inset: 0.6, rise: 0.4, eaves: 0.3, maxSteps: 10, slab: 0.3, box: 2.4, pitchedMax: 30 },
-  la: { inset: 1.0, rise: 0.3, eaves: 0.3, maxSteps: 4, slab: 0.3, box: 2.6, pitchedMax: 12 }, // low roofs, flat towers
+  la: { inset: 1.0, rise: 0.3, eaves: 0.3, maxSteps: 4, slab: 0.3, box: 2.6, pitchedMax: 0, parapet: 0.5 }, // Californian: low clay-tile roofs on bungalows, flat stucco decks with parapets, rooftop plant and setback towers
   souls: { storey: true, inset: 0.7, rise: 1.2, eaves: 0.4, maxSteps: 10, slab: 0.4, box: 2.6, pitchedMax: 9 }, // steep gabled roofs on huts; everything bigger is a keep or tower with battlements, turrets and spires
   cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
   west: { storey: true, inset: 0.45, rise: 0.22, eaves: 0.3, maxSteps: 12, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
@@ -383,6 +383,54 @@ const DECOR = {
       return true;
     }
     return false;
+  },
+
+  // Los Santos: low clay-tile roofs on bungalows; everything else is a flat stucco
+  // deck with a parapet, rooftop air units, solar rows and water tanks; towers step back.
+  la(ctx) {
+    const { add, om, toLL, top, area, c, S, wall, h1, h2, rng, edges, simple, poly } = ctx;
+    if (!simple || !c || !edges.length || poly.length !== 1) return false;
+    const ei = edges.indexOf(longest(edges));
+    const e = edges[ei], L = e.len;
+    const rect = edges.length === 4 && edges.every((q, i) => {
+      const n = edges[(i + 1) % 4];
+      return Math.abs(q.ux * n.ux + q.uy * n.uy) < 0.3;
+    });
+    const W = rect ? edges[(ei + 1) % 4].len : 0;
+    const q = (s0, s1, d0, d1) => [toLL(close(quadOn(e, s0, s1, d0, d1)))];
+    const zr = top + S.slab;
+    // Bungalows: a gentle hipped-looking clay roof (many thin steps read as a smooth slope).
+    if (rect && top <= 9 && wall !== 'hall' && L >= 5 && W >= 4 && area <= 420 && h1 < 0.6) {
+      add('edge', top, top + 0.25, poly);
+      const hr = gable(ctx, e, L, W, { ov: 0.35, kind: h2 < 0.25 ? 'slate' : 'tile', maxH: 1.9, slope: 0.3 });
+      if (h2 > 0.6 && L > 8) add('box', top, top + hr + 1.1, q(L * 0.62, L * 0.62 + 0.9, W * 0.3, W * 0.3 + 0.9)); // chimney
+      return true;
+    }
+    add('slab', top, zr, poly);
+    const m = openRing(om);
+    const rim = offsetRing(ringArea(m) > 0 ? m : m.slice().reverse(), 0.5, [close(m)]);
+    if (rim) add('edge', zr, zr + 0.55, [poly[0], toLL(close(rim))]);
+    if (top > 16 && fits(om, c, [0.62])) { // setback tier, housing and a mast
+      add('edge', zr, zr + 3.2, [toLL(close(scaleRing(om, c, 0.62)))]);
+      if (fits(om, c, [0.3])) add('box', zr + 3.2, zr + 5.6, [toLL(close(scaleRing(om, c, 0.3)))]);
+      if (h2 > 0.55 && fits(om, c, [0.07])) add('box', zr + 5.6, zr + 11 + h1 * 6, [toLL(close(scaleRing(om, c, 0.06)))]);
+      return true;
+    }
+    if (rect && L >= 6 && W >= 4) {
+      const k = Math.min(wall === 'hall' ? 8 : 4, Math.floor(L / 4)); // air-conditioning units in a row
+      for (let i = 0; i < k; i++) {
+        const sx = (i + 0.5) * (L / k) + (rng() - 0.5) * 0.6, dd = W * (0.35 + rng() * 0.3);
+        add('box', zr, zr + 0.8 + rng() * 0.6, q(sx - 0.65, sx + 0.65, dd - 0.6, dd + 0.6));
+      }
+      if (h2 < 0.4 && W >= 6 && L >= 8) { // two rows of solar panels
+        add('slate', zr, zr + 0.55, q(1.5, L - 1.5, 1.1, 2.3));
+        add('slate', zr, zr + 0.55, q(1.5, L - 1.5, W - 2.3, W - 1.1));
+      } else if (h2 > 0.7 && area >= 200 && fits(om, c, [0.2])) { // a wooden-style water tank on legs
+        disc(ctx, c, 1.5, zr + 1.2, 4, 0.8, 'box', false);
+        add('box', zr, zr + 1.2, [toLL(close(scaleRing(om, c, 0.035)))]);
+      }
+    }
+    return true;
   },
 
   // Stellar Ruins: some buildings are broken shells, towers carry crowns and masts,
