@@ -129,10 +129,10 @@ function framed(look, type, emoji) {
     case 'stellar': {
       const amber = type === 'police' ? '#37d9cf' : type === 'mobile' ? '#f0a32a' : '#ff5a36';
       g.beginPath(); [[18, 4], [46, 4], [60, 18], [60, 46], [46, 60], [18, 60], [4, 46], [4, 18]].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
-      g.fillStyle = '#eef0ec'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#26323c'; g.stroke();
+      g.fillStyle = '#0e2142'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#6fc2ff'; g.stroke();
       g.beginPath(); [[20, 10], [44, 10], [54, 20], [54, 44], [44, 54], [20, 54], [10, 44], [10, 20]].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
       g.lineWidth = 3; g.strokeStyle = amber; g.stroke();
-      glyph(g, type, '#26323c', '#eef0ec'); break;
+      glyph(g, type, amber, '#0e2142'); break;
     }
     case 'lego': {
       g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fillStyle = col; g.fill();

@@ -161,15 +161,6 @@ const KIND_OF = {
     if (area >= 300 || top > 8) return pick(['plankc', 'plankd', 'plankc', 'plankd', 'brickb'], l); // item shops and pit garages
     return pick(['plank', 'plankb', 'brick', 'plank', 'plankb', 'brickb'], l);
   },
-  // Stellar Ruins: prefab shelters and containers, white ceramic and plant buildings, glass and ceramic towers.
-  stellar(top, area, h, g) {
-    const l = g === undefined ? h : g;
-    if (top > 36) return 'quartz';
-    if (top > 16) return pick(['stone', 'stoneb', 'stonec', 'stone', 'stoneb'], l);
-    if (area >= 1500) return 'hall';
-    if (area >= 300 || top > 8) return pick(['brick', 'brickb', 'brickc', 'brickb', 'brick'], l);
-    return pick(['plank', 'plankb', 'plankc', 'plankb', 'plank'], l);
-  },
   lego(top, area, h) {
     if (top > 36) return 'quartz';
     if (top > 16) return h < 0.5 ? 'stone' : 'stoneb';
@@ -217,7 +208,7 @@ const SHAPE = {
   cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
   west: { storey: true, inset: 0.45, rise: 0.22, eaves: 0.3, maxSteps: 12, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
   kart: { storey: true, inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 20, parapet: 1.0, parapetKind: 'check' }, // mushroom domes, cone towers, chequered grandstands
-  stellar: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.35, box: 2.6, pitchedMax: 0, parapet: 0.45 }, // flat decks with an amber light rim, plant housings and masts
+  stellar: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.35, box: 2.2, pitchedMax: 0, parapet: 0.5 }, // minimal flat blocks with a thin light rim
   lego: { storey: true, inset: 1, rise: 0.4, eaves: 0.25, maxSteps: 0, slab: 0.4, box: 0, pitchedMax: 0 }, // flat studded brick tops
 };
 
@@ -431,40 +422,6 @@ const DECOR = {
       }
     }
     return true;
-  },
-
-  // Stellar Ruins: some buildings are broken shells, towers carry crowns and masts,
-  // mid-size roofs grow moss, small ones carry a water tank.
-  stellar(ctx) {
-    const { add, om, toLL, top, area, c, S, wall, h1, h2, simple } = ctx;
-    if (!simple || !c) return false;
-    const zr = top + S.slab;
-    if (h1 < 0.13 && top > 8 && top <= 40 && wall !== 'hall') { // a broken shell: jagged top, overgrown
-      teeth(ctx, { period: 2.4, len: 1.5, thick: 0.8, base: top, hmin: 0.4, hmax: 3.2, skip: 0.35, kind: 'slab', max: 60 });
-      if (fits(om, c, [0.3])) add('moss', top, top + 0.3, [toLL(close(scaleRing(om, c, 0.6)))]);
-      return true;
-    }
-    if (top > 16 && fits(om, c, [0.5])) { // a crown tier, a mast and a beacon
-      add('slab', top, zr, ctx.poly);
-      add('edge', zr, zr + 0.45, [ctx.poly[0], toLL(close(scaleRing(om, c, 0.94)))]);
-      add(wall === 'quartz' ? 'slab' : 'box', zr, zr + 3.4, [toLL(close(scaleRing(om, c, 0.55)))]);
-      if (fits(om, c, [0.12])) {
-        add('box', zr + 3.4, zr + 3.4 + 5 + h2 * 9, [toLL(close(scaleRing(om, c, 0.08)))]);
-        add('edge', zr + 3.4 + 5 + h2 * 9, zr + 4.4 + 5 + h2 * 9, [toLL(close(scaleRing(om, c, 0.12)))]);
-      }
-      return true;
-    }
-    if (top <= 8 && area < 300 && fits(om, c, [0.3])) { // lean-to deck with a water tank
-      add('slab', top, zr, ctx.poly);
-      disc(ctx, [c[0], c[1]], Math.min(1.3, Math.sqrt(area) * 0.2), zr, 3, 0.8, 'box', false);
-      return true;
-    }
-    if (h2 < 0.5 && fits(om, c, [0.3])) { // overgrown deck
-      add('slab', top, zr, ctx.poly);
-      add('moss', zr, zr + 0.3, [toLL(close(scaleRing(om, c, 0.55 + h1 * 0.2)))]);
-      return true;
-    }
-    return false;
   },
 
   // Kart Circuit: mushroom caps on houses, striped cones on towers.
