@@ -277,8 +277,9 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
         // draws them); block look: pixel-art icons.
         'icon-image': block ? ICON_FOR_CLASS : ['concat', iconKeyExpr(`nb-${look}-`), '|', ['get', 'class'], '|', ['coalesce', ['get', 'subclass'], '']],
         'icon-size': 1,
+        ...(look === 'stellar' ? { 'icon-anchor': 'bottom' } : {}), // pins: the tip marks the place
         'text-field': NAME, 'text-font': fontL, 'text-size': 11,
-        'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true,
+        'text-offset': [0, look === 'stellar' ? 0.4 : 1.2], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true,
       },
       paint: { 'text-color': p.poi, 'text-halo-color': p.labelHalo, 'text-halo-width': halo, 'text-halo-blur': haloBlur },
     },

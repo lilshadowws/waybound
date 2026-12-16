@@ -193,23 +193,18 @@ function sheriffStar() { // Wild West: a rough, weathered cream arrowhead cut fr
   ];
 }
 
-function stellarBlade() { // Stellar Ruins: a white ceramic blade-arrow with a swallow tail, dark inlay, gold trim and a teal core
-  const INK = '#1a242c', WHITE = '#eef0ec', SHADE = '#c3c8c8', GOLD = '#d9a93f', TEAL = '#37d9cf', AMBER = '#f0a32a';
-  const body = [[0, 1.06], [-0.5, -0.16], [-0.84, -0.92], [-0.3, -0.58], [0, -0.78], [0.3, -0.58], [0.84, -0.92], [0.5, -0.16]];
-  const rim = [[0, 1.2], [-0.6, -0.16], [-0.98, -1.04], [-0.32, -0.68], [0, -0.9], [0.32, -0.68], [0.98, -1.04], [0.6, -0.16]];
-  const inlay = [[0, 0.8], [-0.14, -0.06], [-0.2, -0.56], [0, -0.44], [0.2, -0.56], [0.14, -0.06]];
-  return [
-    P(rim, 0, 0.14, INK),
-    P(body, 0.14, 0.34, WHITE),
-    P(rightHalf(body), 0.14, 0.34, SHADE),
-    P(inlay, 0.34, 0.42, INK),
-    P(bar([-0.46, -0.06], [-0.74, -0.78], 0.035), 0.34, 0.46, GOLD),
-    P(bar([0.46, -0.06], [0.74, -0.78], 0.035), 0.34, 0.46, GOLD),
-    P(circle(-0.8, -0.86, 0.08, 8), 0.34, 0.5, AMBER),
-    P(circle(0.8, -0.86, 0.08, 8), 0.34, 0.5, AMBER),
-    P(circle(0, -0.12, 0.13, 10), 0.42, 0.58, TEAL),
-    P(circle(0, -0.12, 0.055, 8), 0.58, 0.62, '#eafffb'),
-  ];
+function stellarBlade() { // Stellar Ruins: a glowing amber drone seen from above, a pointed body between four rotor lights
+  const GLOW = '#ff8f1c', AMBER = '#ffb53b', HOT = '#ffe08a', DEEP = '#d9780f';
+  const body = [[0, 0.72], [0.22, 0.34], [0.32, -0.08], [0.22, -0.5], [0, -0.64], [-0.22, -0.5], [-0.32, -0.08], [-0.22, 0.34]];
+  const halo = [[0, 0.86], [0.3, 0.4], [0.42, -0.08], [0.3, -0.6], [0, -0.78], [-0.3, -0.6], [-0.42, -0.08], [-0.3, 0.4]];
+  const rotors = [[-0.56, -0.56], [0.56, -0.56], [-0.56, 0.5], [0.56, 0.5]];
+  const out = [];
+  for (const [x, y] of rotors) { out.push(P(circle(x, y, 0.27, 12), 0, 0.2, GLOW)); out.push(P(circle(x, y, 0.19, 12), 0.2, 0.42, AMBER)); out.push(P(circle(x, y, 0.08, 8), 0.42, 0.5, HOT)); }
+  out.push(P(halo, 0, 0.22, GLOW));
+  out.push(P(body, 0.22, 0.46, AMBER));
+  out.push(P(rightHalf(body), 0.22, 0.46, DEEP));
+  out.push(P([[0, 0.5], [0.12, 0.2], [0, 0.04], [-0.12, 0.2]], 0.46, 0.56, HOT)); // lit nose
+  return out;
 }
 
 function kart() { // Kart Circuit: a little racing kart seen from above

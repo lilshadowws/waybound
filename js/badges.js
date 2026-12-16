@@ -35,7 +35,7 @@ const SCHEMES = {
   la: { food: '#f08a24', shop: '#2f7de1', transit: '#16a39a', service: '#6b7686', health: '#e23a3a', civic: '#a07c3a', money: '#2faa5a', lodging: '#d94f8a', nature: '#4aa83c', culture: '#9b5fd1', other: '#8a8f99' },
   cyber: { food: '#ff2fb3', shop: '#00f0ff', transit: '#fcee09', service: '#7d8bff', health: '#ff4d5e', civic: '#ffb000', money: '#39ff88', lodging: '#ff6ad5', nature: '#39ff88', culture: '#b56bff', other: '#7df9ff' },
   kart: { food: '#ff8a1f', shop: '#2f8cff', transit: '#17c3a8', service: '#8a6bff', health: '#ff3d4a', civic: '#b8741a', money: '#2fcf5a', lodging: '#ff4fa3', nature: '#35c235', culture: '#a24dff', other: '#6a7a9a' },
-  stellar: { food: '#f0a32a', shop: '#3fb8c8', transit: '#58d6a8', service: '#9aa8b4', health: '#ee5a4a', civic: '#c9b27a', money: '#e8c14a', lodging: '#d98fb0', nature: '#7fb64a', culture: '#9a8ae0', other: '#aab4bc' },
+  stellar: { food: '#c9923f', shop: '#3b4052', transit: '#3b4052', service: '#3b4052', health: '#5a78c8', civic: '#3b4052', money: '#3b4052', lodging: '#3b4052', nature: '#4aa874', culture: '#a45fc8', other: '#c9923f' },
   lego: { food: '#fe8a18', shop: '#0055bf', transit: '#237841', service: '#6d6e5c', health: '#c91a09', civic: '#a95500', money: '#237841', lodging: '#e4adc8', nature: '#4b9f4a', culture: '#6c2e7c', other: '#f2cd37' },
 };
 
@@ -175,15 +175,19 @@ const STYLES = {
     g.restore();
     return { color: '#ffffff', size: 0.58, shadow: 'rgba(0,0,40,0.55)' };
   },
-  stellar(g, px, u, c) { // white ceramic plate with cut corners, a thin colour ring and amber ticks
-    const r = px / 2, k = u * 3.4, a = u * 1.2;
-    const plate = (inset) => { const i = inset, e = px - inset; g.beginPath(); g.moveTo(i + k, i); g.lineTo(e - k, i); g.lineTo(e, i + k); g.lineTo(e, e - k); g.lineTo(e - k, e); g.lineTo(i + k, e); g.lineTo(i, e - k); g.lineTo(i, i + k); g.closePath(); };
-    g.fillStyle = 'rgba(10,20,30,0.35)'; g.save(); g.translate(0, u * 0.9); plate(u * 1.2); g.fill(); g.restore();
-    g.fillStyle = '#eef0ec'; plate(u * 1.2); g.fill();
-    g.strokeStyle = '#26323c'; g.lineWidth = u * 0.9; g.stroke();
-    g.strokeStyle = c; g.lineWidth = u * 1.6; plate(u * 3.4); g.stroke();
-    g.fillStyle = '#f0a32a'; g.fillRect(r - u * 1.6, u * 1.2 - 0.1, u * 3.2, a); g.fillRect(r - u * 1.6, px - u * 1.2 - a + 0.1, u * 3.2, a);
-    return { color: '#1f2a33', size: 0.5 };
+  stellar(g, px, u, c, H) { // a map pin (tip at the bottom) with its own white symbol
+    const W = px, cx = W / 2, r = W * 0.44, cy = r + u * 0.8, tip = H - u * 0.8;
+    const pin = () => {
+      g.beginPath(); g.moveTo(cx, tip);
+      g.bezierCurveTo(cx - r * 0.2, tip - r * 0.55, cx - r, cy + r * 0.75, cx - r, cy);
+      g.arc(cx, cy, r, Math.PI, 0);
+      g.bezierCurveTo(cx + r, cy + r * 0.75, cx + r * 0.2, tip - r * 0.55, cx, tip);
+      g.closePath();
+    };
+    g.save(); g.translate(0, u * 0.7); pin(); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fill(); g.restore();
+    pin(); g.fillStyle = c; g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.32)'; g.lineWidth = u * 0.8; g.stroke();
+    return { custom: true, cx, cy, s: r * 1.0 };
   },
   lego(g, px, u, c) { // round brick top with a stud highlight
     const r = px / 2;
@@ -196,6 +200,63 @@ const STYLES = {
   },
 };
 
+// Symbols for the Stellar pins: drawn by hand, white, in a box of about 2s x 2s around (cx, cy).
+const PIN_GLYPH = {
+  food(g, x, y, s) { // fork and knife
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x - s * 0.34, y - s * 0.5); g.lineTo(x - s * 0.34, y + s * 0.5); g.moveTo(x - s * 0.56, y - s * 0.5); g.lineTo(x - s * 0.56, y - s * 0.1); g.moveTo(x - s * 0.12, y - s * 0.5); g.lineTo(x - s * 0.12, y - s * 0.1); g.moveTo(x - s * 0.56, y - s * 0.1); g.quadraticCurveTo(x - s * 0.34, y + s * 0.15, x - s * 0.12, y - s * 0.1); g.stroke();
+    g.beginPath(); g.moveTo(x + s * 0.4, y + s * 0.5); g.lineTo(x + s * 0.4, y - s * 0.5); g.quadraticCurveTo(x + s * 0.12, y - s * 0.3, x + s * 0.2, y + s * 0.1); g.lineTo(x + s * 0.4, y + s * 0.1); g.stroke();
+  },
+  shop(g, x, y, s) { // billboard on two legs
+    g.strokeRect(x - s * 0.58, y - s * 0.5, s * 1.16, s * 0.76);
+    g.beginPath(); g.moveTo(x - s * 0.34, y + s * 0.26); g.lineTo(x - s * 0.34, y + s * 0.6); g.moveTo(x + s * 0.34, y + s * 0.26); g.lineTo(x + s * 0.34, y + s * 0.6); g.stroke();
+    g.fillRect(x - s * 0.36, y - s * 0.3, s * 0.72, s * 0.14); g.fillRect(x - s * 0.36, y - s * 0.02, s * 0.44, s * 0.12);
+  },
+  transit(g, x, y, s) { // arrow into a tray
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(x, y + s * 0.2); g.lineTo(x, y - s * 0.5); g.moveTo(x - s * 0.32, y - s * 0.18); g.lineTo(x, y - s * 0.52); g.lineTo(x + s * 0.32, y - s * 0.18); g.stroke();
+    g.beginPath(); g.moveTo(x - s * 0.55, y + s * 0.1); g.lineTo(x - s * 0.55, y + s * 0.52); g.lineTo(x + s * 0.55, y + s * 0.52); g.lineTo(x + s * 0.55, y + s * 0.1); g.stroke();
+  },
+  service(g, x, y, s) { // telephone handset
+    g.lineCap = 'round'; g.lineWidth = s * 0.3;
+    g.beginPath(); g.moveTo(x - s * 0.42, y - s * 0.28); g.bezierCurveTo(x - s * 0.5, y + s * 0.3, x + s * 0.02, y + s * 0.5, x + s * 0.5, y + s * 0.44); g.stroke();
+    g.fillRect(x - s * 0.62, y - s * 0.5, s * 0.34, s * 0.3); g.fillRect(x + s * 0.28, y + s * 0.2, s * 0.36, s * 0.3);
+  },
+  health(g, x, y, s) { // capsule
+    g.save(); g.translate(x, y); g.rotate(-Math.PI / 4);
+    g.beginPath(); g.roundRect ? g.roundRect(-s * 0.62, -s * 0.28, s * 1.24, s * 0.56, s * 0.28) : g.rect(-s * 0.62, -s * 0.28, s * 1.24, s * 0.56); g.fill();
+    g.globalCompositeOperation = 'destination-out'; g.fillRect(-s * 0.03, -s * 0.3, s * 0.06, s * 0.6); g.restore();
+  },
+  civic(g, x, y, s) { // magnifier
+    g.lineCap = 'round';
+    g.beginPath(); g.arc(x - s * 0.1, y - s * 0.1, s * 0.38, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(x + s * 0.18, y + s * 0.18); g.lineTo(x + s * 0.55, y + s * 0.55); g.lineWidth = s * 0.3; g.stroke();
+  },
+  money(g, x, y, s) { // money bag
+    g.beginPath(); g.moveTo(x - s * 0.22, y - s * 0.3); g.lineTo(x + s * 0.22, y - s * 0.3); g.bezierCurveTo(x + s * 0.7, y + s * 0.1, x + s * 0.6, y + s * 0.55, x, y + s * 0.55); g.bezierCurveTo(x - s * 0.6, y + s * 0.55, x - s * 0.7, y + s * 0.1, x - s * 0.22, y - s * 0.3); g.fill();
+    g.fillRect(x - s * 0.3, y - s * 0.5, s * 0.6, s * 0.14);
+  },
+  lodging(g, x, y, s) { // bed
+    g.fillRect(x - s * 0.6, y - s * 0.4, s * 0.14, s * 0.9); g.fillRect(x - s * 0.6, y + s * 0.18, s * 1.2, s * 0.14); g.fillRect(x + s * 0.46, y + s * 0.18, s * 0.14, s * 0.32);
+    g.fillRect(x - s * 0.4, y - s * 0.12, s * 0.34, s * 0.22); g.fillRect(x - s * 0.02, y - s * 0.12, s * 0.6, s * 0.22);
+  },
+  nature(g, x, y, s) { // question mark
+    g.lineCap = 'round'; g.lineWidth = s * 0.3;
+    g.beginPath(); g.moveTo(x - s * 0.34, y - s * 0.2); g.bezierCurveTo(x - s * 0.34, y - s * 0.75, x + s * 0.4, y - s * 0.75, x + s * 0.4, y - s * 0.22); g.bezierCurveTo(x + s * 0.4, y + s * 0.1, x, y + s * 0.02, x, y + s * 0.3); g.stroke();
+    g.beginPath(); g.arc(x, y + s * 0.62, s * 0.17, 0, 7); g.fill();
+  },
+  culture(g, x, y, s) { // camera
+    g.beginPath(); g.moveTo(x - s * 0.6, y - s * 0.26); g.lineTo(x - s * 0.28, y - s * 0.26); g.lineTo(x - s * 0.16, y - s * 0.5); g.lineTo(x + s * 0.16, y - s * 0.5); g.lineTo(x + s * 0.28, y - s * 0.26); g.lineTo(x + s * 0.6, y - s * 0.26); g.lineTo(x + s * 0.6, y + s * 0.5); g.lineTo(x - s * 0.6, y + s * 0.5); g.closePath(); g.fill();
+    g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(x, y + s * 0.12, s * 0.27, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over';
+    g.beginPath(); g.arc(x, y + s * 0.12, s * 0.12, 0, 7); g.fill();
+  },
+  other(g, x, y, s) { // exclamation mark
+    g.lineCap = 'round'; g.lineWidth = s * 0.34;
+    g.beginPath(); g.moveTo(x, y - s * 0.5); g.lineTo(x, y + s * 0.12); g.stroke();
+    g.beginPath(); g.arc(x, y + s * 0.5, s * 0.19, 0, 7); g.fill();
+  },
+};
+
 function draw(id) {
   const [head, cls, sub] = id.slice(3).split('|');
   const dash = head.indexOf('-');
@@ -205,13 +266,19 @@ function draw(id) {
   const fill = scheme[GROUP[key] || 'other'] || '#7d8896';
   const dpr = DPR();
   const px = SIZE * dpr;
+  const tall = look === 'stellar'; // pins are taller than wide
+  const H = tall ? Math.round(px * 1.3) : px;
   const c = document.createElement('canvas');
-  c.width = c.height = px;
+  c.width = px; c.height = H;
   const g = c.getContext('2d');
-  const st = STYLES[look](g, px, dpr, fill);
+  const st = STYLES[look](g, px, dpr, fill, H);
 
-  const name = sprite && glyphName(key, cls, sub);
-  if (name) {
+  const name = !st.custom && sprite && glyphName(key, cls, sub);
+  if (st.custom) {
+    const grp = GROUP[key] || 'other';
+    g.fillStyle = g.strokeStyle = '#ffffff'; g.lineWidth = st.s * 0.2;
+    g.save(); (PIN_GLYPH[grp] || PIN_GLYPH.other)(g, st.cx, st.cy, st.s * 0.78); g.restore();
+  } else if (name) {
     const gc = glyphCanvas(name, st.color);
     const s = sprite.json[name];
     const gs = px * st.size;
@@ -223,8 +290,8 @@ function draw(id) {
   } else {
     pending.add(id);
   }
-  const data = g.getImageData(0, 0, px, px);
-  return { image: { width: px, height: px, data: new Uint8Array(data.data.buffer) }, pixelRatio: dpr };
+  const data = g.getImageData(0, 0, px, H);
+  return { image: { width: px, height: H, data: new Uint8Array(data.data.buffer) }, pixelRatio: dpr };
 }
 
 // { image, pixelRatio } for an "nb-..." id, or null.
