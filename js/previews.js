@@ -69,10 +69,11 @@ function scene(g, look, theme) {
   roads(g, p, look);
 
   const hs = houseSet(look, p);
-  const flatLook = look === 'cyber' || look === 'la'; // flat roofs on the tall buildings
+  const flatLook = look === 'cyber' || look === 'la' || look === 'stellar'; // flat roofs on the tall buildings
   let lit;
   if (look === 'cyber') lit = ['#00f0ff', '#ff2fb3', '#fcee09'];
   else if (look === 'souls') lit = '#f0b054';
+  else if (look === 'stellar') lit = night ? '#ffc86a' : '#5fc6d4';
   else lit = night ? '#ffd27a' : (look === 'west' ? '#cdbd8a' : '#bfe0f5');
   const spots = [[5, 41, 20, 19, 0], [28, 41, 16, 19, 1], [66, 40, 13, 8, 2], [8, 24, 0, 0, 0], [64, 6, 22, 20, 2], [44, 8, 12, 15, 1]];
   for (const [x, y, w, h, k] of spots) {

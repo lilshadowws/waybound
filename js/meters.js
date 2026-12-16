@@ -25,12 +25,13 @@ export const METERS = {
   blade:    mk({ w: 20, colors: ['#00f0ff', '#ffe600', '#ff2a6d'], flash: 'glitch', glow: '#ff2a6d' }),
   dynamite: mk({ w: 20, colors: ['#a8381d', '#d2561e', '#f2b01e'], flash: 'glow', glow: '#ffb02e' }),
   bolt:     mk({ w: 22, colors: ['#ffd93a', '#ffd93a', '#ff5a3c'], flash: 'glow', glow: '#ffffff' }),
+  pylon:    mk({ w: 20, colors: ['#37d9cf', '#f0a32a', '#ff5a36'], flash: 'glow', glow: '#f0a32a' }),
   bricks:   mk({ w: 22, colors: ['#2fa84f', '#f5c518', '#d01012'], flash: 'glow', glow: '#ffffff' }),
 };
 
 const STYLE_OF = {
   block: 'tnt', normal: 'bars', satellite: 'bars', la: 'stars', souls: 'sword',
-  cyber: 'blade', west: 'dynamite', kart: 'bolt', lego: 'bricks',
+  cyber: 'blade', west: 'dynamite', kart: 'bolt', lego: 'bricks', stellar: 'pylon',
 };
 export const meterStyle = (look) => METERS[STYLE_OF[look] || 'bars'];
 export const meterId = (look) => STYLE_OF[look] || 'bars';
@@ -119,6 +120,16 @@ const SHAPES = {
       g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(W / 2 - 0.5, top + 10, 1, H - top - 22);
     };
     return { p, detail };
+  },
+
+  pylon(W, H) { // a stack of chamfered ceramic cells, like a charge gauge
+    const p = new Path2D(); const n = 6, slot = H / n, c = 3.2;
+    for (let i = 0; i < n; i++) {
+      const y = i * slot + 1, h = slot - 2;
+      p.moveTo(c, y); p.lineTo(W - c, y); p.lineTo(W, y + Math.min(c, h / 2)); p.lineTo(W, y + h - Math.min(c, h / 2)); p.lineTo(W - c, y + h);
+      p.lineTo(c, y + h); p.lineTo(0, y + h - Math.min(c, h / 2)); p.lineTo(0, y + Math.min(c, h / 2)); p.closePath();
+    }
+    return { p };
   },
 
   bolt(W, H) {
