@@ -579,8 +579,24 @@ export function blockFeatures(poly, props, look = 'block') {
   if (base >= top) base = Math.max(0, top - U);
 
   const out = [];
+  // Long walls are cut into short pieces: one wall of 100 m is two huge triangles, and a phone
+  // GPU working out the texture position across a triangle that big (much of it far off screen
+  // when the camera is close) loses precision, so windows shear and break up while the map moves.
+  const MAX_EDGE = 5; // metres
+  const densify = (ring) => {
+    const o = [];
+    for (let i = 0; i < ring.length - 1; i++) {
+      const a = ring[i], b = ring[i + 1];
+      o.push(a);
+      const len = Math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * M_PER_DEG_LAT);
+      const n = Math.min(60, Math.floor(len / MAX_EDGE));
+      for (let k = 1; k <= n; k++) { const f = k / (n + 1); o.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); }
+    }
+    o.push(ring[ring.length - 1]);
+    return o;
+  };
   const add = (t, b, tp, coords) => out.push({
-    type: 'Feature', properties: { t, base: b, top: tp }, geometry: { type: 'Polygon', coordinates: coords },
+    type: 'Feature', properties: { t, base: b, top: tp }, geometry: { type: 'Polygon', coordinates: coords.map(densify) },
   });
   // Brick Town: a roof plate with raised 3D studs on the world-fixed stud grid
   // (the same grid the roof texture is painted on). Roofs too big to carry
