@@ -35,6 +35,7 @@ const SCHEMES = {
   la: { food: '#f08a24', shop: '#2f7de1', transit: '#16a39a', service: '#6b7686', health: '#e23a3a', civic: '#a07c3a', money: '#2faa5a', lodging: '#d94f8a', nature: '#4aa83c', culture: '#9b5fd1', other: '#8a8f99' },
   cyber: { food: '#ff2fb3', shop: '#00f0ff', transit: '#fcee09', service: '#7d8bff', health: '#ff4d5e', civic: '#ffb000', money: '#39ff88', lodging: '#ff6ad5', nature: '#39ff88', culture: '#b56bff', other: '#7df9ff' },
   kart: { food: '#ff8a1f', shop: '#2f8cff', transit: '#17c3a8', service: '#8a6bff', health: '#ff3d4a', civic: '#b8741a', money: '#2fcf5a', lodging: '#ff4fa3', nature: '#35c235', culture: '#a24dff', other: '#6a7a9a' },
+  stellar: { food: '#f0a32a', shop: '#3fb8c8', transit: '#58d6a8', service: '#9aa8b4', health: '#ee5a4a', civic: '#c9b27a', money: '#e8c14a', lodging: '#d98fb0', nature: '#7fb64a', culture: '#9a8ae0', other: '#aab4bc' },
   lego: { food: '#fe8a18', shop: '#0055bf', transit: '#237841', service: '#6d6e5c', health: '#c91a09', civic: '#a95500', money: '#237841', lodging: '#e4adc8', nature: '#4b9f4a', culture: '#6c2e7c', other: '#f2cd37' },
 };
 
@@ -173,6 +174,16 @@ const STYLES = {
     g.fillStyle = gr; roundRect(g, u * 3.4, u * 3.4, px - u * 8, px - u * 8, u * 3.4); g.fill();
     g.restore();
     return { color: '#ffffff', size: 0.58, shadow: 'rgba(0,0,40,0.55)' };
+  },
+  stellar(g, px, u, c) { // white ceramic plate with cut corners, a thin colour ring and amber ticks
+    const r = px / 2, k = u * 3.4, a = u * 1.2;
+    const plate = (inset) => { const i = inset, e = px - inset; g.beginPath(); g.moveTo(i + k, i); g.lineTo(e - k, i); g.lineTo(e, i + k); g.lineTo(e, e - k); g.lineTo(e - k, e); g.lineTo(i + k, e); g.lineTo(i, e - k); g.lineTo(i, i + k); g.closePath(); };
+    g.fillStyle = 'rgba(10,20,30,0.35)'; g.save(); g.translate(0, u * 0.9); plate(u * 1.2); g.fill(); g.restore();
+    g.fillStyle = '#eef0ec'; plate(u * 1.2); g.fill();
+    g.strokeStyle = '#26323c'; g.lineWidth = u * 0.9; g.stroke();
+    g.strokeStyle = c; g.lineWidth = u * 1.6; plate(u * 3.4); g.stroke();
+    g.fillStyle = '#f0a32a'; g.fillRect(r - u * 1.6, u * 1.2 - 0.1, u * 3.2, a); g.fillRect(r - u * 1.6, px - u * 1.2 - a + 0.1, u * 3.2, a);
+    return { color: '#1f2a33', size: 0.5 };
   },
   lego(g, px, u, c) { // round brick top with a stud highlight
     const r = px / 2;

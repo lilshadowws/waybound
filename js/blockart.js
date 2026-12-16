@@ -734,6 +734,7 @@ const TEXTURE_KINDS = {
   westadobe: 'wadobe', westsaloon: 'wsaloon', westhotel: 'whotel', westgeneral: 'wgeneral', westbank: 'wbank', westjail: 'wjail', westcourt: 'wcourt',
   westbarnb: 'wbarn', westfrontb: 'wfront', westfrontc: 'wfront', westfrontd: 'wfront', weststorec: 'wstore',
   neonplank: 'wallneon', neonbrick: 'wallneon', neonstone: 'wallneon', neonhall: 'wallneon', neonquartz: 'wallneon',
+  stellarshelter: 'stellarshelter', stellarhab: 'stellarhab', stellarcargo: 'stellarcargo', stellarruin: 'stellarruin', stellartech: 'stellartech', stellarindustrial: 'stellarindustrial', stellarglass: 'stellarglass', stellarspire: 'stellarspire', stellargrown: 'stellargrown', stellarhangar: 'stellarhangar', stellarobelisk: 'stellarobelisk', stellarslab: 'stellarslab', stellaredge: 'stellaredge', stellarbox: 'stellarbox', stellarmoss: 'stellarmoss',
   kartfront: 'kcot', kartfrontb: 'kcotb', kartfrontc: 'kitem', kartfrontd: 'kgarage', kartfronte: 'kcot', kartfrontf: 'kcotb',
   kartcastle: 'kcastle', kartcastleb: 'kcastle', kartstand: 'kstand', kartglass: 'kglass',
   kartcap: 'kcap', kartcapb: 'kcap', kartcapc: 'kcap', kartcone: 'kcone', kartcheck: 'kcheck',
@@ -755,7 +756,7 @@ const TEXTURE_OPTS = {
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
   wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lmosaic: [64, 64], lmosaicp: [64, 64],
-  gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], wadobe: [30, 16], wsaloon: [34, 16], whotel: [34, 16], wgeneral: [30, 16], wbank: [30, 16], wjail: [30, 16], wcourt: [34, 16], wtin: [16, 16], kartwall: [20, 16], kcot: [24, 16], kcotb: [24, 16], kitem: [28, 16], kgarage: [28, 16], kcastle: [24, 16], kstand: [28, 16], kglass: [24, 16],
+  gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], wadobe: [30, 16], wsaloon: [34, 16], whotel: [34, 16], wgeneral: [30, 16], wbank: [30, 16], wjail: [30, 16], wcourt: [34, 16], wtin: [16, 16], kartwall: [20, 16], stellarshelter: [28, 16], stellarhab: [24, 16], stellarcargo: [28, 16], stellarruin: [30, 16], stellartech: [32, 16], stellarindustrial: [28, 16], stellarglass: [24, 16], stellarspire: [24, 16], stellargrown: [24, 16], stellarhangar: [32, 16], stellarobelisk: [24, 16], kcot: [24, 16], kcotb: [24, 16], kitem: [28, 16], kgarage: [28, 16], kcastle: [24, 16], kstand: [28, 16], kglass: [24, 16],
 };
 
 // Building textures have one fixed ground size at every zoom: a texel is

@@ -58,6 +58,14 @@ const DEST = {
       <g class="wave">${cells}<rect x="12" y="4" width="35" height="24" fill="none" stroke="#1b1b1f" stroke-width="1.5"/></g>`, 52, 56, 'dest-flag');
   },
 
+  stellar: () => svg( // a beacon: amber light column over a cut-corner ring, with a teal core
+    `<defs><linearGradient id="stb" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f0a32a" stop-opacity="0.95"/><stop offset="1" stop-color="#f0a32a" stop-opacity="0"/></linearGradient></defs>
+     <rect x="21" y="0" width="6" height="46" fill="url(#stb)"/>
+     <path d="M24 52 10 48 10 44 24 48 38 44 38 48z" fill="#26323c"/>
+     <path d="M16 20 32 20 40 28 40 36 32 44 16 44 8 36 8 28z" fill="#eef0ec" stroke="#26323c" stroke-width="2.5" stroke-linejoin="round"/>
+     <path d="M17 25 31 25 35 29 35 35 31 39 17 39 13 35 13 29z" fill="none" stroke="#f0a32a" stroke-width="2.5" stroke-linejoin="round"/>
+     <circle cx="24" cy="32" r="3.6" fill="#37d9cf"/>`, 48, 56, 'dest-pulse'),
+
   lego: () => svg( // a red brick with a yellow flag
     `<rect x="23" y="2" width="3" height="30" fill="#e8e8e0" stroke="#161616" stroke-width="1"/>
      <path d="M26 3h18l-5 6 5 6H26z" fill="#f2cd37" stroke="#161616" stroke-width="1.5" stroke-linejoin="round"/>

@@ -151,6 +151,25 @@ export const THEMES = {
     sky: { day: { 'sky-color': '#58b4ff', 'horizon-color': '#c8ecff', 'fog-color': '#e8f6ff' }, night: { 'sky-color': '#0c1040', 'horizon-color': '#3a2a8a', 'fog-color': '#1a1a5a' } },
   }),
 
+  stellar: theme({
+    id: 'stellar', name: 'Stellar Ruins', short: 'Stellar', icon: '✦', dot: '#f0a32a', blurb: 'Bleached ruins, white ceramic towers and amber beacons',
+    day: {
+      bg: '#cdcfc3', water: '#6db3c2', waterLine: '#3f8fa3', park: '#a4b57b', wood: '#7f9a5c',
+      grass: '#b2c08a', sand: '#e0d6b8', residential: '#c2c3b6', industrial: '#b4b6ae', commercial: '#c9c8b9',
+      hospital: '#d6cfc4', school: '#d2cdb4', cemetery: '#a9b88a', pitch: '#a9c283', aeroway: '#b9bbb4',
+      building: '#aeb0a8', buildingOutline: '#5b6770', extrusion: '#b9bbb2',
+      motorway: '#f0a32a', motorwayCase: '#6a4510', trunk: '#e7d9b0', trunkCase: '#7b6c48',
+      primary: '#8f9aa0', primaryCase: '#3c4850', secondary: '#a5adb0', secondaryCase: '#4d5a62',
+      minor: '#e9e8df', minorCase: '#8a9096', service: '#dcdbd0', path: '#b8a77d', rail: '#5d666c',
+      boundary: '#e0732a', label: '#24323c', labelHalo: '#f1f2ea', roadLabel: '#1f2b34', poi: '#2a3a46', waterLabel: '#1f5566', placeLabel: '#141d24',
+      houses: { plank: '#c0b090', plankb: '#e9e7df', plankc: '#a95c3c', brick: '#b9b5a9', brickb: '#eeece6', brickc: '#8f6e50', stone: '#9fb3bb', stoneb: '#dcddd8', stonec: '#a8ab9a', hall: '#7d848a', quartz: '#86bfca', edge: '#f0a32a', slab: '#a2a59f', box: '#6f747a', moss: '#6f9446' },
+    },
+    night: { tint: '#0a1a2c', amt: 0.26, dark: 0.7, keep: ['motorway', 'waterLine', 'boundary', 'houses.edge'], labels: { label: '#cfe9ef', labelHalo: '#040a12', roadLabel: '#bcd6de', poi: '#ffd28a', waterLabel: '#7fc8d8', placeLabel: '#ffe6bd' } },
+    walls: { plank: 'stellarshelter', plankb: 'stellarhab', plankc: 'stellarcargo', brick: 'stellarruin', brickb: 'stellartech', brickc: 'stellarindustrial', stone: 'stellarglass', stoneb: 'stellarspire', stonec: 'stellargrown', hall: 'stellarhangar', quartz: 'stellarobelisk', tile: 'stellarslab', slate: 'stellarslab', edge: 'stellaredge', box: 'stellarbox', slab: 'stellarslab', moss: 'stellarmoss' },
+    shape: 'stellar', label: { halo: 2, bold: false, upperPlaces: true },
+    sky: { day: { 'sky-color': '#7fc3e6', 'horizon-color': '#eef3ea', 'fog-color': '#dfe8e4' }, night: { 'sky-color': '#050c1a', 'horizon-color': '#27425a', 'fog-color': '#0d1c2c' } },
+  }),
+
   lego: theme({
     id: 'lego', name: 'Brick Town', short: 'Brick', icon: '🧱', dot: '#0055bf', blurb: 'Plastic bricks on a green baseplate',
     day: {
@@ -176,7 +195,7 @@ export const THEMES = {
 // Order and grouping in the style menu.
 export const LOOK_GROUPS = [
   { title: 'Classic', looks: ['block', 'normal', 'satellite'] },
-  { title: 'Game worlds', looks: ['la', 'souls', 'cyber', 'west', 'kart', 'lego'] },
+  { title: 'Game worlds', looks: ['la', 'souls', 'cyber', 'west', 'kart', 'lego', 'stellar'] },
 ];
 
 export const LOOKS = {

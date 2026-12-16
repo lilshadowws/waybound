@@ -11,6 +11,7 @@ export const ROUTE = {
   cyber: { day: { line: '#ffffff', casing: '#05030c', alt: '#9d8cff', glow: '#ffffff' }, night: { line: '#ffffff', casing: '#05030c', alt: '#9d8cff', glow: '#ffffff' } },
   west: { day: { line: '#b3261e', casing: '#3b1d0a', alt: '#8a7557' }, night: { line: '#ff8a70', casing: '#12070a', alt: '#7a6a52' } },
   kart: { day: { line: '#ffd400', casing: '#1b1b1f', alt: '#cfd3ff' }, night: { line: '#ffd400', casing: '#0c0c10', alt: '#aab0e8' } },
+  stellar: { day: { line: '#00b8c8', casing: '#06222a', alt: '#8a959c' }, night: { line: '#4ff0e0', casing: '#031016', alt: '#7e8c94' } },
   lego: { day: { line: '#ffd33d', casing: '#161616', alt: '#e7e7e7' }, night: { line: '#ffd33d', casing: '#0a0a0a', alt: '#aaaaaa' } },
 };
 

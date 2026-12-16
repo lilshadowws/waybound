@@ -2,7 +2,7 @@
 // swaps its icon links (and the web manifest) to the chosen one, which is what
 // "Add to Home Screen" and the browser tab pick up.
 
-export const ICON_LOOKS = ['block', 'la', 'souls', 'cyber', 'west', 'kart', 'lego'];
+export const ICON_LOOKS = ['block', 'la', 'souls', 'cyber', 'west', 'kart', 'lego', 'stellar'];
 
 const poly = (g, pts, s) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x * s, y * s) : g.moveTo(x * s, y * s))); g.closePath(); };
 const grad = (g, s, stops, vertical = true) => {
@@ -51,6 +51,14 @@ const ART = {
     g.fillStyle = '#f0c860';
     for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.beginPath(); g.arc((50 + Math.sin(a) * 38) * s / 100, (52 - Math.cos(a) * 38) * s / 100, 5 * s / 100, 0, Math.PI * 2); g.fill(); }
     g.fillStyle = '#9b2f1a'; g.beginPath(); g.arc(50 * s / 100, 52 * s / 100, 8 * s / 100, 0, Math.PI * 2); g.fill();
+  },
+  stellar(g, s) {
+    g.fillStyle = grad(g, s, [[0, '#cfe6ec'], [0.55, '#eef0e8'], [1, '#bfc4b8']]); g.fillRect(0, 0, s, s);
+    g.fillStyle = '#26323c'; for (const [x, w, h] of [[8, 14, 36], [24, 10, 52], [36, 16, 30], [54, 12, 46], [68, 18, 34]]) g.fillRect(x * s / 100, (100 - h) * s / 100, w * s / 100, h * s / 100);
+    g.fillStyle = '#26323c'; g.fillRect(0, 84 * s / 100, s, 16 * s / 100);
+    g.shadowColor = '#f0a32a'; g.shadowBlur = s * 0.06; g.fillStyle = '#f0a32a';
+    poly(g, [[50, 12], [66, 62], [50, 52], [34, 62]], s / 100); g.fill();
+    g.shadowBlur = 0; g.fillStyle = '#37d9cf'; g.beginPath(); g.arc(50 * s / 100, 44 * s / 100, 3.5 * s / 100, 0, Math.PI * 2); g.fill();
   },
   kart(g, s) {
     g.fillStyle = grad(g, s, [[0, '#5ec8ff'], [1, '#2f8bff']]); g.fillRect(0, 0, s, s);
