@@ -363,6 +363,98 @@ export const SMOOTH = {
     for (let i = 0; i < 40; i++) { const x = rand() * 16, y = rand() * 16; g.fillStyle = rand() < 0.5 ? 'rgba(120,60,30,0.16)' : 'rgba(255,255,255,0.08)'; g.fillRect(x, y, 0.4 + rand() * 1.2, 0.5 + rand() * 2); }
     rect(0, 7.7, 16, 0.2, 'rgba(0,0,0,0.25)');
   },
+  // ---------- Kart Circuit: toy-bright architecture ----------
+  kcot(g, t) { // cottage: porthole windows, flower boxes, pennant trim
+    const { rect, rr, rgb, WHITE, glass, fix } = t;
+    rect(0, 0, 24, 16, rgb(1));
+    rect(0, 0, 24, 1.2, rgb(1.25)); rect(0, 14.4, 24, 1.6, rgb(0.7));
+    for (let x = 0; x < 24; x += 3) { g.fillStyle = (x / 3) % 2 ? WHITE : fix(230, 50, 40); g.beginPath(); g.moveTo(x, 14.4); g.lineTo(x + 3, 14.4); g.lineTo(x + 1.5, 16); g.fill(); }
+    for (const cx of [6.5, 17.5]) {
+      g.beginPath(); g.arc(cx, 6.2, 3.9, 0, 7); g.fillStyle = WHITE; g.fill();
+      g.save(); g.beginPath(); g.arc(cx, 6.2, 3.1, 0, 7); g.clip(); glass(cx - 3.1, 3.1, 6.2, 6.2); g.restore();
+      rect(cx - 0.18, 3.1, 0.36, 6.2, WHITE); rect(cx - 3.1, 6.02, 6.2, 0.36, WHITE);
+      rr(cx - 3.6, 10.6, 7.2, 1.6, 0.4, fix(120, 70, 40));
+      for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(cx - 2.8 + i * 1.4, 10.3, 0.75, 0, 7); g.fillStyle = [fix(255, 90, 150), fix(255, 214, 60), fix(120, 200, 255), fix(255, 90, 150), fix(255, 214, 60)][i]; g.fill(); }
+    }
+  },
+  kcotb(g, t) { // cottage: arched door and shuttered windows under a star
+    const { rect, rr, rgb, WHITE, glass, fix } = t;
+    rect(0, 0, 24, 16, rgb(1)); rect(0, 0, 24, 1.2, rgb(1.25)); rect(0, 14.6, 24, 1.4, rgb(0.7));
+    for (const x0 of [1.5, 17.5]) {
+      rect(x0 - 1.1, 4.2, 1.1, 6.6, fix(40, 150, 90)); rect(x0 + 5, 4.2, 1.1, 6.6, fix(40, 150, 90));
+      rr(x0, 4.2, 5, 6.6, 0.3, WHITE); glass(x0 + 0.5, 4.7, 4, 5.6); rect(x0 + 2.3, 4.7, 0.4, 5.6, WHITE);
+    }
+    g.beginPath(); g.moveTo(9, 15); g.lineTo(9, 8); g.arc(12, 8, 3, Math.PI, 0); g.lineTo(15, 15); g.closePath(); g.fillStyle = WHITE; g.fill();
+    g.beginPath(); g.moveTo(9.6, 15); g.lineTo(9.6, 8); g.arc(12, 8, 2.4, Math.PI, 0); g.lineTo(14.4, 15); g.closePath(); g.fillStyle = fix(150, 80, 50); g.fill();
+    g.beginPath(); g.arc(13.6, 11.6, 0.35, 0, 7); g.fillStyle = fix(255, 214, 60); g.fill();
+    g.fillStyle = fix(255, 214, 60); g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.7 : 1.7; g.lineTo(12 + Math.cos(a) * r, 2.6 + Math.sin(a) * r); }
+    g.fill();
+  },
+  kitem(g, t) { // item shop: a "?" box over a striped awning and big window
+    const { rect, rr, rgb, WHITE, glass, fix } = t;
+    rect(0, 0, 28, 16, rgb(1)); rect(0, 15, 28, 1, rgb(0.7));
+    const bx = 11, by = 0.8, bs = 5.2;
+    const gr = g.createLinearGradient(bx, by, bx + bs, by + bs);
+    gr.addColorStop(0, fix(255, 90, 90)); gr.addColorStop(0.35, fix(255, 214, 60)); gr.addColorStop(0.65, fix(90, 220, 120)); gr.addColorStop(1, fix(70, 150, 255));
+    rr(bx, by, bs, bs, 0.8, WHITE); rr(bx + 0.3, by + 0.3, bs - 0.6, bs - 0.6, 0.6, gr);
+    g.fillStyle = WHITE; g.font = 'bold 4px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', bx + bs / 2, by + bs / 2 + 0.2);
+    for (let x = 0; x < 28; x += 2) { g.fillStyle = (x / 2) % 2 ? WHITE : fix(235, 55, 50); g.beginPath(); g.moveTo(x, 6.4); g.lineTo(x + 2, 6.4); g.lineTo(x + 2, 8); g.arc(x + 1, 8, 1, 0, Math.PI); g.lineTo(x, 8); g.fill(); }
+    rr(1.5, 9.4, 15, 5.6, 0.3, WHITE); glass(2, 9.9, 14, 5.1);
+    for (const x of [4.5, 8, 11.5]) rr(x, 12.2, 2, 2, 0.5, fix(255, 214, 60));
+    rr(19.5, 8.8, 6, 6.4, 0.3, WHITE); rr(20, 9.3, 5, 5.9, 0.2, fix(60, 100, 220));
+    g.beginPath(); g.arc(24, 12.4, 0.35, 0, 7); g.fillStyle = fix(255, 214, 60); g.fill();
+  },
+  kgarage(g, t) { // pit garage: chequered band, roller door with chevrons, sign
+    const { rect, rr, rgb, WHITE, fix } = t;
+    rect(0, 0, 28, 16, rgb(1));
+    for (let x = 0; x < 28; x += 1) for (let y = 0; y < 2; y++) rect(x, y, 1, 1, (x + y) % 2 ? fix(20, 20, 26) : WHITE);
+    rr(3.6, 4.2, 20.8, 11, 0.4, WHITE);
+    rect(4.2, 4.8, 19.6, 10.2, fix(170, 176, 190));
+    for (let y = 4.8; y < 15; y += 1.4) { rect(4.2, y, 19.6, 1.1, fix(200, 206, 218)); rect(4.2, y + 1.1, 19.6, 0.3, fix(110, 116, 130)); }
+    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? fix(250, 210, 30) : fix(30, 30, 36); g.beginPath(); g.moveTo(4.2 + i * 5, 14.4); g.lineTo(6.2 + i * 5, 14.4); g.lineTo(9.2 + i * 5, 15); g.lineTo(7.2 + i * 5, 15); g.fill(); }
+    rr(10.4, 2.2, 7.2, 2.4, 0.5, fix(235, 55, 50)); g.fillStyle = WHITE; g.font = 'bold 1.9px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('PIT', 14, 3.45);
+  },
+  kcastle(g, t) { // fortress: pale blocks, hanging banners
+    const { rect, rgb, fix } = t;
+    rect(0, 0, 24, 16, rgb(1));
+    for (let y = 0; y < 16; y += 4) { rect(0, y + 3.7, 24, 0.3, rgb(0.78)); for (let x = (y / 4) % 2 ? 0 : 3; x < 24; x += 6) rect(x, y, 0.3, 4, rgb(0.8)); }
+    rect(0, 0, 24, 1.2, rgb(1.2)); rect(0, 14, 24, 2, fix(55, 90, 230));
+    for (const x of [4, 15]) {
+      g.fillStyle = fix(226, 64, 48); g.beginPath(); g.moveTo(x, 2); g.lineTo(x + 5, 2); g.lineTo(x + 5, 11); g.lineTo(x + 2.5, 9.2); g.lineTo(x, 11); g.fill();
+      g.fillStyle = fix(255, 214, 60); g.beginPath(); g.arc(x + 2.5, 5.2, 1.3, 0, 7); g.fill();
+      rect(x - 0.4, 1.6, 5.8, 0.5, fix(120, 70, 40));
+    }
+    rect(11, 5, 1.2, 5, fix(40, 44, 70));
+  },
+  kstand(g, t) { // grandstand: chequered header, bold stripes, little fans
+    const { rect, rgb, WHITE, fix } = t;
+    rect(0, 0, 28, 16, rgb(1));
+    for (let x = 0; x < 28; x += 4) rect(x, 4, 2, 11, rgb(0.8));
+    for (let x = 0; x < 28; x += 1) for (let y = 0; y < 3; y++) rect(x, y, 1, 1, (x + y) % 2 ? fix(20, 20, 26) : WHITE);
+    for (let i = 0; i < 7; i++) { const x = 1 + i * 4; g.beginPath(); g.arc(x + 0.9, 9, 0.8, 0, 7); g.fillStyle = [fix(255, 224, 160), fix(240, 190, 140), fix(210, 150, 110)][i % 3]; g.fill(); rect(x + 0.1, 9.8, 1.6, 1.8, [fix(235, 55, 50), fix(60, 120, 240), fix(250, 210, 30)][(i + 1) % 3]); }
+    rect(0, 14, 28, 2, rgb(0.62));
+  },
+  kglass(g, t) { // glass tower: big panes, white mullions, chevron band
+    const { rect, WHITE, glass, fix } = t;
+    rect(0, 0, 24, 16, WHITE);
+    for (let x = 0; x < 24; x += 6) glass(x + 0.5, 1, 5, 12.4);
+    for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? fix(250, 210, 30) : fix(40, 40, 50); g.beginPath(); g.moveTo(i * 4, 14); g.lineTo(i * 4 + 2, 14); g.lineTo(i * 4 + 4, 16); g.lineTo(i * 4 + 2, 16); g.fill(); }
+  },
+  kcap(g, t) { // mushroom cap: bright with soft white spots
+    const { rect, rgb, WHITE } = t;
+    rect(0, 0, 16, 16, rgb(1));
+    for (const [sx, sy, r] of [[3.5, 4, 2.8], [11.5, 10, 3.4], [13.5, 1.5, 1.8], [2, 13, 1.6]]) { g.beginPath(); g.arc(sx, sy, r, 0, 7); g.fillStyle = WHITE; g.fill(); }
+  },
+  kcone(g, t) { // candy-striped cone
+    const { rect, rgb, WHITE } = t;
+    rect(0, 0, 16, 16, rgb(1));
+    for (let y = 0; y < 16; y += 4) rect(0, y + 2, 16, 2, WHITE);
+  },
+  kcheck(g, t) { // chequered flag trim
+    const { rect, WHITE, fix } = t;
+    for (let x = 0; x < 16; x += 4) for (let y = 0; y < 16; y += 4) rect(x, y, 4, 4, ((x + y) / 4) % 2 ? fix(20, 20, 26) : WHITE);
+  },
   wchim(g, t) { // fieldstone chimney
     const { rect, rr, rgb, rand } = t;
     rect(0, 0, 16, 16, rgb(0.5));
@@ -434,7 +526,7 @@ export const SMOOTH = {
 // Names the painter needs beyond colour (the sign word).
 const WORD_OF = {
   weststore: 'STORE', weststoreb: 'MERCANTILE', westgeneral: 'GENERAL', westsaloon: 'SALOON', westhotel: 'HOTEL', westbank: 'BANK',
-  westjail: 'JAIL', westcourt: 'COURT', westfront: 'SALOON', westfrontb: 'BARBER', westfrontc: 'DINER', westfrontd: 'SMITH',
+  westjail: 'JAIL', westcourt: 'COURT', kartitem: 'ITEMS', westfront: 'SALOON', westfrontb: 'BARBER', westfrontc: 'DINER', westfrontd: 'SMITH',
 };
 export function wordFor(name) {
   if (WORD_OF[name]) return WORD_OF[name];

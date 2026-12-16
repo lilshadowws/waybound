@@ -42,7 +42,7 @@ js/style.js           map style for normal/block × day/night, pixel textures
 js/blocks.js          3D buildings for both looks: splits tile buildings, picks walls, builds roofs
 js/badges.js          place badges per look (discs, radar blips, diamonds, hexagons, stamps, item boxes, bricks)
 js/palettes.js        colours of the Classic looks
-js/smoothart.js       smooth painted textures for Brick Town and Wild West (Wild West: neighbouring buildings never repeat a kind; saloon, hotel, general store, bank, jail, courthouse, adobe, tin roofs)
+js/smoothart.js       smooth painted textures for Brick Town, Wild West and Kart Circuit (toy cottages, item shops, pit garages, castles, grandstands)
 js/brickgrid.js       Brick Town's shared stud grid and brick mosaic (texture and 3D studs line up)
 js/locmark.js         the 3D "you are here" marker, one design per look, with a heading glow
 js/themes.js          the six game-inspired looks: palettes, walls, labels, menu groups

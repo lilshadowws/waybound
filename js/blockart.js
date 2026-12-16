@@ -734,9 +734,9 @@ const TEXTURE_KINDS = {
   westadobe: 'wadobe', westsaloon: 'wsaloon', westhotel: 'whotel', westgeneral: 'wgeneral', westbank: 'wbank', westjail: 'wjail', westcourt: 'wcourt',
   westbarnb: 'wbarn', westfrontb: 'wfront', westfrontc: 'wfront', westfrontd: 'wfront', weststorec: 'wstore',
   neonplank: 'wallneon', neonbrick: 'wallneon', neonstone: 'wallneon', neonhall: 'wallneon', neonquartz: 'wallneon',
-  kartfront: 'kartwall', kartfrontb: 'kartwall', kartfrontc: 'kartwall', kartfrontd: 'kartwall',
-  kartcastle: 'kartwall', kartcastleb: 'kartwall', kartstand: 'kartwall', kartglass: 'kartwall',
-  kartcap: 'kartcap', kartcapb: 'kartcap', kartcapc: 'kartcap', kartcone: 'kartstripe', kartcheck: 'kartcheck',
+  kartfront: 'kcot', kartfrontb: 'kcotb', kartfrontc: 'kitem', kartfrontd: 'kgarage', kartfronte: 'kcot', kartfrontf: 'kcotb',
+  kartcastle: 'kcastle', kartcastleb: 'kcastle', kartstand: 'kstand', kartglass: 'kglass',
+  kartcap: 'kcap', kartcapb: 'kcap', kartcapc: 'kcap', kartcone: 'kcone', kartcheck: 'kcheck',
   legoplank: 'lwall', legoplankb: 'lwall', legoplankc: 'lwall', legoplankd: 'lwall',
   legobrick: 'lwall', legobrickb: 'lwall', legobrickc: 'lwall', legohall: 'lwall',
   legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall',
@@ -755,7 +755,7 @@ const TEXTURE_OPTS = {
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
   wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lmosaic: [64, 64], lmosaicp: [64, 64],
-  gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], wadobe: [30, 16], wsaloon: [34, 16], whotel: [34, 16], wgeneral: [30, 16], wbank: [30, 16], wjail: [30, 16], wcourt: [34, 16], wtin: [16, 16], kartwall: [20, 16],
+  gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], wadobe: [30, 16], wsaloon: [34, 16], whotel: [34, 16], wgeneral: [30, 16], wbank: [30, 16], wjail: [30, 16], wcourt: [34, 16], wtin: [16, 16], kartwall: [20, 16], kcot: [24, 16], kcotb: [24, 16], kitem: [28, 16], kgarage: [28, 16], kcastle: [24, 16], kstand: [28, 16], kglass: [24, 16],
 };
 
 // Building textures have one fixed ground size at every zoom: a texel is
