@@ -257,13 +257,122 @@ const PIN_GLYPH = {
   },
 };
 
+// One symbol per kind of place, so a bakery, a bar and a cafe each look different.
+const PIN_KEY = {
+  bowl(g, x, y, s) { // bowl with steam
+    g.lineCap = 'round'; g.beginPath(); g.moveTo(x - s * 0.6, y); g.lineTo(x + s * 0.6, y); g.arc(x, y, s * 0.6, 0, Math.PI); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(x - s * 0.2, y - s * 0.2); g.quadraticCurveTo(x - s * 0.4, y - s * 0.45, x - s * 0.2, y - s * 0.7); g.moveTo(x + s * 0.25, y - s * 0.2); g.quadraticCurveTo(x + s * 0.05, y - s * 0.45, x + s * 0.25, y - s * 0.7); g.stroke();
+  },
+  bread(g, x, y, s) { // loaf with cuts
+    g.beginPath(); g.ellipse(x, y + s * 0.05, s * 0.68, s * 0.42, 0, 0, 7); g.fill();
+    g.save(); g.globalCompositeOperation = 'destination-out'; g.lineWidth = s * 0.14; g.lineCap = 'round';
+    for (const dx of [-0.3, 0, 0.3]) { g.beginPath(); g.moveTo(x + dx * s - s * 0.07, y - s * 0.2); g.lineTo(x + dx * s + s * 0.07, y + s * 0.2); g.stroke(); } g.restore();
+  },
+  cafe(g, x, y, s) { // cup on a saucer
+    g.beginPath(); g.moveTo(x - s * 0.5, y - s * 0.3); g.lineTo(x + s * 0.4, y - s * 0.3); g.lineTo(x + s * 0.3, y + s * 0.3); g.quadraticCurveTo(x - s * 0.05, y + s * 0.5, x - s * 0.4, y + s * 0.3); g.closePath(); g.fill();
+    g.beginPath(); g.arc(x + s * 0.5, y - s * 0.05, s * 0.22, -Math.PI / 2, Math.PI / 2); g.stroke(); g.fillRect(x - s * 0.6, y + s * 0.5, s * 1.2, s * 0.12);
+  },
+  beer(g, x, y, s) { // mug with foam
+    g.fillRect(x - s * 0.45, y - s * 0.3, s * 0.8, s * 0.9);
+    g.beginPath(); g.arc(x + s * 0.45, y + s * 0.15, s * 0.25, -Math.PI / 2, Math.PI / 2); g.stroke();
+    for (const dx of [-0.35, -0.05, 0.25]) { g.beginPath(); g.arc(x + dx * s + s * 0.1, y - s * 0.32, s * 0.22, 0, 7); g.fill(); }
+  },
+  cart(g, x, y, s) { // shopping cart
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(x - s * 0.7, y - s * 0.5); g.lineTo(x - s * 0.4, y - s * 0.5); g.lineTo(x - s * 0.2, y + s * 0.25); g.lineTo(x + s * 0.5, y + s * 0.25); g.lineTo(x + s * 0.62, y - s * 0.2); g.lineTo(x - s * 0.34, y - s * 0.2); g.stroke();
+    g.beginPath(); g.arc(x - s * 0.1, y + s * 0.55, s * 0.12, 0, 7); g.arc(x + s * 0.4, y + s * 0.55, s * 0.12, 0, 7); g.fill();
+  },
+  shirt(g, x, y, s) { // t-shirt
+    g.beginPath(); g.moveTo(x - s * 0.3, y - s * 0.5); g.lineTo(x - s * 0.7, y - s * 0.25); g.lineTo(x - s * 0.5, y + s * 0.05); g.lineTo(x - s * 0.35, y - s * 0.05); g.lineTo(x - s * 0.35, y + s * 0.55); g.lineTo(x + s * 0.35, y + s * 0.55); g.lineTo(x + s * 0.35, y - s * 0.05); g.lineTo(x + s * 0.5, y + s * 0.05); g.lineTo(x + s * 0.7, y - s * 0.25); g.lineTo(x + s * 0.3, y - s * 0.5); g.quadraticCurveTo(x, y - s * 0.25, x - s * 0.3, y - s * 0.5); g.fill();
+  },
+  diamond(g, x, y, s) { // gem
+    g.beginPath(); g.moveTo(x - s * 0.55, y - s * 0.15); g.lineTo(x - s * 0.3, y - s * 0.5); g.lineTo(x + s * 0.3, y - s * 0.5); g.lineTo(x + s * 0.55, y - s * 0.15); g.lineTo(x, y + s * 0.6); g.closePath(); g.fill();
+  },
+  scissors(g, x, y, s) { // scissors
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x - s * 0.5, y + s * 0.5); g.lineTo(x + s * 0.5, y - s * 0.5); g.moveTo(x + s * 0.5, y + s * 0.5); g.lineTo(x - s * 0.5, y - s * 0.5); g.stroke();
+    g.beginPath(); g.arc(x - s * 0.4, y + s * 0.5, s * 0.17, 0, 7); g.arc(x + s * 0.4, y + s * 0.5, s * 0.17, 0, 7); g.stroke();
+  },
+  potion(g, x, y, s) { // flask
+    g.beginPath(); g.moveTo(x - s * 0.2, y - s * 0.55); g.lineTo(x + s * 0.2, y - s * 0.55); g.lineTo(x + s * 0.2, y - s * 0.1); g.lineTo(x + s * 0.6, y + s * 0.5); g.lineTo(x - s * 0.6, y + s * 0.5); g.lineTo(x - s * 0.2, y - s * 0.1); g.closePath(); g.fill();
+  },
+  boot(g, x, y, s) { // boot
+    g.beginPath(); g.moveTo(x - s * 0.35, y - s * 0.55); g.lineTo(x + s * 0.15, y - s * 0.55); g.lineTo(x + s * 0.15, y + s * 0.05); g.lineTo(x + s * 0.6, y + s * 0.25); g.lineTo(x + s * 0.6, y + s * 0.55); g.lineTo(x - s * 0.35, y + s * 0.55); g.closePath(); g.fill();
+  },
+  flower(g, x, y, s) { // flower
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 - Math.PI / 2; g.beginPath(); g.arc(x + Math.cos(a) * s * 0.34, y - s * 0.1 + Math.sin(a) * s * 0.34, s * 0.25, 0, 7); g.fill(); }
+    g.save(); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(x, y - s * 0.1, s * 0.13, 0, 7); g.fill(); g.restore();
+    g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y + s * 0.3); g.lineTo(x, y + s * 0.65); g.stroke();
+  },
+  chair(g, x, y, s) { // sofa
+    g.beginPath(); g.roundRect ? g.roundRect(x - s * 0.5, y - s * 0.5, s, s * 0.5, s * 0.2) : g.rect(x - s * 0.5, y - s * 0.5, s, s * 0.5); g.fill();
+    g.beginPath(); g.roundRect ? g.roundRect(x - s * 0.7, y - s * 0.1, s * 1.4, s * 0.55, s * 0.18) : g.rect(x - s * 0.7, y - s * 0.1, s * 1.4, s * 0.55); g.fill();
+    g.fillRect(x - s * 0.55, y + s * 0.45, s * 0.14, s * 0.18); g.fillRect(x + s * 0.41, y + s * 0.45, s * 0.14, s * 0.18);
+  },
+  pickaxe(g, x, y, s) { // crate
+    g.strokeRect(x - s * 0.55, y - s * 0.4, s * 1.1, s * 0.9); g.beginPath(); g.moveTo(x - s * 0.55, y - s * 0.4); g.lineTo(x + s * 0.55, y + s * 0.5); g.moveTo(x + s * 0.55, y - s * 0.4); g.lineTo(x - s * 0.55, y + s * 0.5); g.stroke();
+  },
+  gift(g, x, y, s) { // gift box
+    g.strokeRect(x - s * 0.55, y - s * 0.1, s * 1.1, s * 0.65); g.fillRect(x - s * 0.62, y - s * 0.32, s * 1.24, s * 0.22); g.fillRect(x - s * 0.09, y - s * 0.32, s * 0.18, s * 0.85);
+    g.beginPath(); g.arc(x - s * 0.2, y - s * 0.5, s * 0.2, 0, 7); g.arc(x + s * 0.2, y - s * 0.5, s * 0.2, 0, 7); g.stroke();
+  },
+  glasses(g, x, y, s) { // glasses
+    g.beginPath(); g.arc(x - s * 0.33, y + s * 0.05, s * 0.3, 0, 7); g.arc(x + s * 0.33, y + s * 0.05, s * 0.3, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(x - s * 0.03, y); g.lineTo(x + s * 0.03, y); g.stroke();
+  },
+  train(g, x, y, s) { // train front
+    g.beginPath(); g.roundRect ? g.roundRect(x - s * 0.5, y - s * 0.6, s, s * 1.0, s * 0.2) : g.rect(x - s * 0.5, y - s * 0.6, s, s); g.fill();
+    g.save(); g.globalCompositeOperation = 'destination-out'; g.fillRect(x - s * 0.34, y - s * 0.45, s * 0.68, s * 0.34); g.beginPath(); g.arc(x - s * 0.25, y + s * 0.15, s * 0.1, 0, 7); g.arc(x + s * 0.25, y + s * 0.15, s * 0.1, 0, 7); g.fill(); g.restore();
+    g.lineCap = 'round'; g.beginPath(); g.moveTo(x - s * 0.4, y + s * 0.62); g.lineTo(x - s * 0.2, y + s * 0.4); g.moveTo(x + s * 0.4, y + s * 0.62); g.lineTo(x + s * 0.2, y + s * 0.4); g.stroke();
+  },
+  bus(g, x, y, s) { // bus side
+    g.beginPath(); g.roundRect ? g.roundRect(x - s * 0.62, y - s * 0.5, s * 1.24, s * 0.85, s * 0.18) : g.rect(x - s * 0.62, y - s * 0.5, s * 1.24, s * 0.85); g.fill();
+    g.save(); g.globalCompositeOperation = 'destination-out'; g.fillRect(x - s * 0.48, y - s * 0.36, s * 0.34, s * 0.3); g.fillRect(x - s * 0.06, y - s * 0.36, s * 0.34, s * 0.3); g.fillRect(x + s * 0.34, y - s * 0.36, s * 0.16, s * 0.3); g.restore();
+    g.beginPath(); g.arc(x - s * 0.35, y + s * 0.45, s * 0.14, 0, 7); g.arc(x + s * 0.35, y + s * 0.45, s * 0.14, 0, 7); g.fill();
+  },
+  fuel(g, x, y, s) { // pump
+    g.fillRect(x - s * 0.45, y - s * 0.55, s * 0.7, s * 1.1); g.save(); g.globalCompositeOperation = 'destination-out'; g.fillRect(x - s * 0.33, y - s * 0.42, s * 0.46, s * 0.3); g.restore();
+    g.lineCap = 'round'; g.beginPath(); g.moveTo(x + s * 0.25, y - s * 0.3); g.lineTo(x + s * 0.55, y - s * 0.1); g.lineTo(x + s * 0.55, y + s * 0.4); g.stroke();
+  },
+  parking(g, x, y, s) { // P
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(x - s * 0.3, y + s * 0.6); g.lineTo(x - s * 0.3, y - s * 0.6); g.lineTo(x + s * 0.1, y - s * 0.6); g.quadraticCurveTo(x + s * 0.6, y - s * 0.6, x + s * 0.6, y - s * 0.2); g.quadraticCurveTo(x + s * 0.6, y + s * 0.2, x + s * 0.1, y + s * 0.2); g.lineTo(x - s * 0.3, y + s * 0.2); g.stroke();
+  },
+  hospital(g, x, y, s) { // cross
+    g.fillRect(x - s * 0.18, y - s * 0.6, s * 0.36, s * 1.2); g.fillRect(x - s * 0.6, y - s * 0.18, s * 1.2, s * 0.36);
+  },
+  book(g, x, y, s) { // open book
+    g.beginPath(); g.moveTo(x, y - s * 0.3); g.quadraticCurveTo(x - s * 0.35, y - s * 0.55, x - s * 0.65, y - s * 0.4); g.lineTo(x - s * 0.65, y + s * 0.45); g.quadraticCurveTo(x - s * 0.35, y + s * 0.3, x, y + s * 0.55); g.quadraticCurveTo(x + s * 0.35, y + s * 0.3, x + s * 0.65, y + s * 0.45); g.lineTo(x + s * 0.65, y - s * 0.4); g.quadraticCurveTo(x + s * 0.35, y - s * 0.55, x, y - s * 0.3); g.fill();
+  },
+  bank(g, x, y, s) { // columns under a pediment
+    g.beginPath(); g.moveTo(x - s * 0.65, y - s * 0.15); g.lineTo(x, y - s * 0.6); g.lineTo(x + s * 0.65, y - s * 0.15); g.closePath(); g.fill();
+    for (const dx of [-0.42, -0.14, 0.14, 0.42]) g.fillRect(x + dx * s - s * 0.07, y - s * 0.05, s * 0.14, s * 0.55); g.fillRect(x - s * 0.65, y + s * 0.55, s * 1.3, s * 0.12);
+  },
+  park(g, x, y, s) { // tree
+    g.beginPath(); g.arc(x, y - s * 0.15, s * 0.5, 0, 7); g.fill(); g.fillRect(x - s * 0.08, y + s * 0.2, s * 0.16, s * 0.42);
+  },
+  worship(g, x, y, s) { // dome and spire
+    g.beginPath(); g.arc(x, y + s * 0.05, s * 0.5, Math.PI, 0); g.lineTo(x + s * 0.5, y + s * 0.6); g.lineTo(x - s * 0.5, y + s * 0.6); g.closePath(); g.fill();
+    g.fillRect(x - s * 0.05, y - s * 0.7, s * 0.1, s * 0.3);
+  },
+  star(g, x, y, s) { // star
+    g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? s * 0.3 : s * 0.68; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r + s * 0.05); } g.closePath(); g.fill();
+  },
+};
+PIN_KEY.tram = PIN_KEY.train; PIN_KEY.rail = PIN_KEY.train; PIN_KEY.pharmacy = PIN_GLYPH.health; PIN_KEY.phone = PIN_GLYPH.service; PIN_KEY.shop = PIN_GLYPH.shop; PIN_KEY.bed = PIN_GLYPH.lodging; PIN_KEY.torch = PIN_GLYPH.other; PIN_KEY.food = PIN_GLYPH.food; PIN_KEY.meat = PIN_GLYPH.food;
+
+// Stellar pins vary in colour by kind as well, within the reference palette.
+const STELLAR_TINT = {
+  bread: '#d1a24e', beer: '#b9792f', flower: '#4aa874', park: '#4aa874', gift: '#a45fc8', diamond: '#a45fc8', star: '#a45fc8', worship: '#8a6fd0',
+  potion: '#5a78c8', glasses: '#5a78c8', train: '#2f8f9a', tram: '#2f8f9a', rail: '#2f8f9a', bus: '#2f8f9a', book: '#6d7a9a', meat: '#b9792f',
+};
+
 function draw(id) {
   const [head, cls, sub] = id.slice(3).split('|');
   const dash = head.indexOf('-');
   const look = STYLES[head.slice(0, dash)] ? head.slice(0, dash) : 'normal';
   const key = head.slice(dash + 1) || 'torch';
   const scheme = SCHEMES[look] || SCHEMES.normal;
-  const fill = scheme[GROUP[key] || 'other'] || '#7d8896';
+  const fill = (look === 'stellar' && STELLAR_TINT[key]) || scheme[GROUP[key] || 'other'] || '#7d8896';
   const dpr = DPR();
   const px = SIZE * dpr;
   const tall = look === 'stellar'; // pins are taller than wide
@@ -277,7 +386,7 @@ function draw(id) {
   if (st.custom) {
     const grp = GROUP[key] || 'other';
     g.fillStyle = g.strokeStyle = '#ffffff'; g.lineWidth = st.s * 0.2;
-    g.save(); (PIN_GLYPH[grp] || PIN_GLYPH.other)(g, st.cx, st.cy, st.s * 0.78); g.restore();
+    g.save(); (PIN_KEY[key] || PIN_GLYPH[grp] || PIN_GLYPH.other)(g, st.cx, st.cy, st.s * 0.78); g.restore();
   } else if (name) {
     const gc = glyphCanvas(name, st.color);
     const s = sprite.json[name];
