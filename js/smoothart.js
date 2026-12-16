@@ -271,6 +271,98 @@ export const SMOOTH = {
     weather(g, t, 32, 16, 60, true);
     sign(g, t, 3, 7.3, 26, 5, t.word);
   },
+  wadobe(g, t) { // adobe house: plastered wall, log beam ends under the roof, small arched window and door
+    const { rect, rr, rgb, fix, rand } = t;
+    rect(0, 0, 30, 16, rgb(0.98));
+    for (let i = 0; i < 90; i++) { const x = rand() * 30, y = rand() * 16; rect(x, y, 0.3 + rand() * 0.9, 0.2 + rand() * 0.5, rand() < 0.5 ? 'rgba(0,0,0,0.07)' : 'rgba(255,240,215,0.09)'); }
+    for (let x = 1.4; x < 30; x += 3.6) { g.fillStyle = fix(96, 66, 42); g.beginPath(); g.ellipse(x, 0.9, 0.55, 0.45, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(x, 0.9, 0.22, 0.2, 0, 0, Math.PI * 2); g.fill(); }
+    rect(0, 2, 30, 0.3, 'rgba(0,0,0,0.16)');
+    for (const x0 of [3.5, 22.5]) { // deep set window with a wooden lintel and sill
+      rect(x0 - 0.5, 4.3, 5, 0.7, fix(92, 62, 40)); rect(x0, 5, 4, 5.6, fix(30, 24, 22));
+      rect(x0 + 0.25, 5.25, 3.5, 5.1, t.night ? 'rgb(236,190,100)' : 'rgb(120,128,124)'); rect(x0 + 1.85, 5.25, 0.3, 5.1, fix(60, 44, 30));
+      rect(x0 - 0.4, 10.6, 4.8, 0.5, 'rgba(0,0,0,0.2)');
+    }
+    g.fillStyle = fix(36, 26, 20); g.beginPath(); g.moveTo(12.4, 16); g.lineTo(12.4, 7.3); g.arc(15, 7.3, 2.6, Math.PI, 0); g.lineTo(17.6, 16); g.fill();
+    g.fillStyle = fix(112, 74, 44); g.beginPath(); g.moveTo(12.9, 16); g.lineTo(12.9, 7.3); g.arc(15, 7.3, 2.1, Math.PI, 0); g.lineTo(17.1, 16); g.fill();
+    for (const px of [13.9, 15, 16.1]) rect(px, 6, 0.1, 10, 'rgba(0,0,0,0.3)');
+  },
+  wsaloon(g, t) { // saloon: painted boards, two upstairs-style windows, batwing doors
+    const { rect, rr, rgb, WHITE, glass, fix } = t;
+    rect(0, 0, 34, 16, rgb(0.6));
+    for (let y = 0; y < 16; y += 1.6) { board(g, t, 0, y, 34, 1.6, 1); rect(0, y + 1.38, 34, 0.22, 'rgba(0,0,0,0.28)'); }
+    weather(g, t, 34, 16, 70, true);
+    sign(g, t, 8, 0.35, 18, 3, t.word);
+    for (const x0 of [2, 25]) { rr(x0 - 0.4, 4.6, 7.4, 8.4, 0.2, WHITE); glass(x0, 5, 6.6, 7.6, true); rect(x0 + 3.15, 5, 0.3, 7.6, WHITE); rect(x0, 8.6, 6.6, 0.3, WHITE); rect(x0 - 0.7, 13, 8, 0.5, WHITE); }
+    rr(12.2, 5.6, 9.6, 10.4, 0.2, fix(40, 30, 22)); // doorway
+    for (const dx of [12.7, 17]) { rect(dx, 8.1, 4.3, 5.9, fix(120, 80, 48)); rect(dx + 0.35, 8.5, 3.6, 5.1, 'rgba(0,0,0,0.2)'); for (let ly = 8.8; ly < 13.4; ly += 0.8) rect(dx + 0.35, ly, 3.6, 0.16, 'rgba(0,0,0,0.3)'); }
+    rect(12.2, 5.6, 9.6, 0.5, WHITE);
+  },
+  whotel(g, t) { // hotel: three shuttered windows over a porch door
+    const { rect, rr, rgb, WHITE, fix } = t;
+    rect(0, 0, 34, 16, rgb(0.62));
+    for (let y = 0; y < 16; y += 1.6) { board(g, t, 0, y, 34, 1.6, 1); rect(0, y + 1.38, 34, 0.22, 'rgba(0,0,0,0.26)'); }
+    weather(g, t, 34, 16, 80, true);
+    sign(g, t, 10, 0.3, 14, 2.6, t.word);
+    for (const x0 of [3.5, 15, 26.5]) wwindow(g, t, x0, 4.4, 4, 8.4, true);
+    rect(9.6, 14.4, 14.8, 1.6, 'rgba(0,0,0,0.18)');
+    rect(8.6, 3.6, 0.35, 0.1, WHITE);
+  },
+  wgeneral(g, t) { // general store: striped awning, display window, crates
+    const { rect, rr, rgb, WHITE, glass, fix } = t;
+    rect(0, 0, 30, 16, rgb(0.62));
+    for (let y = 0; y < 16; y += 1.6) { board(g, t, 0, y, 30, 1.6, 1); rect(0, y + 1.38, 30, 0.22, 'rgba(0,0,0,0.26)'); }
+    weather(g, t, 30, 16, 60, true);
+    sign(g, t, 7, 0.3, 16, 2.6, t.word);
+    for (let x = 0; x < 30; x += 2.5) { // awning
+      g.fillStyle = ((x / 2.5) | 0) % 2 ? t.fix(236, 232, 222) : t.fix(176, 48, 40);
+      g.beginPath(); g.moveTo(x, 3.6); g.lineTo(x + 2.5, 3.6); g.lineTo(x + 2.5, 6.4); g.quadraticCurveTo(x + 1.25, 7.1, x, 6.4); g.fill();
+    }
+    rect(0, 3.5, 30, 0.35, 'rgba(0,0,0,0.3)');
+    rr(1.6, 7.6, 11, 7.2, 0.2, WHITE); glass(2.1, 8.1, 10, 6.2, true); rect(7, 8.1, 0.3, 6.2, WHITE);
+    rr(17.2, 7.6, 5.4, 8.4, 0.2, WHITE); rect(17.7, 8.1, 4.4, 7.9, fix(96, 66, 42)); glass(18.1, 8.5, 3.6, 3.4, true);
+    for (const [cx, cy] of [[25, 13], [28, 13]]) { rect(cx - 1.2, cy, 2.4, 3, fix(150, 112, 70)); rect(cx - 1.2, cy + 1, 2.4, 0.2, 'rgba(0,0,0,0.3)'); }
+  },
+  wbank(g, t) { // bank: sandstone blocks, columns round the door, barred windows
+    const { rect, rgb, rand, WHITE, fix, glass } = t;
+    rect(0, 0, 30, 16, rgb(0.66));
+    for (let row = 0; row < 8; row++) { const off = row % 2 ? 2.2 : 0; for (let x = -off; x < 30; x += 4.4) rect(x + 0.1, row * 2 + 0.08, 4.2, 1.84, rgb(0.93 + rand() * 0.14)); }
+    weather(g, t, 30, 16, 40, false);
+    rect(0, 0, 30, 1.5, WHITE); rect(0, 1.5, 30, 0.3, 'rgba(0,0,0,0.28)');
+    sign(g, t, 10.5, 2.3, 9, 2.4, t.word);
+    for (const x0 of [2.4, 21.2]) { rect(x0 - 0.3, 6.2, 6.7, 9.8, WHITE); glass(x0, 6.6, 6.1, 8.2, true); for (let bx = x0 + 0.9; bx < x0 + 6; bx += 1.2) rect(bx, 6.6, 0.22, 8.2, fix(30, 28, 28)); rect(x0 - 0.6, 14.8, 7.3, 0.6, WHITE); }
+    rect(11, 6, 8, 10, WHITE); rect(11.7, 7.3, 6.6, 8.7, fix(76, 52, 36)); rect(14.9, 7.3, 0.2, 8.7, 'rgba(0,0,0,0.4)');
+    for (const cx of [10.4, 19.6]) { rect(cx - 0.35, 5.2, 0.7, 10.8, WHITE); rect(cx - 0.35, 5.2, 0.15, 10.8, 'rgba(0,0,0,0.2)'); }
+    rect(10, 4.8, 10, 0.5, WHITE);
+  },
+  wjail(g, t) { // jail: heavy grey blocks, small barred windows, studded door
+    const { rect, rr, rgb, rand, fix } = t;
+    rect(0, 0, 30, 16, rgb(0.55));
+    for (let row = 0; row < 5; row++) { const off = row % 2 ? 3 : 0; for (let x = -off; x < 30; x += 6) rect(x + 0.12, row * 3.2 + 0.1, 5.76, 3, rgb(0.86 + rand() * 0.28)); }
+    weather(g, t, 30, 16, 50, false);
+    for (const x0 of [3.2, 22.4]) { rect(x0 - 0.4, 4.6, 5, 5.4, rgb(1.25)); rect(x0, 5, 4.2, 4.6, fix(20, 18, 18)); for (let bx = x0 + 0.7; bx < x0 + 4; bx += 0.9) rect(bx, 5, 0.25, 4.6, fix(120, 118, 116)); }
+    rr(11.6, 5.2, 6.8, 10.8, 0.3, rgb(1.25)); rect(12.2, 5.8, 5.6, 10.2, fix(58, 44, 34));
+    for (let sy = 6.8; sy < 15.6; sy += 1.8) for (const sx of [13, 15, 17]) { g.fillStyle = fix(150, 140, 130); g.beginPath(); g.arc(sx, sy, 0.3, 0, Math.PI * 2); g.fill(); }
+    sign(g, t, 11.8, 1.2, 6.4, 2.6, t.word);
+  },
+  wcourt(g, t) { // courthouse: painted brick, pilasters, tall arched windows, cornice
+    const { rect, rgb, rand, WHITE, glass, fix } = t;
+    rect(0, 0, 34, 16, rgb(0.62));
+    for (let row = 0; row < 16 / 1.3; row++) { const off = row % 2 ? 1.4 : 0; for (let x = -off; x < 34; x += 2.8) rect(x + 0.1, row * 1.3 + 0.08, 2.6, 1.14, rgb(0.9 + rand() * 0.2)); }
+    rect(0, 0, 34, 1.4, WHITE); rect(0, 1.4, 34, 0.3, 'rgba(0,0,0,0.3)');
+    for (const px of [0, 8.4, 25.2]) { rect(px, 1.7, 1, 14.3, WHITE); rect(px + 0.8, 1.7, 0.2, 14.3, 'rgba(0,0,0,0.2)'); }
+    for (const x0 of [2.4, 10.8, 19.2, 27.6]) {
+      g.fillStyle = WHITE; g.beginPath(); g.moveTo(x0 - 0.5, 14.8); g.lineTo(x0 - 0.5, 6.3); g.arc(x0 + 2, 6.3, 2.5, Math.PI, 0); g.lineTo(x0 + 4.5, 14.8); g.fill();
+      g.save(); g.beginPath(); g.moveTo(x0, 14.3); g.lineTo(x0, 6.3); g.arc(x0 + 2, 6.3, 2, Math.PI, 0); g.lineTo(x0 + 4, 14.3); g.clip(); glass(x0, 4.2, 4, 10.2, true); rect(x0, 9.4, 4, 0.25, WHITE); rect(x0 + 1.9, 4.2, 0.25, 10.2, WHITE); g.restore();
+      rect(x0 - 0.8, 14.8, 5.6, 0.5, WHITE);
+    }
+  },
+  wtin(g, t) { // corrugated tin roof
+    const { rect, rgb, rand } = t;
+    rect(0, 0, 16, 16, rgb(0.9));
+    for (let x = 0; x < 16; x += 2) { g.fillStyle = t.vgrad(0, 0, [[0, rgb(1.2)], [1, rgb(0.7)]]); const gr = g.createLinearGradient(x, 0, x + 2, 0); gr.addColorStop(0, rgb(1.25)); gr.addColorStop(0.5, rgb(0.92)); gr.addColorStop(1, rgb(0.66)); g.fillStyle = gr; g.fillRect(x, 0, 2, 16); }
+    for (let i = 0; i < 40; i++) { const x = rand() * 16, y = rand() * 16; g.fillStyle = rand() < 0.5 ? 'rgba(120,60,30,0.16)' : 'rgba(255,255,255,0.08)'; g.fillRect(x, y, 0.4 + rand() * 1.2, 0.5 + rand() * 2); }
+    rect(0, 7.7, 16, 0.2, 'rgba(0,0,0,0.25)');
+  },
   wchim(g, t) { // fieldstone chimney
     const { rect, rr, rgb, rand } = t;
     rect(0, 0, 16, 16, rgb(0.5));
@@ -340,7 +432,12 @@ export const SMOOTH = {
 };
 
 // Names the painter needs beyond colour (the sign word).
+const WORD_OF = {
+  weststore: 'STORE', weststoreb: 'MERCANTILE', westgeneral: 'GENERAL', westsaloon: 'SALOON', westhotel: 'HOTEL', westbank: 'BANK',
+  westjail: 'JAIL', westcourt: 'COURT', westfront: 'SALOON', westfrontb: 'BARBER', westfrontc: 'DINER', westfrontd: 'SMITH',
+};
 export function wordFor(name) {
+  if (WORD_OF[name]) return WORD_OF[name];
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return WORDS[Math.abs(h) % WORDS.length];
