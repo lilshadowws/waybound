@@ -16,7 +16,7 @@ const EN = {
   onto: ' onto {n}', on: ' on {n}',
   depart: 'Head out', arrive: 'You have arrived', round: 'Enter the roundabout',
   roundExit: 'At the roundabout, take the {o} exit', exitRound: 'Exit the roundabout',
-  merge: 'Merge', ramp: 'Take the ramp', offramp: 'Take the exit', fork: 'Keep {k} at the fork',
+  merge: 'Merge', ramp: 'Take the ramp', offramp: 'Take the exit', fork: 'At the fork, {k}',
   endroad: 'At the end of the road, {t}', cont: 'Continue', in: 'In {d}, {t}', updated: 'Route updated',
   ord: ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'],
   unit: { m: (n) => (n === 1 ? 'meter' : 'meters'), km: (n) => (n === 1 ? 'kilometer' : 'kilometers'), ft: () => 'feet', mi: (n) => (n === 1 ? 'mile' : 'miles') },

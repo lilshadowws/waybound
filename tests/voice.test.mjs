@@ -104,3 +104,18 @@ console.log('voice choice ok');
   assert.ok(!hasStrongPhoneVoice('it-IT', phone));
   assert.ok(voiceQuality(V('Anna (Premium)', 'de-DE')) > voiceQuality(V('Anna', 'de-DE')));
 }
+// The engine follows the phone-voice rule: the same rule for every language, German gets no special treatment
+{
+  const { stepSpeech } = await import('../js/voice.js');
+  const { createNeural } = await import('../js/neural/engine.js');
+  const mem = new Map();
+  const store = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, val) => mem.set(k, val) };
+  const neural = createNeural({ store, makeWorker: () => ({ postMessage() {}, terminate() {} }), strongPhoneVoice: (fam) => fam === 'pl' });
+  assert.equal(neural.phoneFirst('de'), false, 'German: no premium phone voice, so the natural voice');
+  assert.equal(neural.phoneFirst('pl'), true, 'Polish: a premium phone voice, so it speaks');
+  neural.setPhoneFirst('pl', false);
+  assert.equal(neural.phoneFirst('pl'), false, 'your choice wins');
+  // English fork wording (was "keep keep right at the fork")
+  assert.equal(stepSpeech({ maneuver: { type: 'fork', modifier: 'slight right' }, name: '' }, 'en-US'), 'At the fork, keep right');
+}
+console.log('premium voices ok');

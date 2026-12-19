@@ -1,8 +1,8 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v71';
+const VERSION = 'wb-v72';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/poi.js', 'js/poicats.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/names.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/systemvoice.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js', 'js/rally/geometry.js', 'js/rally/analyze.js', 'js/rally/phrases.js', 'js/rally/caller.js', 'js/rally/elevation.js', 'js/rally/roadahead.js', 'js/rally/routes.js', 'js/rally/builder.js', 'js/rally/session.js',
+  'js/app.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/poi.js', 'js/poicats.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/names.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/systemvoice.js', 'js/audiomix.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js', 'js/rally/geometry.js', 'js/rally/analyze.js', 'js/rally/phrases.js', 'js/rally/caller.js', 'js/rally/elevation.js', 'js/rally/roadahead.js', 'js/rally/routes.js', 'js/rally/builder.js', 'js/rally/session.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png',
 ];
 const TILE_CACHE = 'wb-tiles';
@@ -12,7 +12,7 @@ const STATIC_CACHE = 'wb-map-static'; // fonts, icons and tile index
 const LIMIT_CACHE = 'wb-speed-index'; // speed index tiles (js/speedindex.js reads and trims it itself)
 const LIMIT_SAVED = 'wb-speed-regions'; // states saved on purpose (js/speedindex.js)
 const VOICE_CACHE = 'wb-voices-v1'; // natural voices downloaded on purpose (js/neural/worker.js)
-const NEURAL_CACHE = 'wb-neural-assets'; // the voice engine itself (vendor/ort, vendor/piper): big, and unchanged between app versions
+const NEURAL_CACHE = 'wb-neural-assets-v2'; // the voice engine itself (vendor/ort, vendor/piper): big, and unchanged between app versions (v2: eSpeak data with Portuguese)
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
