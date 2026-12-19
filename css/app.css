@@ -124,6 +124,18 @@ body.block.night .panel, body.block.night .fab, body.block.night .btn {
 .results .r-title { font-weight: 600; }
 .results .r-sub { color: var(--muted); font-size: 13px; }
 .results .r-empty { color: var(--muted); cursor: default; }
+/* One-tap searches by kind of place (fuel, pharmacy…), in the search list and the route list. */
+.results li.r-chips { padding: 8px 10px; cursor: default; }
+.results li.r-chips:hover { background: transparent; }
+.results .r-note { font-size: 12px; padding: 6px 14px; }
+.poi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.poi-chip {
+  border: 0; border-radius: 999px; padding: 6px 11px; min-height: 34px; background: var(--bg-2); color: var(--fg);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.poi-chip:active { background: var(--line); }
+.nav-steps .poi-chips { margin-bottom: 4px; }
+.sheet .results.route-poi { margin: 8px 0 0; padding: 0; max-height: 50vh; }
 
 /* ---------- Floating buttons ---------- */
 .fabs {

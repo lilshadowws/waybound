@@ -2,6 +2,8 @@
 import { CONFIG, parseFirebaseConfig } from './config.js';
 import { buildStyle, imageFromId, imageIds, palette } from './style.js';
 import { search, reverse } from './search.js';
+import * as poi from './poi.js';
+import { category as poiCategory } from './poicats.js';
 import { MODES, planAll, planOne, stepArrow, stepText, legIcon } from './routing.js';
 import {
   distance, bearing, nearestOnLine, cumulative, fmtDistance, fmtDuration, fmtClock, fmtAgo, sunAltitude, escapeHtml,
@@ -671,15 +673,33 @@ const KIND_ICON = {
 };
 let searchTimer = null;
 let lastResults = [];
+let searchSeq = 0;
 const q = $('q');
+// Kinds of places offered as one-tap searches (js/poicats.js has the full list and its words).
+const QUICK_KINDS = ['fuel', 'charging', 'parking', 'supermarket', 'restaurant', 'cafe', 'pharmacy', 'atm', 'toilets', 'hotel'];
+const ROUTE_KINDS = ['fuel', 'charging', 'rest_area', 'parking', 'toilets', 'restaurant', 'cafe', 'supermarket'];
+const kindChips = (ids, attr) => `<div class="poi-chips">${ids.map((id) => { const c = poiCategory(id); return `<button type="button" class="poi-chip" ${attr}="${id}">${c.icon} ${escapeHtml(c.label)}</button>`; }).join('')}</div>`;
+
+function showQuickKinds() {
+  const ul = $('results');
+  ul.innerHTML = `<li class="r-chips">${kindChips(QUICK_KINDS, 'data-kind')}</li>`;
+  ul.querySelectorAll('[data-kind]').forEach((b) => {
+    b.onmousedown = (e) => e.preventDefault(); // keep the keyboard state while tapping
+    b.onclick = () => { q.value = poiCategory(b.dataset.kind).label; $('q-clear').classList.remove('hidden'); runSearch(); };
+  });
+  ul.classList.remove('hidden');
+}
 
 q.addEventListener('input', () => {
   $('q-clear').classList.toggle('hidden', !q.value);
   clearTimeout(searchTimer);
-  if (q.value.trim().length < 2) { $('results').classList.add('hidden'); return; }
+  if (q.value.trim().length < 2) { searchSeq++; if (!q.value.trim()) showQuickKinds(); else $('results').classList.add('hidden'); return; }
   searchTimer = setTimeout(runSearch, 250);
 });
-q.addEventListener('focus', () => { if (lastResults.length && q.value) $('results').classList.remove('hidden'); });
+q.addEventListener('focus', () => {
+  if (lastResults.length && q.value) $('results').classList.remove('hidden');
+  else if (!q.value.trim()) showQuickKinds();
+});
 $('search-form').addEventListener('submit', (e) => {
   e.preventDefault();
   if (lastResults[0]) choosePlace(lastResults[0]); else runSearch();
@@ -692,24 +712,71 @@ async function runSearch() {
   if (text.length < 2) return;
   const near = S.here || map.getCenter().toArray();
   const ul = $('results');
+  const seq = ++searchSeq;
+  let results;
   try {
-    lastResults = await search(text, near);
+    // A search by kind ("fuel") shows the address results at once and the places when they arrive.
+    results = await search(text, near, {
+      route: S.nav && S.nav.mode !== 'transit' ? S.nav : null,
+      onPartial: (list, kind) => { if (seq === searchSeq) renderResults(list, `Finding ${kind.label.toLowerCase()} nearby…`); },
+    });
   } catch (err) {
-    if (err.name === 'AbortError') return;
-    ul.innerHTML = `<li class="r-empty">Search is unavailable right now.</li>`;
+    if (err.name === 'AbortError' || seq !== searchSeq) return;
+    ul.innerHTML = `<li class="r-empty">${navigator.onLine === false ? 'You are offline. Save an offline area in Settings to search places without a connection.' : 'Search is unavailable right now.'}</li>`;
     ul.classList.remove('hidden');
     return;
   }
-  ul.innerHTML = lastResults.length ? '' : '<li class="r-empty">No places found</li>';
-  lastResults.forEach((r) => {
+  if (seq !== searchSeq) return;
+  lastResults = results;
+  renderResults(results);
+}
+
+function resultIcon(r) {
+  return r.icon || KIND_ICON[r.kind?.replace(/ /g, '_')] || '📍';
+}
+function renderResults(list, loading = '') {
+  const ul = $('results');
+  ul.innerHTML = loading ? `<li class="r-empty r-loading">${escapeHtml(loading)}</li>` : list.length ? '' : '<li class="r-empty">No places found</li>';
+  if (!loading && list.some((r) => r.offline)) ul.insertAdjacentHTML('beforeend', '<li class="r-empty r-note">Offline: places stored on this phone</li>');
+  list.forEach((r) => {
     const li = document.createElement('li');
     const d = S.here ? ` · ${fmtDistance(distance(S.here, r.coord), S.imperial)}` : '';
-    li.innerHTML = `<span class="r-icon">${KIND_ICON[r.kind?.replace(/ /g, '_')] || '📍'}</span>
+    li.innerHTML = `<span class="r-icon">${resultIcon(r)}</span>
       <div><div class="r-title">${escapeHtml(r.title)}</div><div class="r-sub">${escapeHtml(r.subtitle)}${d}</div></div>`;
     li.onclick = () => choosePlace(r);
     ul.appendChild(li);
   });
   ul.classList.remove('hidden');
+}
+
+// While navigating: places of a kind along the route ahead, opened from the "Coming up" list.
+async function showRouteKind(id) {
+  const n = S.nav, c = poiCategory(id);
+  if (!n || !c) return;
+  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(c.label)} on your route</h2><div class="sub">Looking along the next 80 km…</div>`);
+  let found;
+  try {
+    found = await poi.alongRoute(id, n, S.here);
+    if (!found.pois.length && S.here) found = { ...(await poi.nearby(id, S.here)), nearbyOnly: true };
+  } catch {
+    found = { pois: [], offline: true };
+  }
+  if (S.panel !== 'route-poi' || S.nav !== n) return;
+  const rows = found.pois.map((p, i) => {
+    const d = poi.describe(p);
+    const where = p.ahead != null ? `${fmtDistance(p.ahead, S.imperial)} ahead${p.offRoute > 150 ? `, ${fmtDistance(p.offRoute, S.imperial)} off the route` : ''}` : S.here ? fmtDistance(distance(S.here, [p.lon, p.lat]), S.imperial) + ' away' : '';
+    return `<li data-i="${i}"><span class="r-icon">${d.icon || '📍'}</span><div><div class="r-title">${escapeHtml(d.title)}</div><div class="r-sub">${escapeHtml([where, d.subtitle].filter(Boolean).join(' · '))}</div></div></li>`;
+  }).join('');
+  const note = found.nearbyOnly && found.pois.length ? `None right on the route; the nearest to you.` : found.offline ? 'No connection: showing what is stored on this phone.' : '';
+  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(c.label)} on your route</h2>
+    ${note ? `<div class="sub">${escapeHtml(note)}</div>` : ''}
+    ${rows ? `<ul class="results route-poi">${rows}</ul>` : `<div class="sub">Nothing found in the next 80 km${found.offline ? ' (offline)' : ''}.</div>`}`);
+  document.querySelectorAll('.route-poi [data-i]').forEach((li) => {
+    li.onclick = () => {
+      const p = found.pois[Number(li.dataset.i)], d = poi.describe(p);
+      choosePlace({ title: d.title, subtitle: d.subtitle, kind: d.kind, icon: d.icon, coord: [p.lon, p.lat], osm: p.id, info: { hours: p.hours || '', phone: p.phone || '', web: p.web || '' } });
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -745,6 +812,7 @@ function showPlaceSheet() {
     <h2>${escapeHtml(p.title)}</h2>
     <div class="sub">${escapeHtml([p.kind, p.subtitle].filter(Boolean).join(' · '))}</div>
     ${d ? `<div class="sub">${d}</div>` : ''}
+    ${placeInfoHtml(p.info)}
     <div class="row">
       <button class="btn primary" id="pl-go">Directions</button>
       ${signedIn ? `<button class="btn" id="pl-party">${party ? 'Set as party destination' : 'Start a party here'}</button>` : ''}
@@ -757,6 +825,18 @@ function showPlaceSheet() {
     if (navigator.share) navigator.share({ title: p.title, text: p.title, url }).catch(() => {});
     else navigator.clipboard?.writeText(url).then(() => toast('Link copied'));
   };
+}
+
+// Opening hours, phone and website of a place from OpenStreetMap, when it has them.
+function placeInfoHtml(info) {
+  if (!info) return '';
+  const web = /^https?:\/\//i.test(info.web || '') ? info.web : info.web ? `https://${info.web}` : '';
+  const phone = (info.phone || '').split(';')[0].trim();
+  const bits = [];
+  if (info.hours) bits.push(`<div class="sub">🕒 ${escapeHtml(info.hours.replace(/;\s*/g, '; '))}</div>`);
+  if (phone) bits.push(`<div class="sub">📞 <a href="tel:${escapeHtml(phone.replace(/[^\d+]/g, ''))}">${escapeHtml(phone)}</a></div>`);
+  if (web) bits.push(`<div class="sub">🌐 <a href="${escapeHtml(web)}" target="_blank" rel="noopener">${escapeHtml(web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></div>`);
+  return bits.join('');
 }
 
 // Tap a labelled place on the map, or long-press anywhere.
@@ -1226,7 +1306,7 @@ function renderNavSteps(i = 0, extra = 0) {
     html = `<h3>Your trip</h3>${legsHtml(n.route, i)}`;
   } else {
     const rest = n.route.steps.slice(i + 1);
-    html = `<h3>Coming up</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
+    html = `<h3>On your route</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>Coming up</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
   }
   const keep = box.scrollTop;
   box.innerHTML = html;
@@ -1234,6 +1314,10 @@ function renderNavSteps(i = 0, extra = 0) {
   const now = box.querySelector('.leg.now');
   if (now && n.mode === 'transit') now.scrollIntoView({ block: 'nearest' });
 }
+$('nav-steps').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-routekind]');
+  if (b) showRouteKind(b.dataset.routekind);
+});
 $('nav-more').onclick = () => {
   S.navOpen = !S.navOpen;
   $('nav-more').classList.toggle('open', S.navOpen);
@@ -1674,7 +1758,7 @@ function settingsPageHtml(page) {
     case 'offline': return `
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
-    <p class="note">Saves the map, place names, fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, the cameras still warn and the limit still shows with a weak or no connection. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
+    <p class="note">Saves the map, place names, the shops, petrol stations, restaurants and other places (with their opening hours, for search by name or kind), fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, search still finds places, the cameras still warn and the limit still shows with a weak or no connection. Works in every country. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
     <h3>Speed limits offline</h3>
     <p class="note">Saves the speed limits of a whole state on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.</p>
     <div id="lim-regions" class="lim-regions"><p class="note">Loading the list…</p></div>
@@ -1696,7 +1780,7 @@ function settingsPageHtml(page) {
     <p class="note" id="scr-info"></p>
     ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}
     <h3>Credits</h3>
-    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Austrian speed limits: Datenquelle: <a href="https://www.gip.gv.at/" target="_blank" rel="noopener">gip.gv.at</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>).</p>`;
+    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Austrian speed limits: Datenquelle: <a href="https://www.gip.gv.at/" target="_blank" rel="noopener">gip.gv.at</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>).</p>`;
     default: return '';
   }
 }
@@ -1843,7 +1927,7 @@ function renderOffline() {
     return;
   }
   infoEl.textContent = offErr || (saved
-    ? `Saved: ${saved.radiusKm} km around ${saved.center[1].toFixed(2)}, ${saved.center[0].toFixed(2)} on ${new Date(saved.t).toLocaleDateString()}${saved.limitTiles ? ', with speed limits' : ''}.`
+    ? `Saved: ${saved.radiusKm} km around ${saved.center[1].toFixed(2)}, ${saved.center[0].toFixed(2)} on ${new Date(saved.t).toLocaleDateString()}${saved.places ? `, with ${saved.places.toLocaleString()} places` : ''}${saved.limitTiles ? ', with speed limits' : ''}.`
     : 'Nothing saved yet.');
   const here = S.here || [map.getCenter().lng, map.getCenter().lat];
   btns.innerHTML = [10, 25].map((km) => `<button class="btn small" data-save="${km}">Save ${km} km around ${S.here ? 'me' : 'the map'}</button>`).join('') + (saved ? '<button class="btn small" id="off-remove">Remove</button>' : '');
@@ -1855,8 +1939,8 @@ async function startOfflineSave(center, km) {
   offJob = { ctl, text: 'Starting…' }; offErr = '';
   renderOffline();
   try {
-    await offline.saveArea(map, center, km, (done, total) => {
-      offJob.text = `Saving the map… ${Math.round((done / total) * 100)}%`;
+    await offline.saveArea(map, center, km, (done, total, what = 'the map') => {
+      offJob.text = `Saving ${what}… ${Math.round((done / total) * 100)}%`;
       if (S.panel === 'settings') { const el = $('off-info'); if (el) el.textContent = offJob.text; }
     }, ctl.signal);
     offJob = null;
