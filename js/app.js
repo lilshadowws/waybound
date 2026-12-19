@@ -261,7 +261,7 @@ function setLookMenu(open) {
   lookMenu.classList.toggle('hidden', !open);
   $('btn-look').parentElement.classList.toggle('menu-open', open);
   $('btn-look').setAttribute('aria-expanded', String(open));
-  if (open) lookMenu.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' }); // the first tile of a look shown in two groups
+  if (open) lookMenu.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' });
 }
 $('btn-look').onclick = (e) => {
   e.stopPropagation();

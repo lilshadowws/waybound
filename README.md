@@ -2,7 +2,7 @@
 
 Maps and navigation where friends' ways are bound together. *Way* + *bound*: you and your friends see each other live, set one destination as a party, and everyone's route leads there.
 
-It opens in a **block look** inspired by blocky voxel games (grass, water and plank textures, buildings stacked in whole blocks, pixel-sharp rendering), and the top-right button opens a grouped style menu: **Game worlds** (Block and seven original, game-inspired looks: Los Santos, Ashen Kingdom, Neon City, Wild West, Kart Circuit, Brick Town and Stellar Ruins) and, at the bottom, **Classic** (Block, Normal, Satellite). Block is one look listed in both groups. Each look has its own palette, building style and place icons, and follows day/night.
+It opens in a **block look** inspired by blocky voxel games (grass, water and plank textures, buildings stacked in whole blocks, pixel-sharp rendering), and the top-right button opens a grouped style menu: **Game worlds** (Block and seven original, game-inspired looks: Los Santos, Ashen Kingdom, Neon City, Wild West, Kart Circuit, Brick Town and Stellar Ruins) and, at the bottom, **Classic** (Normal, Satellite). Each look has its own palette, building style and place icons, and follows day/night.
 
 ## What it does
 
