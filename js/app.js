@@ -18,10 +18,10 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
-import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag } from './voice.js';
+import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
 import { createSpeaker } from './speaker.js';
 import { createNeural } from './neural/engine.js';
-import { voicesOf, familyOf } from './neural/catalog.js';
+import { voicesOf, familyOf, TAG_OF } from './neural/catalog.js';
 import { createSystemVoice } from './systemvoice.js';
 import { createProgress, advance, stepAt } from './progress.js';
 import { countryAt, knownCountry } from './region.js';
@@ -1198,7 +1198,7 @@ function refreshVoiceLang() {
 // repeats it; one plays at a time and is never cut off by a normal one; sentences about a turn that
 // is already behind you are dropped. The sound comes from a natural neural voice that runs on the
 // phone (neural/), or from the phone's own voice while that is not downloaded or fails.
-const neural = createNeural();
+const neural = createNeural({ strongPhoneVoice: (fam) => typeof speechSynthesis !== 'undefined' && !!TAG_OF[fam] && hasStrongPhoneVoice(TAG_OF[fam], speechSynthesis.getVoices()) });
 const speechLog = new URLSearchParams(location.search).has('debug') ? (window.wbSpeech = []) : null; // what the speaker did, for testing
 const speaker = createSpeaker({
   engine: neural.engine, fallback: createSystemVoice(), prepareTimeout: 4000, gap: 150, maxAge: 30000,
@@ -1726,7 +1726,7 @@ function settingsPageHtml(page) {
     <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
     <h3>Natural voice</h3>
     <div class="setting"><span>Use natural voices</span>${switchBtn('natural', neural.mode === 'natural', 'Use natural voices')}</div>
-    <p class="note">Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. Until a voice is downloaded, or if it fails, your phone's own voice speaks.</p>
+    <p class="note">Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. In every language the best voice wins: if your phone has a premium, enhanced, Siri or network voice for it, that one speaks; otherwise a downloaded natural voice; until one is downloaded, or if it fails, the phone's own voice. You can override this per language below.</p>
     <div id="nv-list" class="lim-regions"></div>
     <div class="row"><button class="btn small" id="voice-test">▶ Play an example</button></div>
     <h3>Language</h3>

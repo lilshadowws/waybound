@@ -93,3 +93,14 @@ console.log('voice tests ok');
   assert.equal(pickVoice('de-DE', [mk('Anna (Compact)'), mk('Anna (Enhanced)')]).name, 'Anna (Enhanced)');
 }
 console.log('voice choice ok');
+
+// One rule for every language: a good phone voice beats the downloaded one, a plain one does not
+{
+  const { hasStrongPhoneVoice, voiceQuality } = await import('../js/voice.js');
+  const V = (name, lang, extra = {}) => ({ name, lang, voiceURI: name, localService: true, ...extra });
+  const phone = [V('Siri Voice 2', 'fr-FR'), V('Monica', 'es-ES'), V('Google polski', 'pl-PL'), V('Zuzana', 'cs-CZ'), V('Anna (Enhanced)', 'de-DE'), V('Generic', 'nl-NL', { name: 'xx', voiceURI: 'xx' })];
+  for (const tag of ['fr-FR', 'es-ES', 'pl-PL', 'cs-CZ', 'de-DE']) assert.ok(hasStrongPhoneVoice(tag, phone), tag);
+  assert.ok(!hasStrongPhoneVoice('nl-NL', phone));
+  assert.ok(!hasStrongPhoneVoice('it-IT', phone));
+  assert.ok(voiceQuality(V('Anna (Premium)', 'de-DE')) > voiceQuality(V('Anna', 'de-DE')));
+}
