@@ -40,6 +40,8 @@ const FAMILY = {
   'en-US': 'en-US', 'en-GB': 'en-GB', 'de-DE': 'de', 'fr-FR': 'fr',
   'es-ES': 'es', 'it-IT': 'it', 'nl-NL': 'nl', 'pl-PL': 'pl', 'cs-CZ': 'cs', 'pt-PT': 'pt',
 };
+// The speech tag that goes with a family, to look for phone voices.
+export const TAG_OF = { 'en-US': 'en-US', 'en-GB': 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', nl: 'nl-NL', pl: 'pl-PL', cs: 'cs-CZ', pt: 'pt-PT' };
 export const familyOf = (langId) => FAMILY[langId] || null;
 export const voicesOf = (family) => VOICES.filter((v) => v.family === family);
 export const defaultVoice = (family) => voicesOf(family)[0] || null;

@@ -264,16 +264,16 @@ export const speechTag = (lang) => (byId(lang) || LANGS[0]).speech;
 
 // Voices that are jokes or very robotic (iOS and macOS ship them for every language).
 const BAD_VOICE = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|organ|pipe organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|grandma|grandpa)\b/i;
-// Natural-sounding ones: Siri, premium and enhanced voices, and the well-known standard voices.
-const GOOD_VOICE = /siri|premium|enhanced|neural|natural|samantha|daniel|karen|moira|serena|anna|petra|markus|helena|thomas|amelie|audrey|alice|luca|monica|paulina|joana|ellen|claire|zuzana|zosia|ewa|milena/i;
+// Natural-sounding ones: Siri, premium and enhanced voices, network/neural voices (Google, Microsoft) and the
+// well-known standard voices of every language we speak.
+const GOOD_VOICE = /siri|premium|enhanced|neural|natural|wavenet|online|network|google|microsoft|samantha|daniel|karen|moira|serena|anna|petra|markus|helena|thomas|amelie|audrey|alice|luca|monica|paulina|joana|ellen|claire|zuzana|zosia|ewa|milena|flo\b|eddy|sandy|shelley|tessa|ava\b|allison|susan|catherine|jorge|juan|diego|marisol|carmit|federica|paola|xander|claire|ioana|katja|stefan|vicki|hedda|conrad|denise|henri|elvira|alvaro|isabella|elsa|diego|francisca|antonio|fernanda|colette|maarten|fenna|zofia|marek|vlasta/i;
 
-// A phone voice in the top class: Apple's Premium and Enhanced voices, and voices the system calls neural
-// or natural. These come from much larger models than any voice that can run inside a web page, so where
-// the phone has one for a language, it is the best voice for that language. The rule is the same for
-// every language.
-const PREMIUM = /premium|enhanced|neural|natural|wavenet/i;
-export const isPremiumVoice = (v) => !!v && PREMIUM.test(String(v.name || '') + ' ' + String(v.voiceURI || '')) && !BAD_VOICE.test(String(v.name || ''));
-export const hasPremiumVoice = (tag, voices) => isPremiumVoice(pickVoice(tag, voices));
+const vname = (v) => String(v.name || '') + ' ' + String(v.voiceURI || '');
+// How good a phone voice is: 0 plain/compact, up to 10 for premium and neural ones.
+export function voiceQuality(v) {
+  const n = vname(v);
+  return (/premium/i.test(n) ? 6 : 0) + (/enhanced|neural|natural|siri|wavenet|online|network|google/i.test(n) ? 4 : 0) + (GOOD_VOICE.test(String(v.name || '')) ? 3 : 0) + (/compact/i.test(n) ? -1 : 0);
+}
 
 // The best installed voice for a language tag: same region first, then the same language (Swiss and
 // Austrian German fall back to German). Joke voices are never used; natural ones and voices that run
@@ -283,10 +283,16 @@ export function pickVoice(tag, voices) {
   const base = want.split('-')[0];
   const list = (voices || []).map((v) => ({ v, l: String(v.lang || '').toLowerCase().replace('_', '-') }))
     .filter((x) => !BAD_VOICE.test(String(x.v.name || '')));
-  // Premium and enhanced voices (iPhone) are the most natural, then Siri/neural/network voices; "compact" ones are the plainest.
-  const name = (x) => String(x.v.name || '') + ' ' + String(x.v.voiceURI || '');
-  const score = (x) => (/premium/i.test(name(x)) ? 6 : 0) + (/enhanced|neural|natural|siri|wavenet|online/i.test(name(x)) ? 4 : 0) + (GOOD_VOICE.test(String(x.v.name || '')) ? 3 : 0) + (/compact/i.test(name(x)) ? -1 : 0) + (x.v.localService ? 1 : 0) + (x.v.default ? 0.5 : 0);
+  const score = (x) => voiceQuality(x.v) + (x.v.localService ? 1 : 0) + (x.v.default ? 0.5 : 0);
   const pool = list.filter((x) => x.l === want);
   const same = pool.length ? pool : list.filter((x) => x.l.split('-')[0] === base);
   return same.sort((a, b) => score(b) - score(a))[0]?.v || null;
+}
+
+// Does the phone have a good voice (premium, enhanced, Siri, network, or a well-known named one) for this language? Then it beats a downloaded neural voice
+// (those models are small); otherwise the downloaded one is the better choice. Same rule for every language.
+export const STRONG_VOICE = 3;
+export function hasStrongPhoneVoice(tag, voices) {
+  const v = pickVoice(tag, voices);
+  return !!v && voiceQuality(v) >= STRONG_VOICE;
 }

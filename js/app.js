@@ -18,11 +18,11 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
-import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasPremiumVoice } from './voice.js';
+import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
 import { createSpeaker } from './speaker.js';
 import { createNeural } from './neural/engine.js';
 import { createMixer } from './audiomix.js';
-import { voicesOf, familyOf } from './neural/catalog.js';
+import { voicesOf, familyOf, TAG_OF } from './neural/catalog.js';
 import { createSystemVoice } from './systemvoice.js';
 import { createProgress, advance, stepAt } from './progress.js';
 import { countryAt, knownCountry } from './region.js';
@@ -1201,9 +1201,7 @@ function refreshVoiceLang() {
 // phone (neural/), or from the phone's own voice while that is not downloaded or fails.
 // All sound mixes with other apps' music instead of pausing it (audiomix.js).
 const mixer = createMixer();
-// The phone's own voice comes first for a language when it has a premium one for it (the same rule everywhere).
-const phoneIsBetter = (fam) => typeof speechSynthesis !== 'undefined' && LANGS.some((l) => familyOf(l.id) === fam && hasPremiumVoice(speechTag(l.id), speechSynthesis.getVoices()));
-const neural = createNeural({ mixer, phoneIsBetter });
+const neural = createNeural({ mixer, strongPhoneVoice: (fam) => typeof speechSynthesis !== 'undefined' && !!TAG_OF[fam] && hasStrongPhoneVoice(TAG_OF[fam], speechSynthesis.getVoices()) });
 const speechLog = new URLSearchParams(location.search).has('debug') ? (window.wbSpeech = []) : null; // what the speaker did, for testing
 const speaker = createSpeaker({
   engine: neural.engine, fallback: createSystemVoice({ mixer }), prepareTimeout: 4000, gap: 150, maxAge: 30000,
@@ -1734,7 +1732,7 @@ function settingsPageHtml(page) {
     <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
     <h3>Natural voice</h3>
     <div class="setting"><span>Use natural voices</span>${switchBtn('natural', neural.mode === 'natural', 'Use natural voices')}</div>
-    <p class="note">Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. Until a voice is downloaded, or if it fails, your phone's own voice speaks.</p>
+    <p class="note">Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. In every language the best voice wins: if your phone has a premium, enhanced, Siri or network voice for it, that one speaks; otherwise a downloaded natural voice; until one is downloaded, or if it fails, the phone's own voice. You can override this per language below.</p>
     <div id="nv-list" class="lim-regions"></div>
     <div class="row"><button class="btn small" id="voice-test">▶ Play an example</button></div>
     <h3>Language</h3>
@@ -1842,7 +1840,7 @@ function renderNaturalVoices() {
   const using = neural.mode === 'natural' && !phone ? neural.installedVoice(l) : null;
   const phoneVoice = typeof speechSynthesis !== 'undefined' ? pickVoice(speechTag(l), speechSynthesis.getVoices()) : null;
   const pref = `<div class="setting"><span>Use my phone's voice for ${escapeHtml(langName)}</span><button class="btn small" data-phonefirst="${phone ? 0 : 1}">${phone ? 'On' : 'Off'}</button></div>`
-    + (phone ? `<p class="note">${phoneVoice ? `The phone voice is <b>${escapeHtml(phoneVoice.name)}</b>.` : 'No phone voice found for this language.'} ${phoneVoice && hasPremiumVoice(speechTag(l), speechSynthesis.getVoices()) ? 'It is a premium voice, the most natural one this phone has, so it is used unless you switch this off.' : 'For a much better sound, download a Premium or Enhanced voice: on iPhone, Settings → Accessibility → Spoken Content → Voices; on Android, Settings → Text-to-speech output. It is picked up automatically.'}</p>` : '');
+    + (phone ? `<p class="note">${phoneVoice ? `The phone voice is <b>${escapeHtml(phoneVoice.name)}</b>.` : 'No phone voice found for this language.'} ${phoneVoice && hasStrongPhoneVoice(speechTag(l), speechSynthesis.getVoices()) ? 'It is one of the phone\'s natural-sounding voices, so it is used unless you switch this off.' : 'For a much better sound, download a Premium or Enhanced voice: on iPhone, Settings → Accessibility → Spoken Content → Voices; on Android, Settings → Text-to-speech output. It is picked up automatically.'}</p>` : '');
   const head = pref + (using ? `<p class="note"><b>Speaking with ${escapeHtml(using.name)}</b>, a natural voice stored on this phone.</p>`
     : phone ? '' : `<p class="note"><b>Speaking with the phone's own voice.</b> ${neural.mode === 'natural' ? 'Download a natural voice below for much better sound.' : 'Natural voices are switched off.'}</p>`);
   box.innerHTML = head + voicesOf(fam).map((v) => {

@@ -56,8 +56,8 @@ export function createNeural({
   makeWorker = () => new Worker(new URL('./worker.js', import.meta.url)),
   makeAudio = () => new Audio(),
   mixer = null, // ../audiomix.js; without it (or without Web Audio) an <audio> element plays
-  phoneIsBetter = () => false, // family -> does the phone have a premium voice for it (see voice.js)
   idleMs = 8 * 60 * 1000,
+  strongPhoneVoice = () => false, // (language family) -> the phone has a clearly natural voice for it
 } = {}) {
   const subs = new Set();
   const changed = () => subs.forEach((f) => { try { f(); } catch { /* ignore */ } });
@@ -66,10 +66,10 @@ export function createNeural({
 
   const supported = neuralSupported();
   let mode = get('mode', 'natural'); // 'natural' | 'system'
-  // Per language family: speak with the phone's own voice even when a downloaded one exists. Until you choose, the
-  // same rule holds for every language: the phone's voice when it has a Premium or Enhanced one for the language
-  // (made by far larger models than a voice that runs in a web page), otherwise the natural voice.
-  const phoneFirst = (fam) => { const v = get('phone.' + fam, null); return v === null ? !!phoneIsBetter(fam) : !!v; };
+  // Per language family: speak with the phone's own voice even when a downloaded one exists. Every language follows the same
+  // rule: if the phone has a premium, enhanced, Siri or network voice for it, that voice is used (those models are far larger
+  // than the downloadable ones); otherwise the downloaded natural voice. A choice made in the settings always wins.
+  const phoneFirst = (fam) => get('phone.' + fam, !!strongPhoneVoice(fam));
   let have = new Set(get('have', []));
   const progress = new Map(); // voice id -> { loaded, total }
   const errors = new Map();   // voice id -> message
