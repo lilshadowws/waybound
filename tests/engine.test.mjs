@@ -31,12 +31,12 @@ assert.doesNotThrow(() => wavOf([new Float32Array(100)], rate)); // all-zero aud
 for (const v of VOICES) {
   assert.ok(v.id && v.name && v.family && v.size > 20e6, v.id);
   const u = urlsOf(v);
-  assert.ok(u.modelUrl.endsWith(`${v.id}.onnx`) && u.configUrl.endsWith(`${v.id}.onnx.json`) && u.modelUrl.startsWith('https://huggingface.co/rhasspy/piper-voices/resolve/main/'), v.id);
+  assert.ok(u.modelUrl.endsWith(`${encodeURI(v.id)}.onnx`) && u.configUrl.endsWith(`${encodeURI(v.id)}.onnx.json`) && u.modelUrl.startsWith('https://huggingface.co/rhasspy/piper-voices/resolve/main/'), v.id);
 }
 assert.equal(new Set(VOICES.map((v) => v.id)).size, VOICES.length);
 for (const l of LANGS) {
   const fam = familyOf(l.id);
-  if (!fam) { assert.equal(l.id, 'pt-PT', l.id + ' has no neural voice'); continue; }
+  assert.ok(fam, l.id + ' has a neural voice');
   assert.ok(defaultVoice(fam), l.id);
   assert.ok(voicesOf(fam).length >= 1);
 }

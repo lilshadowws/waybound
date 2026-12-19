@@ -60,7 +60,74 @@ function spanish(ph) {
   return out;
 }
 
+// European Portuguese. The shipped eSpeak writes an English ɹ and a trilled r where the newer one has the
+// tap ɾ, inserts a short ə after r in clusters ("tɛɾəsɐ"), and writes nasal vowels as a plain vowel plus ŋ
+// ("sˈeɪŋtu"), where the newer one marks the vowel nasal and lets the consonant follow the next sound
+// ("sˈẽntu", "sˈĩŋku"). "Em" at the start of a sentence is unstressed.
+const NASAL = '\u0303';
+const PT_DENTAL = new Set([...'tdsznʃʒlɾfv']);
+const PT_LIP = new Set([...'pbm']);
+const PT_WORDS = { 'metɾʊʃ': 'mˈɛtɾʊʃ', 'metɾʊʃ,': 'mˈɛtɾʊʃ,', 'metɾʊʃ.': 'mˈɛtɾʊʃ.' };
+function portuguese(ph) {
+  let a = [];
+  for (let i = 0; i < ph.length; i++) {
+    const p = ph[i];
+    if (p === 'ɹ' || p === 'r') { a.push('ɾ'); continue; }
+    if (p === 'ə') { // the inserted vowel after r ("kˈaɾəmʊ"): the newer eSpeak has none
+      let j = a.length - 1; while (j >= 0 && isStress(a[j])) j--;
+      if (a[j] === 'ɾ' && ph[i + 1] !== ' ' && ph[i + 1] !== undefined && !ENDS.has(ph[i + 1]) && ph[i + 1] !== ',') continue;
+    }
+    a.push(p);
+  }
+  // nasal vowel + ŋ
+  const b = [];
+  for (let i = 0; i < a.length; i++) {
+    const p = a[i];
+    if (p !== 'ŋ' || !b.length) { b.push(p); continue; }
+    const next = a[i + 1];
+    const atEnd = next === undefined || next === ' ' || next === ',' || ENDS.has(next);
+    const prev = b[b.length - 1];
+    if (prev === 'ɪ' && b[b.length - 2] === 'e') {
+      if (atEnd) { b.push(next === ' ' && /[kɡ]/.test(nextSound(a, i) || '') || (next === ' ' && VOWELS.has(nextSound(a, i) || '')) ? 'ŋ' : 'n'); continue; } // "em", "cem"
+      b.splice(b.length - 1, 1, NASAL); // eɪŋt -> ẽnt
+    } else if ((prev === 'i' || prev === 'u') && !atEnd) b.push(NASAL);
+    else if (prev === 'i' && atEnd) { b.push(NASAL, 'n'); continue; } // "fim"
+    b.push(atEnd ? 'ŋ' : PT_DENTAL.has(next) ? 'n' : PT_LIP.has(next) ? 'm' : 'ŋ');
+  }
+  // "Em" opening a sentence is unstressed; a glide between i and a following vowel ("Aliados", "início")
+  const c = [];
+  for (let i = 0; i < b.length; i++) {
+    const p = b[i];
+    if (p === 'ˈ' && (i === 0 || ENDS.has(b[i - 2] || '')) && b[i + 1] === 'e' && b[i + 2] === 'ɪ' && /[nŋ]/.test(b[i + 3] || '') && b[i + 4] === ' ') continue;
+    c.push(p);
+    if ((p === 'i' || (p === 'ɪ' && b[i - 1] === 'a')) && (VOWELS.has(b[i + 1] || '') || (isStress(b[i + 1]) && VOWELS.has(b[i + 2] || '')))) c.push('ʲ');
+  }
+  // whole words
+  const out = [];
+  let word = [];
+  const flush = () => {
+    // "e" (and) glued to the number before it: "sˈẽntuˌi" -> "sˈẽntu ˌi", with z before the vowel
+    const n = word.length;
+    if (n > 3 && word[n - 2] === 'ˌ' && word[n - 1] === 'i' && !VOWELS.has(word[n - 3])) {
+      // a consonant before it: only a final s-sound glides into the "e" as z
+      if (word[n - 3] === 'ʒ' || word[n - 3] === 'ʃ') { word.splice(n - 3, 1, 'z'); }
+    }
+    if (word.length > 2 && word[word.length - 2] === 'ˌ' && word[word.length - 1] === 'i') { const tail = word.splice(word.length - 2); flushWord(); out.push(' '); word = tail; }
+    flushWord();
+  };
+  const flushWord = () => {
+    let k = noStress(word);
+    if (k === 'um' || k.endsWith('um') && word.length <= 3) { word[word.length - 1] = 'n'; k = noStress(word); }
+    if (k === 'eɪn' || k === 'eɪŋ') word = word.filter((p) => !isStress(p)); // "em" is never stressed
+    out.push(...(PT_WORDS[k] ? [...PT_WORDS[k]] : word)); word = [];
+  };
+  for (const p of c) { if (p === ' ') { flush(); out.push(p); } else word.push(p); }
+  flush();
+  return out;
+}
+
 export const ADAPT = {
+  pt: portuguese,
   es: spanish,
   de: german,
   en: english,

@@ -21,6 +21,7 @@ import { Compass } from './compass.js';
 import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
 import { createSpeaker } from './speaker.js';
 import { createNeural } from './neural/engine.js';
+import { createMixer } from './audiomix.js';
 import { voicesOf, familyOf, TAG_OF } from './neural/catalog.js';
 import { createSystemVoice } from './systemvoice.js';
 import { createProgress, advance, stepAt } from './progress.js';
@@ -228,7 +229,7 @@ setBodyClasses();
 updateFabs();
 limits.setup({ enabled: () => S.limitsOn || S.drive }); // drive mode also needs the roads, to centre the cursor
 
-// Map style menu: grouped preview tiles (Classic, Game worlds). The previews
+// Map style menu: grouped preview tiles (Game worlds, then Classic). The previews
 // are drawn when the menu opens, in the current day or night colours.
 const lookMenu = $('look-menu');
 lookMenu.innerHTML = LOOK_GROUPS.map((g) => `
@@ -250,7 +251,7 @@ function setLookMenu(open) {
   lookMenu.classList.toggle('hidden', !open);
   $('btn-look').parentElement.classList.toggle('menu-open', open);
   $('btn-look').setAttribute('aria-expanded', String(open));
-  if (open) lookMenu.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' });
+  if (open) lookMenu.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' }); // the first tile of a look shown in two groups
 }
 $('btn-look').onclick = (e) => {
   e.stopPropagation();
@@ -1198,14 +1199,19 @@ function refreshVoiceLang() {
 // repeats it; one plays at a time and is never cut off by a normal one; sentences about a turn that
 // is already behind you are dropped. The sound comes from a natural neural voice that runs on the
 // phone (neural/), or from the phone's own voice while that is not downloaded or fails.
-const neural = createNeural({ strongPhoneVoice: (fam) => typeof speechSynthesis !== 'undefined' && !!TAG_OF[fam] && hasStrongPhoneVoice(TAG_OF[fam], speechSynthesis.getVoices()) });
+// All sound mixes with other apps' music instead of pausing it (audiomix.js).
+const mixer = createMixer();
+const neural = createNeural({ mixer, strongPhoneVoice: (fam) => typeof speechSynthesis !== 'undefined' && !!TAG_OF[fam] && hasStrongPhoneVoice(TAG_OF[fam], speechSynthesis.getVoices()) });
 const speechLog = new URLSearchParams(location.search).has('debug') ? (window.wbSpeech = []) : null; // what the speaker did, for testing
 const speaker = createSpeaker({
-  engine: neural.engine, fallback: createSystemVoice(), prepareTimeout: 4000, gap: 150, maxAge: 30000,
+  engine: neural.engine, fallback: createSystemVoice({ mixer }), prepareTimeout: 4000, gap: 150, maxAge: 30000,
   onEvent: speechLog ? (e) => speechLog.push({ t: Math.round(performance.now()), ...e }) : undefined,
 });
-// Browsers allow sound only after a tap; the first tap anywhere unlocks it for good.
-addEventListener('pointerdown', () => { if (!neural.unlocked) neural.unlock(); }, { capture: true, passive: true });
+// Browsers allow sound only after a tap; the first tap anywhere unlocks it (silently, so music playing in
+// another app carries on). Later taps wake the audio up again if the phone suspended it.
+const wakeAudio = () => { if (!neural.unlocked) neural.unlock(); else if (!mixer.unlocked) mixer.unlock(); };
+// iOS counts only touchend and click as a tap that may start audio; other browsers take pointerdown.
+for (const ev of ['pointerdown', 'touchend', 'click']) addEventListener(ev, wakeAudio, { capture: true, passive: true });
 
 function say(spec, force = false) {
   if (!S.voice && !force) return;
@@ -1834,7 +1840,7 @@ function renderNaturalVoices() {
   const using = neural.mode === 'natural' && !phone ? neural.installedVoice(l) : null;
   const phoneVoice = typeof speechSynthesis !== 'undefined' ? pickVoice(speechTag(l), speechSynthesis.getVoices()) : null;
   const pref = `<div class="setting"><span>Use my phone's voice for ${escapeHtml(langName)}</span><button class="btn small" data-phonefirst="${phone ? 0 : 1}">${phone ? 'On' : 'Off'}</button></div>`
-    + (phone ? `<p class="note">${phoneVoice ? `The phone voice is <b>${escapeHtml(phoneVoice.name)}</b>.` : 'No phone voice found for this language.'} For a much better sound, download a Premium or Enhanced voice: on iPhone, Settings → Accessibility → Spoken Content → Voices; on Android, Settings → Text-to-speech output. It is picked up automatically.</p>` : '');
+    + (phone ? `<p class="note">${phoneVoice ? `The phone voice is <b>${escapeHtml(phoneVoice.name)}</b>.` : 'No phone voice found for this language.'} ${phoneVoice && hasStrongPhoneVoice(speechTag(l), speechSynthesis.getVoices()) ? 'It is one of the phone\'s natural-sounding voices, so it is used unless you switch this off.' : 'For a much better sound, download a Premium or Enhanced voice: on iPhone, Settings → Accessibility → Spoken Content → Voices; on Android, Settings → Text-to-speech output. It is picked up automatically.'}</p>` : '');
   const head = pref + (using ? `<p class="note"><b>Speaking with ${escapeHtml(using.name)}</b>, a natural voice stored on this phone.</p>`
     : phone ? '' : `<p class="note"><b>Speaking with the phone's own voice.</b> ${neural.mode === 'natural' ? 'Download a natural voice below for much better sound.' : 'Natural voices are switched off.'}</p>`);
   box.innerHTML = head + voicesOf(fam).map((v) => {
@@ -1956,37 +1962,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Handy for debugging in the console.
-window.waybound = { map, S, social, compass, me: meMarker, directions };
+window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, speaker, neural };
 
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports
 // ---------------------------------------------------------------------------
-let audioCtx = null;
-function unlockAudio() {
-  // iOS only allows sound after a tap, so create the audio context on the first one.
-  if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  }
-  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-}
-document.addEventListener('touchend', unlockAudio, { passive: true });
-document.addEventListener('click', unlockAudio);
-
-// Two clear beeps in a row ("beep beep"), louder than a single tone.
-function beep() {
-  if (!audioCtx) return;
-  const t0 = audioCtx.currentTime;
-  [0, 0.26].forEach((dt) => {
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.type = 'square'; o.frequency.value = 1000;
-    g.gain.setValueAtTime(0.0001, t0 + dt);
-    g.gain.exponentialRampToValueAtTime(0.5, t0 + dt + 0.015);
-    g.gain.setValueAtTime(0.5, t0 + dt + 0.14);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.18);
-    o.connect(g).connect(audioCtx.destination);
-    o.start(t0 + dt); o.stop(t0 + dt + 0.2);
-  });
-}
+// A soft, low two-note chime (audiomix.js), mixed over music; the spoken warning follows it, never overlaps it.
+const beep = () => mixer.chime();
 
 let hzVoteTimer = null;
 function hzBanner(h, d) {
