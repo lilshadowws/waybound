@@ -124,6 +124,35 @@ export function planOne(mode, from, to) {
   return mode === 'transit' ? transit(from, to) : osrm(mode, from, to);
 }
 
+// One route through several points in order (custom routes): car, bike or foot.
+export async function planVia(mode, points, signal) {
+  if (!points || points.length < 2) throw new Error('A route needs at least two points');
+  const coords = points.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(';');
+  const url = `${CONFIG.osrm[mode]}${coords}?overview=full&geometries=geojson&steps=true&continue_straight=true`;
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`${MODES[mode].label} routing failed (${res.status})`);
+  const json = await res.json();
+  if (json.code !== 'Ok' || !json.routes.length) throw new Error(`No ${MODES[mode].label.toLowerCase()} route through these points`);
+  const r = json.routes[0];
+  // The arrive/depart steps between legs are via points, not maneuvers: only the first depart and the
+  // last arrive stay; the distance of a dropped depart goes to the step before it.
+  const steps = [];
+  r.legs.forEach((l, i) => l.steps.forEach((st) => {
+    if (st.maneuver.type === 'arrive' && i < r.legs.length - 1) return;
+    if (st.maneuver.type === 'depart' && i > 0 && steps.length) {
+      const prev = steps[steps.length - 1];
+      steps[steps.length - 1] = { ...prev, distance: prev.distance + st.distance, duration: prev.duration + st.duration };
+      return;
+    }
+    steps.push(st);
+  }));
+  return {
+    mode, alternative: 0, duration: r.duration, distance: r.distance, geometry: r.geometry.coordinates, steps,
+    summary: r.legs.map((l) => l.summary).filter(Boolean).join(', '),
+    snapped: (json.waypoints || []).map((w) => w.location),
+  };
+}
+
 // ---------- Turn instructions from OSRM steps ----------
 
 const ARROWS = {

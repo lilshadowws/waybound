@@ -73,7 +73,7 @@ export function createSpeaker({
       pump();
     };
     if (eng !== fallback && fallback) {
-      timer = timers.set(() => { if (item.attempt === attempt && item.state === 'preparing') { emit('fallback', item, { why: 'slow' }); prepare(item, true); } }, prepareTimeout);
+      timer = timers.set(() => { if (item.attempt === attempt && item.state === 'preparing') { emit('fallback', item, { why: 'slow' }); prepare(item, true); } }, item.prepareTimeout || prepareTimeout);
     }
     let p;
     try { p = Promise.resolve(eng.prepare(item)); } catch (e) { p = Promise.reject(e); }
@@ -164,6 +164,7 @@ export function createSpeaker({
       group: spec.group || null,
       isValid: spec.isValid || null,
       maxAge: spec.maxAge || maxAge,
+      prepareTimeout: spec.prepareTimeout || 0, // time-critical items (pace notes) fall back to the other voice sooner
       queuedAt: now(),
       state: 'queued', attempt: 0, clip: null, engine: null, cancelled: false,
     };

@@ -247,6 +247,10 @@ export function update(here, course, speed) {
 // The roads the cursor snaps to: the live ones, or the index's when Overpass has not answered here.
 const snapWays = (here) => (liveCovers(here) ? ways : speedIndex.nearby(here).osm);
 
+// The OpenStreetMap roads around a position (with their node geometry), for rally pace notes while
+// driving without a route (js/rally/roadahead.js).
+export const roads = (here) => snapWays(here);
+
 // Where the middle of the road you are driving on is, for drawing the cursor in the middle of its lane
 // instead of wherever the GPS puts you. Only when a road runs close by and the way you head along it;
 // otherwise null. Returns { pos: [lon, lat], d: metres from the middle, brg: road bearing }.
