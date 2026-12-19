@@ -4,7 +4,7 @@ import { buildStyle, imageFromId, imageIds, palette } from './style.js';
 import { search, reverse } from './search.js';
 import * as poi from './poi.js';
 import { category as poiCategory } from './poicats.js';
-import { MODES, planAll, planOne, stepArrow, stepText, legIcon } from './routing.js';
+import { MODES, planAll, planOne, planVia, stepArrow, stepText, legIcon } from './routing.js';
 import {
   distance, bearing, nearestOnLine, cumulative, fmtDistance, fmtDuration, fmtClock, fmtAgo, sunAltitude, escapeHtml,
 } from './geo.js';
@@ -33,6 +33,12 @@ import { ICON_LOOKS, iconUrl, setAppIcon } from './appicon.js';
 import { loadSprite, badgeImage } from './badges.js';
 import { LOOKS, LOOK_GROUPS, THEMES, isLook } from './themes.js';
 import { drawPreview } from './previews.js';
+import { createRally } from './rally/session.js';
+import { createElevation } from './rally/elevation.js';
+import { callText, noteShort, noteGlyph } from './rally/phrases.js';
+import { createBuilder } from './rally/builder.js';
+import * as customRoutes from './rally/routes.js';
+import { alongOf } from './rally/geometry.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -56,6 +62,10 @@ const S = {
   limitsOn: store.get('limitsOn', true),  // speed limit bar (looks the road up on OpenStreetMap)
   limit: null,        // km/h of the road you are on, or null when unknown
   osmCams: store.get('osmCams', true),    // fixed cameras from OpenStreetMap
+  rally: store.get('rally', false),           // rally pace notes in car navigation (js/rally/)
+  rallyFree: store.get('rallyFree', true),    // ... and in drive mode without a route
+  rallyCrests: store.get('rallyCrests', true), // crest and dip calls from terrain elevation
+  rallyTurns: store.get('rallyTurns', false), // keep the normal spoken turn directions as well
   pos: null,          // last GeolocationPosition
   here: null,         // [lon, lat]
   course: null,       // degrees, from movement
@@ -385,6 +395,7 @@ function onPosition(pos) {
   }
   if (S.nav) navUpdate();
   else if (S.drive && !S.driveFree) driveCamera();
+  paceFree();
   driveWatch(); // after the camera, so ending drive mode can reset it
   social.publishLocation(pos).catch(() => {});
   hazards.check({ here, course: S.course, speed: S.speed, nav: S.nav });
@@ -841,6 +852,7 @@ function placeInfoHtml(info) {
 
 // Tap a labelled place on the map, or long-press anywhere.
 map.on('click', 'poi', (e) => {
+  if (builder.active) return; // drawing a custom route: taps add points
   const f = e.features[0];
   const name = f.properties['name:latin'] || f.properties.name;
   choosePlace({ title: name, subtitle: '', kind: (f.properties.subclass || f.properties.class || '').replace(/_/g, ' '), coord: f.geometry.coordinates }, { fly: false });
@@ -850,6 +862,7 @@ map.on('mouseleave', 'poi', () => { map.getCanvas().style.cursor = ''; });
 
 let pressTimer = null;
 async function pickPoint(lngLat) {
+  if (builder.active) return;
   const coord = [lngLat.lng, lngLat.lat];
   const base = { title: 'Dropped pin', subtitle: `${coord[1].toFixed(5)}, ${coord[0].toFixed(5)}`, kind: '', coord };
   choosePlace(base, { fly: false });
@@ -880,6 +893,7 @@ function closeSheet() {
   $('sheet').classList.add('hidden');
 }
 $('sheet-close').onclick = () => {
+  if (S.panel === 'builder') builder.cancel(false);
   if (S.panel === 'routes' || S.panel === 'place') clearRoute();
   if (S.panel === 'place' || S.panel === 'routes') placeMarker.remove();
   closeSheet();
@@ -1038,10 +1052,12 @@ function renderRoutes() {
   else if (sel && sel.mode === 'foot' && sel.steps.length) {
     detail = `<h3>Walking directions</h3><ol class="walk-steps open">${sel.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
   }
+  const rallyRow = active === 'car' ? `<div class="setting rally-row"><span>🏁 Rally pace notes</span>${switchBtn('rtrally', S.rally, 'Rally pace notes')}</div>` : '';
   openSheet('routes', `
     <h2>To ${escapeHtml(S.place.title)}</h2>
     <div class="tabs" role="tablist">${tabs}</div>
     <div class="routes">${items}</div>
+    ${rallyRow}
     ${detail}
     <div class="row"><button class="btn primary" id="rt-start" ${sel ? '' : 'disabled'}>Start</button>
       <button class="btn" id="rt-back">Back</button></div>
@@ -1069,6 +1085,7 @@ function renderRoutes() {
     go.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') start(e); };
   });
   $('rt-start').onclick = () => startNav();
+  document.querySelectorAll('[data-rtrally]').forEach((b) => { b.onclick = () => { S.rally = b.dataset.rtrally === '1'; store.set('rally', S.rally); renderRoutes(); }; });
   $('rt-back').onclick = () => { clearRoute(); showPlaceSheet(); };
   if (sel && sel.mode === 'transit') loadWalkSteps(sel);
 }
@@ -1145,12 +1162,16 @@ function startNav() {
   if (!route) return;
   cancelAutoStart();
   startGeolocation();
-  S.nav = { ...prepareNav(route), mode: route.mode, dest: S.place };
+  S.nav = { ...prepareNav(route), mode: route.mode, dest: S.place, custom: S.pendingCustom || null };
+  S.pendingCustom = null;
+  if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, S.nav.custom.points);
+  rally.reset(); // a new trip: nothing has been read yet
   S.follow = true;
   document.body.classList.add('navigating');
   $('nav-banner').classList.remove('hidden');
   $('nav-footer').classList.remove('hidden');
   $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
+  paintRallyButton();
   closeSheet(); // pressing Start closes the route menu for every kind of trip
   S.navOpen = false; navKey = ''; $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
   if (route.mode === 'transit') loadWalkSteps(route);
@@ -1170,6 +1191,7 @@ function startNav() {
 function endNav(msg) {
   if (S.nav) { const id = S.nav.id; speaker.cancel((q) => q.group === id); } // what is still waiting is no use now; the one speaking finishes
   S.nav = null;
+  rally.reset(); renderPaceStrip();
   if (!S.drive) { camGoal = null; camActive = false; }
   document.body.classList.remove('navigating');
   $('nav-banner').classList.add('hidden');
@@ -1250,6 +1272,114 @@ function offerNaturalVoice() {
   toast(`A natural voice is available (${mb(v.size)} download, once).`, { label: 'Download', run: () => { neural.download(v.id).then(() => { toast('Natural voice ready'); warmVoice(); }).catch((e) => toast('Download failed: ' + e.message)); toast('Downloading the natural voice…'); } }, 6000);
 }
 
+// ---- Rally pace notes ------------------------------------------------------------------------
+// A rally co-driver for any road (js/rally/): corners graded 1 (slowest) to 6, hairpins, squares,
+// chicanes, junctions, roundabouts, crests and dips, worked out from the road geometry of the route
+// (or, in drive mode without a route, of the road you are on) and read just in time through the same
+// speech queue as everything else, so calls never overlap and play alongside your music.
+const elevation = createElevation({ onTile: () => rally.tileArrived() });
+const rally = createRally({
+  elevation, crests: () => S.rallyCrests,
+  speak: (call, ctx) => {
+    if (!S.voice) return;
+    const l = voiceLang();
+    const v = Math.max(ctx.speed || 0, 5);
+    const eta = ((call.at - ctx.along) / v) * 1000; // ms until the first corner of the call
+    say({
+      id: `pn:${call.id}`, text: callText(call, l), lang: l, group: ctx.nav ? ctx.nav.id : 'pace-free', topic: null,
+      priority: 'normal', prepareTimeout: 1800, maxAge: Math.max(1500, Math.min(12000, eta - 400)), ttl: 60000,
+      isValid: ctx.nav ? () => S.nav === ctx.nav && rallyOn(ctx.nav) && ctx.nav.progress.along < call.at - 3 : () => !S.nav && freePaceOn(),
+    });
+  },
+  prefetch: (call) => { if (S.voice) speaker.prefetch({ lang: voiceLang(), text: callText(call, voiceLang()) }); },
+});
+const rallyOn = (nav) => !!(S.rally && nav && nav.mode === 'car' && nav.route.mode === 'car');
+const freePaceOn = () => S.rally && S.rallyFree && S.drive && S.voice;
+let paceShown = false;
+
+// Driving without a route: follow the road you are on.
+function paceFree() {
+  if (S.nav) return;
+  if (!freePaceOn() || !S.here || S.course === null || !(S.speed > 3)) {
+    if (paceShown) { rally.reset(); renderPaceStrip(); }
+    return;
+  }
+  rally.free(limits.roads(S.here), S.here, S.course, S.speed);
+  renderPaceStrip(0);
+}
+
+// The strip under the banner (or the search bar) with the next notes.
+function renderPaceStrip(along = null) {
+  const el = $('pace-strip');
+  const show = along !== null && (S.nav ? rallyOn(S.nav) : freePaceOn());
+  const items = show ? rally.upcoming(along, 3) : [];
+  if (!items.length) { el.classList.add('hidden'); paceShown = show; return; }
+  paceShown = true;
+  el.classList.remove('hidden');
+  el.classList.toggle('free', !S.nav);
+  const html = items.map(({ note, dist }, i) => `<span class="pn${i ? '' : ' first'}${note.mods.caution ? ' caution' : ''}"><b>${escapeHtml(noteGlyph(note))}</b><span>${escapeHtml(noteShort(note).replace(/^[LR]\d? ?/, ''))}</span><small>${fmtDistance(dist, S.imperial)}</small></span>`).join('');
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+
+// Where along a route each point of a custom route lies (in order).
+function customAlongs(nav, points) {
+  const out = [];
+  let lo = 0;
+  for (const p of points) { const a = alongOf(nav.geometry, nav.cum, p, lo); out.push(a); lo = a; }
+  return out;
+}
+
+// Drive a custom route: from where you are to its first point if you are not there yet, then through
+// all of its points. Without a connection the route stored with it is used.
+async function startCustomRoute(rec) {
+  closeSheet();
+  if (!rec || !rec.points || rec.points.length < 2) return;
+  const pts = rec.points.slice();
+  const fromHere = S.here && distance(S.here, pts[0]) > 150;
+  toast(`Preparing ${rec.name}…`);
+  let route;
+  try {
+    route = await planVia('car', fromHere ? [S.here, ...pts] : pts);
+  } catch (e) {
+    const geom = customRoutes.decodeGeometry(rec.geometry);
+    if (geom.length < 2) { toast(`Could not calculate the route: ${e.message}`); return; }
+    route = customRoutes.offlineRoute(geom, rec.name);
+    toast('No connection to the router: driving the saved route without turn directions');
+  }
+  if (S.nav) { speaker.stop(); endNav(); }
+  S.place = { title: rec.name, subtitle: 'Custom route', kind: 'custom route', coord: pts[pts.length - 1] };
+  placeMarker.setLngLat(S.place.coord).addTo(map);
+  S.results = { car: [route] };
+  S.selected = { mode: 'car', alternative: 0 };
+  drawSelected(true);
+  S.pendingCustom = { id: rec.id, points: pts };
+  if (!S.rally) toast('Tip: switch on Rally pace notes (🏁) for co-driver calls on this route', null, 5000);
+  startNav();
+}
+
+const builder = createBuilder({
+  map, planVia, openSheet, closeSheet, toast, setOverlay, fmtDistance, imperial: () => S.imperial, escapeHtml,
+  onSave: (rec) => customRoutes.saveRoute(rec),
+  onDrive: (rec) => startCustomRoute(rec),
+});
+
+function paintRallyButton() {
+  const b = $('nav-rally');
+  if (!b) return;
+  const on = S.rally && S.nav && S.nav.mode === 'car';
+  b.classList.toggle('on', !!on);
+  b.classList.toggle('hidden', !S.nav || S.nav.mode !== 'car');
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+$('nav-rally').onclick = () => {
+  S.rally = !S.rally; store.set('rally', S.rally);
+  paintRallyButton();
+  if (!S.rally) { speaker.cancel((q) => String(q.id).startsWith('pn:')); renderPaceStrip(); }
+  toast(S.rally ? 'Rally pace notes on' : 'Rally pace notes off');
+  navKey = '';
+  if (S.nav && S.here) navUpdate();
+};
+
 // Banner while travelling by public transport: the street-by-street walking steps, or the vehicle to take.
 function transitBanner(n) {
   const route = n.route, now = Date.now();
@@ -1296,19 +1426,24 @@ function transitBanner(n) {
 function renderNavSteps(i = 0, extra = 0) {
   const n = S.nav, box = $('nav-steps');
   if (!n) return;
-  const key = `${n.mode}:${i}:${n.mode === 'transit' ? extra : ''}`;
+  const pace = rallyOn(n) ? rally.upcoming(n.progress.along, 12) : null;
+  const key = `${n.mode}:${i}:${n.mode === 'transit' ? extra : ''}:${S.rally}:${pace ? pace.map((x) => x.note.id).join(',') + Math.round(n.progress.along / 50) : ''}`;
   if (key === navKey) return;
   navKey = key;
   let html;
-  if (n.mode === 'transit') {
+  if (pace) {
+    html = `<h3>Pace notes</h3><ol class="walk-steps open pace-list">${pace.map(({ note, dist }) => `<li><span class="s-arrow">${escapeHtml(noteGlyph(note))}</span><span>${escapeHtml(noteShort(note))} <small>${fmtDistance(dist, S.imperial)}</small></span></li>`).join('') || '<li>No corners ahead</li>'}</ol>`;
+  } else if (n.mode === 'transit') {
     html = `<h3>Your trip</h3>${legsHtml(n.route, i)}`;
   } else {
     const rest = n.route.steps.slice(i + 1);
     html = `<h3>On your route</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>Coming up</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
   }
+  if (n.mode === 'car') html = `<div class="setting rally-row"><span>🏁 Rally pace notes</span>${switchBtn('navrally', S.rally, 'Rally pace notes')}</div>${html}`;
   const keep = box.scrollTop;
   box.innerHTML = html;
   box.scrollTop = keep;
+  box.querySelectorAll('[data-navrally]').forEach((b) => { b.onclick = () => $('nav-rally').onclick(); });
   const now = box.querySelector('.leg.now');
   if (now && n.mode === 'transit') now.scrollIntoView({ block: 'nearest' });
 }
@@ -1340,7 +1475,7 @@ async function navUpdate() {
   $('nav-time').textContent = fmtDuration(durLeft);
   $('nav-eta').textContent = fmtClock(new Date(Date.now() + durLeft * 1000));
 
-  if (left < 25 || distance(S.here, n.dest.coord) < 20) {
+  if (left < 25 || (distance(S.here, n.dest.coord) < 20 && (!n.custom || along > n.total * 0.8))) {
     speakPhrase('arrive', n, 'high');
     endNav(`You have arrived at ${n.dest.title}`);
     return;
@@ -1366,9 +1501,11 @@ async function navUpdate() {
     n.rerouting = true;
     $('nav-instr').textContent = 'Finding a new route…';
     try {
-      const routes = await planOne(n.mode, S.here, n.dest.coord);
+      const rest = n.custom ? n.custom.points.filter((p, k) => n.custom.along[k] > along + 30) : [];
+      const routes = rest.length ? [await planVia(n.mode, [S.here, ...rest])] : await planOne(n.mode, S.here, n.dest.coord);
       if (S.nav === n) {
-        S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest };
+        S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest, custom: n.custom ? { ...n.custom, points: rest } : null };
+        if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, rest);
         speaker.cancel((q) => q.group === n.id); // directions of the old route are no use any more
         setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(routes[0]) });
         setOverlay('wb-alt', EMPTY);
@@ -1391,6 +1528,14 @@ async function navUpdate() {
   $('nav-instr').textContent = stepText(next);
   $('nav-dist').classList.remove('long');
   if (S.navOpen) renderNavSteps(i, toNext);
+
+  // Rally pace notes: read from the road geometry ahead; they replace the normal turn directions
+  // unless both are wanted (Settings, Rally pace notes).
+  if (rallyOn(n)) {
+    if (!n.holdVoice) rally.route(n, along, S.speed);
+    renderPaceStrip(along);
+    if (!S.rallyTurns) return;
+  } else if (paceShown) renderPaceStrip();
 
   const marks = n.mode === 'car' ? [800, 250, 40] : [150, 30];
   const lastMark = marks[marks.length - 1];
@@ -1713,6 +1858,7 @@ const SETTINGS_PAGES = [
   { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `Drive mode ${S.drive ? 'on' : 'off'} · auto drive ${S.autoDrive ? 'on' : 'off'} · auto start ${S.autoStart ? 'on' : 'off'}` },
   { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${S.voice ? 'On' : 'Off'} · ${S.voiceLang === 'auto' ? 'automatic, ' : ''}${LANGS.find((l) => l.id === voiceLang()).name} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? 'natural voice' : 'phone voice'}` },
   { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${S.themeMode} · ${S.imperial ? 'mph' : 'km/h'}` },
+  { id: 'rally', icon: '🏁', title: 'Rally pace notes', sub: () => `${S.rally ? 'On' : 'Off'} · ${customRoutes.listRoutes().length} custom route${customRoutes.listRoutes().length === 1 ? '' : 's'}` },
   { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `Speed limit bar ${S.limitsOn ? 'on' : 'off'} · trap alerts ${S.alerts ? 'on' : 'off'}` },
   { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? `Saved: ${s.radiusKm} km` : 'Nothing saved'; } },
   { id: 'homescreen', icon: '📱', title: 'Home screen app', sub: () => `Solid status bar ${S.solidBar ? 'on' : 'off'} · icon ${S.homeIcon === 'match' ? 'follows the map style' : S.homeIcon}` },
@@ -1746,6 +1892,19 @@ function settingsPageHtml(page) {
     <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
     <div class="setting"><span>3D buildings</span>${switchBtn('3d', S.buildings3d, '3D buildings')}</div>
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>`;
+    case 'rally': return `
+    <div class="setting"><span>Rally pace notes</span>${switchBtn('rally', S.rally, 'Rally pace notes')}</div>
+    <p class="note">A rally co-driver for ordinary roads. In car navigation, the corners ahead are read from the road's real shape, graded 1 (slowest, hairpin-like) to 6 (fast, almost flat), with hairpins, square turns, chicanes, junctions, roundabouts, "tightens" and "opens", "long", caution and brake calls, and the distance to the next note: "Left 4 tightens 2 into right 3, 150". Calls come about 5 seconds before each corner, never twice and never over each other. Also on the 🏁 button while navigating.</p>
+    <div class="setting"><span>Also without a route (drive mode)</span>${switchBtn('rallyfree', S.rallyFree, 'Pace notes in drive mode without a route')}</div>
+    <p class="note">Follows the road you are on and calls its corners. At a junction without a clear way on, the notes stop at the junction ("T junction") until you have turned.</p>
+    <div class="setting"><span>Crests and dips</span>${switchBtn('rallycrests', S.rallyCrests, 'Crests and dips')}</div>
+    <p class="note">From terrain elevation data (Terrain Tiles on AWS Open Data, 10 to 30 m resolution), loaded for the next few kilometres. They are estimates: bridges, cuttings and forest can hide or fake a crest, so only clear ones are called.</p>
+    <div class="setting"><span>Keep the normal turn directions too</span>${switchBtn('rallyturns', S.rallyTurns, 'Keep the normal turn directions too')}</div>
+    <p class="note">Grades come from OpenStreetMap geometry, not a survey: where a corner is mapped with too few points the call says "maybe". Always drive to the conditions, the law and what you see.</p>
+    <h3>Custom routes</h3>
+    <div id="cr-list" class="lim-regions"></div>
+    <div class="row"><button class="btn small" id="cr-new">✏ Draw a route</button><button class="btn small" id="cr-import">📂 Import GPX</button></div>
+    <p class="note">Draw your own route by tapping points on the map, or import a GPX track. Driving it calculates the roads through your points again and gives it the same pace notes as any route. Stored on this phone.</p>`;
     case 'alerts': return `
     <div class="setting"><span>Speed limit bar</span>${switchBtn('limits', S.limitsOn, 'Speed limit bar')}</div>
     <div class="setting"><span>Speed trap alerts</span>${switchBtn('alerts', S.alerts, 'Speed trap alerts')}</div>
@@ -1824,8 +1983,53 @@ function renderSettings(page = S.setPage || 'home') {
   };
   if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
   if (page === 'offline') { renderOffline(); renderLimitRegions(); }
+  if (page === 'rally') renderCustomRoutes();
+  document.querySelectorAll('[data-rally]').forEach((b) => { b.onclick = () => { S.rally = b.dataset.rally === '1'; store.set('rally', S.rally); paintRallyButton(); if (!S.rally) { speaker.cancel((q) => String(q.id).startsWith('pn:')); renderPaceStrip(); } renderSettings(); }; });
+  document.querySelectorAll('[data-rallyfree]').forEach((b) => { b.onclick = () => { S.rallyFree = b.dataset.rallyfree === '1'; store.set('rallyFree', S.rallyFree); renderSettings(); }; });
+  document.querySelectorAll('[data-rallycrests]').forEach((b) => { b.onclick = () => { S.rallyCrests = b.dataset.rallycrests === '1'; store.set('rallyCrests', S.rallyCrests); renderSettings(); }; });
+  document.querySelectorAll('[data-rallyturns]').forEach((b) => { b.onclick = () => { S.rallyTurns = b.dataset.rallyturns === '1'; store.set('rallyTurns', S.rallyTurns); renderSettings(); }; });
   const vv = window.visualViewport;
   if ($('scr-info')) $('scr-info').textContent = `Screen: window ${window.innerWidth}×${window.innerHeight}, visual ${vv ? Math.round(vv.height) : '-'}, device ${screen.width}×${screen.height}, page ${getComputedStyle(document.documentElement).getPropertyValue('--app-h').trim() || '-'}, bottom inset ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim() || '-'}${navigator.standalone ? ', home-screen app' : ''}, compass ${compass.heading === null ? (compass.granted ? 'waiting' : 'not allowed yet') : Math.round(compass.heading) + '°'}`;
+}
+
+// The custom routes list on the Rally page: drive, edit, export as GPX, delete.
+function renderCustomRoutes() {
+  const box = $('cr-list');
+  if (!box) return;
+  const list = customRoutes.listRoutes();
+  box.innerHTML = list.length ? list.map((r) => `<div class="setting cr-row"><span><b>${escapeHtml(r.name)}</b><small>${r.points.length} points${r.distance ? ' · ' + fmtDistance(r.distance, S.imperial) : ''}</small></span>
+      <span class="cr-btns"><button class="btn small primary" data-crdrive="${r.id}">Drive</button><button class="btn small" data-credit="${r.id}">Edit</button><button class="btn small" data-crgpx="${r.id}" aria-label="Export GPX">GPX</button><button class="btn small" data-crdel="${r.id}" aria-label="Delete">✕</button></span></div>`).join('')
+    : '<p class="note">No custom routes yet.</p>';
+  box.querySelectorAll('[data-crdrive]').forEach((b) => { b.onclick = () => startCustomRoute(customRoutes.getRoute(b.dataset.crdrive)); });
+  box.querySelectorAll('[data-credit]').forEach((b) => { b.onclick = () => { closeSheet(); builder.open(customRoutes.getRoute(b.dataset.credit)); }; });
+  box.querySelectorAll('[data-crdel]').forEach((b) => { b.onclick = () => { const r = customRoutes.getRoute(b.dataset.crdel); if (r && confirm(`Delete "${r.name}"?`)) { customRoutes.deleteRoute(r.id); renderCustomRoutes(); } }; });
+  box.querySelectorAll('[data-crgpx]').forEach((b) => {
+    b.onclick = () => {
+      const r = customRoutes.getRoute(b.dataset.crgpx);
+      if (!r) return;
+      const geom = customRoutes.decodeGeometry(r.geometry);
+      const blob = new Blob([customRoutes.toGpx(r.name, geom.length > 1 ? geom : r.points)], { type: 'application/gpx+xml' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${r.name.replace(/[^\w\- ]+/g, '').trim() || 'route'}.gpx` });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    };
+  });
+  if ($('cr-new')) $('cr-new').onclick = () => { closeSheet(); builder.open(); };
+  if ($('cr-import')) $('cr-import').onclick = () => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.gpx,application/gpx+xml,application/xml,text/xml' });
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      try {
+        const { name, points } = customRoutes.parseGpx(await f.text());
+        if (points.length < 2) { toast('No track or route points found in that file'); return; }
+        closeSheet();
+        builder.open({ name: name || f.name.replace(/\.gpx$/i, ''), points });
+        toast(`Imported ${points.length} points, simplified to the shape of the track. Check the route, then Save.`, null, 6000);
+      } catch (e) { toast('Could not read that file: ' + e.message); }
+    };
+    input.click();
+  };
 }
 
 // "Natural voice": the voices of the current language, with download, use and remove.
