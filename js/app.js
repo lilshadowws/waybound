@@ -1855,7 +1855,7 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 const switchBtn = (attr, on, label, value = on ? '0' : '1') => `<button class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${escapeHtml(label)}" data-${attr}="${escapeHtml(String(value))}"><i></i></button>`;
 // Settings are a list of sections; each opens its own page.
 const SETTINGS_PAGES = [
-  { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `Drive mode ${S.drive ? 'on' : 'off'} · auto drive ${S.autoDrive ? 'on' : 'off'} · auto start ${S.autoStart ? 'on' : 'off'}` },
+  { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `Drive mode ${S.drive ? 'on' : 'off'} · auto drive ${S.autoDrive ? 'on' : 'off'} · auto start ${S.autoStart ? 'on' : 'off'} · pace notes ${S.rally ? 'on' : 'off'}` },
   { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${S.voice ? 'On' : 'Off'} · ${S.voiceLang === 'auto' ? 'automatic, ' : ''}${LANGS.find((l) => l.id === voiceLang()).name} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? 'natural voice' : 'phone voice'}` },
   { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${S.themeMode} · ${S.imperial ? 'mph' : 'km/h'}` },
   { id: 'rally', icon: '🏁', title: 'Rally pace notes', sub: () => `${S.rally ? 'On' : 'Off'} · ${customRoutes.listRoutes().length} custom route${customRoutes.listRoutes().length === 1 ? '' : 's'}` },
@@ -1873,7 +1873,9 @@ function settingsPageHtml(page) {
     <div class="setting"><span>Auto drive mode</span>${switchBtn('autodrive', S.autoDrive, 'Auto drive mode')}</div>
     <p class="note">When on, drive mode starts by itself once you hold about 15 km/h. When off, it only starts when you switch it on above.</p>
     <div class="setting"><span>Start the fastest route by itself</span>${switchBtn('autostart', S.autoStart, 'Start the fastest route by itself')}</div>
-    <p class="note">When you ask for directions while driving (drive mode on, or faster than about 15 km/h), the fastest car route starts after 15 seconds. Pick another route, tap Back or close the routes to cancel.</p>`;
+    <p class="note">When you ask for directions while driving (drive mode on, or faster than about 15 km/h), the fastest car route starts after 15 seconds. Pick another route, tap Back or close the routes to cancel.</p>
+    <div class="setting"><span>🏁 Rally pace notes</span>${switchBtn('rally', S.rally, 'Rally pace notes')}</div>
+    <p class="note">A rally co-driver reads the corners ahead ("left 4 tightens 2, 150") instead of the normal turn directions. The same switch as on the Rally pace notes page, which has more options and your custom routes.</p>`;
     case 'voice': return `
     <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
     <h3>Natural voice</h3>
