@@ -53,6 +53,7 @@ export function createNeural({
   makeWorker = () => new Worker(new URL('./worker.js', import.meta.url)),
   makeAudio = () => new Audio(),
   idleMs = 8 * 60 * 1000,
+  strongPhoneVoice = () => false, // (language family) -> the phone has a clearly natural voice for it
 } = {}) {
   const subs = new Set();
   const changed = () => subs.forEach((f) => { try { f(); } catch { /* ignore */ } });
@@ -61,9 +62,10 @@ export function createNeural({
 
   const supported = neuralSupported();
   let mode = get('mode', 'natural'); // 'natural' | 'system'
-  // Per language family: speak with the phone's own voice even when a downloaded one exists. German starts that way:
-  // the downloaded German voice sounded unnatural to listeners, and the phone's premium voices are made by far larger models.
-  const phoneFirst = (fam) => get('phone.' + fam, fam === 'de');
+  // Per language family: speak with the phone's own voice even when a downloaded one exists. Every language follows the same
+  // rule: if the phone has a premium, enhanced, Siri or network voice for it, that voice is used (those models are far larger
+  // than the downloadable ones); otherwise the downloaded natural voice. A choice made in the settings always wins.
+  const phoneFirst = (fam) => get('phone.' + fam, !!strongPhoneVoice(fam));
   let have = new Set(get('have', []));
   const progress = new Map(); // voice id -> { loaded, total }
   const errors = new Map();   // voice id -> message

@@ -193,8 +193,8 @@ export const THEMES = {
 
 // Order and grouping in the style menu.
 export const LOOK_GROUPS = [
-  { title: 'Classic', looks: ['block', 'normal', 'satellite'] },
-  { title: 'Game worlds', looks: ['la', 'souls', 'cyber', 'west', 'kart', 'lego', 'stellar'] },
+  { title: 'Game worlds', looks: ['block', 'la', 'souls', 'cyber', 'west', 'kart', 'lego', 'stellar'] },
+  { title: 'Classic', looks: ['normal', 'satellite'] },
 ];
 
 export const LOOKS = {

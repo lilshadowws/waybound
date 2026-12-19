@@ -1,11 +1,12 @@
 // Offline map: saves the map tiles, fonts and icons for an area on the phone
 // (Cache Storage, which the service worker serves from first), together with
-// the fixed speed cameras and the speed index tiles there (js/speedindex.js), so
+// the fixed speed cameras, the places (js/poi.js) and the speed index tiles there (js/speedindex.js), so
 // the map still draws, the cameras still warn and the limit still shows with a weak or no connection. Tiles you simply looked at are kept too,
 // by the service worker (sw.js); this saves a whole area on purpose.
 import { CONFIG } from './config.js';
 import * as hazards from './hazards.js';
 import * as speedIndex from './speedindex.js';
+import * as poi from './poi.js';
 
 export const SAVED_CACHE = 'wb-saved-tiles';
 const KEY = 'wb.offlineArea';
@@ -84,7 +85,12 @@ export async function saveArea(map, center, radiusKm, onProgress = () => {}, sig
   await hazards.loadOsm(center, { force: true, radiusKm: Math.min(60, radiusKm + 10) }); // the fixed cameras of that area
   const limitTiles = await speedIndex.saveArea(cache, center, radiusKm + 2, signal).catch(() => 0); // speed limits (Austria, Germany)
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  const saved = { center, radiusKm, t: Date.now(), tiles: urls.length - failed, limitTiles };
+  // Shops, restaurants, petrol stations and other places, anywhere in the world (js/poi.js).
+  const places = await poi.saveArea(center, radiusKm, { signal, onProgress: (d, t) => onProgress(d, t, 'places') }).catch((err) => {
+    if (err.name === 'AbortError') throw err;
+    return 0; // the map is still saved; places can be searched online
+  });
+  const saved = { center, radiusKm, t: Date.now(), tiles: urls.length - failed, limitTiles, places };
   localStorage.setItem(KEY, JSON.stringify(saved));
   return saved;
 }
@@ -92,6 +98,7 @@ export async function saveArea(map, center, radiusKm, onProgress = () => {}, sig
 export async function removeSaved() {
   await caches.delete(SAVED_CACHE);
   hazards.forgetSavedCameras();
+  await poi.forgetArea().catch(() => {});
   localStorage.removeItem(KEY);
 }
 
