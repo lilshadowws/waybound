@@ -1,6 +1,11 @@
 // The neural voices on offer: Piper voices (MIT licensed software) from the rhasspy/piper-voices collection.
-// Every one was checked to speak the navigation phrases of its language correctly (see tests/phonemes.test.mjs
-// and tests/neural.test.mjs). The first voice of a language is its default.
+// Every one was checked to speak the navigation phrases of its language correctly (see tests/phonemes.test.mjs)
+// and to be understood by a speech recogniser. The first voice of a language is its default.
+//
+// Quality tier: "medium" for every language. Piper's "high" models (English, German, Italian only) took 6 to 8
+// times as long to speak a sentence (real-time factor about 0.6 on one desktop core, against 0.09), which on a
+// phone means directions arriving late, so they are not offered. Where a phone has a Premium or Enhanced voice
+// for a language, that voice is used first instead (engine.js), the same rule for every language.
 
 const HOST = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/';
 
@@ -17,6 +22,7 @@ export const VOICES = [
   { id: 'de_DE-thorsten-medium', family: 'de', name: 'Thorsten', note: 'man', path: 'de/de_DE/thorsten/medium/de_DE-thorsten-medium', size: 63221984 },
   { id: 'de_DE-kerstin-medium', family: 'de', name: 'Kerstin', note: 'woman', path: 'de/de_DE/kerstin/medium/de_DE-kerstin-medium', size: 63221984 },
   { id: 'fr_FR-siwis-medium', family: 'fr', name: 'Siwis', note: 'woman', path: 'fr/fr_FR/siwis/medium/fr_FR-siwis-medium', size: 63221984 },
+  { id: 'fr_FR-tom-medium', family: 'fr', name: 'Tom', note: 'man', path: 'fr/fr_FR/tom/medium/fr_FR-tom-medium', size: 63511038 },
   { id: 'es_ES-davefx-medium', family: 'es', name: 'Davefx', note: 'man', path: 'es/es_ES/davefx/medium/es_ES-davefx-medium', size: 63221984 },
   { id: 'it_IT-paola-medium', family: 'it', name: 'Paola', note: 'woman', path: 'it/it_IT/paola/medium/it_IT-paola-medium', size: 63221984 },
   { id: 'nl_NL-pim-medium', family: 'nl', name: 'Pim', note: 'man', path: 'nl/nl_NL/pim/medium/nl_NL-pim-medium', size: 63221984 },
@@ -25,12 +31,14 @@ export const VOICES = [
   { id: 'pl_PL-gosia-medium', family: 'pl', name: 'Gosia', note: 'woman', path: 'pl/pl_PL/gosia/medium/pl_PL-gosia-medium', size: 63221984 },
   { id: 'pl_PL-mc_speech-medium', family: 'pl', name: 'MC Speech', note: 'man', path: 'pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium', size: 63221984 },
   { id: 'cs_CZ-jirka-medium', family: 'cs', name: 'Jirka', note: 'man', path: 'cs/cs_CZ/jirka/medium/cs_CZ-jirka-medium', size: 63221984 },
+  { id: 'cs_CZ-kasandra-medium', family: 'cs', name: 'Kasandra', note: 'woman', path: 'cs/cs_CZ/kasandra/medium/cs_CZ-kasandra-medium', size: 63511038 },
+  { id: 'pt_PT-tugão-medium', family: 'pt', name: 'Tugão', note: 'man', path: 'pt/pt_PT/tugão/medium/pt_PT-tugão-medium', size: 63221984 },
 ];
 
-// Voice language (from voice.js) -> the family of voices that speaks it. Portuguese has no neural voice yet.
+// Voice language (from voice.js) -> the family of voices that speaks it. Every language has one.
 const FAMILY = {
   'en-US': 'en-US', 'en-GB': 'en-GB', 'de-DE': 'de', 'fr-FR': 'fr',
-  'es-ES': 'es', 'it-IT': 'it', 'nl-NL': 'nl', 'pl-PL': 'pl', 'cs-CZ': 'cs',
+  'es-ES': 'es', 'it-IT': 'it', 'nl-NL': 'nl', 'pl-PL': 'pl', 'cs-CZ': 'cs', 'pt-PT': 'pt',
 };
 export const familyOf = (langId) => FAMILY[langId] || null;
 export const voicesOf = (family) => VOICES.filter((v) => v.family === family);

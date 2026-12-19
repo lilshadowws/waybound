@@ -2,7 +2,8 @@
 // downloaded, while one is still loading, or when it fails. Nothing here queues: the speaker does that.
 import { pickVoice, speechTag } from './voice.js';
 
-export function createSystemVoice() {
+// With a mixer, the page's audio session follows the speech (see ../audiomix.js).
+export function createSystemVoice({ mixer = null } = {}) {
   const ok = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
   let current = null;        // kept referenced while it speaks: Safari drops utterances nothing refers to
   let cancelledAt = 0;
@@ -12,7 +13,8 @@ export function createSystemVoice() {
     prepare(item) { return Promise.resolve({ text: item.text, lang: item.lang, duration: Math.max(1.5, item.text.length * 0.075) }); },
     play(clip, hooks) {
       let dead = false, timer = null;
-      const done = (fn, arg) => { if (dead) return; dead = true; if (current === u) current = null; fn(arg); };
+      const release = mixer ? mixer.hold() : () => {};
+      const done = (fn, arg) => { if (dead) return; dead = true; release(); if (current === u) current = null; fn(arg); };
       const tag = speechTag(clip.lang);
       const voice = pickVoice(tag, speechSynthesis.getVoices());
       const u = new SpeechSynthesisUtterance(clip.text);
@@ -28,6 +30,7 @@ export function createSystemVoice() {
       if (wait > 0) timer = setTimeout(go, wait); else go();
       return {
         stop() {
+          if (!dead) release();
           dead = true; clearTimeout(timer);
           u.onend = u.onerror = null;
           try { speechSynthesis.cancel(); cancelledAt = Date.now(); } catch { /* ignore */ }

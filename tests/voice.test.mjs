@@ -93,3 +93,25 @@ console.log('voice tests ok');
   assert.equal(pickVoice('de-DE', [mk('Anna (Compact)'), mk('Anna (Enhanced)')]).name, 'Anna (Enhanced)');
 }
 console.log('voice choice ok');
+
+// Premium phone voices: the same rule for every language, German gets no special treatment
+{
+  const { isPremiumVoice, hasPremiumVoice, stepSpeech } = await import('../js/voice.js');
+  const { createNeural } = await import('../js/neural/engine.js');
+  assert.ok(isPremiumVoice({ name: 'Amélie', voiceURI: 'com.apple.voice.premium.fr-FR.Amelie' }));
+  assert.ok(isPremiumVoice({ name: 'Joana (Enhanced)' }));
+  assert.ok(!isPremiumVoice({ name: 'Joana', voiceURI: 'com.apple.voice.compact.pt-PT.Joana' }));
+  const phone = [{ name: 'Anna', lang: 'de-DE', voiceURI: 'com.apple.voice.compact.de-DE.Anna' }, { name: 'Zosia (Premium)', lang: 'pl-PL' }];
+  assert.equal(hasPremiumVoice('de-DE', phone), false);
+  assert.equal(hasPremiumVoice('pl-PL', phone), true);
+  const mem = new Map();
+  const store = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, val) => mem.set(k, val) };
+  const neural = createNeural({ store, makeWorker: () => ({ postMessage() {}, terminate() {} }), phoneIsBetter: (fam) => fam === 'pl' });
+  assert.equal(neural.phoneFirst('de'), false, 'German: no premium phone voice, so the natural voice');
+  assert.equal(neural.phoneFirst('pl'), true, 'Polish: a premium phone voice, so it speaks');
+  neural.setPhoneFirst('pl', false);
+  assert.equal(neural.phoneFirst('pl'), false, 'your choice wins');
+  // English fork wording (was "keep keep right at the fork")
+  assert.equal(stepSpeech({ maneuver: { type: 'fork', modifier: 'slight right' }, name: '' }, 'en-US'), 'At the fork, keep right');
+}
+console.log('premium voices ok');

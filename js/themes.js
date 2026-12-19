@@ -191,10 +191,12 @@ export const THEMES = {
   }),
 };
 
-// Order and grouping in the style menu.
+// Order and grouping in the style menu. A look may sit in more than one group: the groups only list
+// ids, so Block (a game-inspired look that is also one of the original classics) is one look shown twice,
+// and both tiles select and highlight the same style. Classic comes last.
 export const LOOK_GROUPS = [
+  { title: 'Game worlds', looks: ['block', 'la', 'souls', 'cyber', 'west', 'kart', 'lego', 'stellar'] },
   { title: 'Classic', looks: ['block', 'normal', 'satellite'] },
-  { title: 'Game worlds', looks: ['la', 'souls', 'cyber', 'west', 'kart', 'lego', 'stellar'] },
 ];
 
 export const LOOKS = {

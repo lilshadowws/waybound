@@ -1,5 +1,6 @@
-// The neural voice for the speaker: owns the worker, the downloaded voices and the one <audio> element
-// that plays every spoken announcement.
+// The neural voice for the speaker: owns the worker and the downloaded voices. Announcements play
+// through the shared mixer (../audiomix.js) so they mix with music from other apps; an <audio> element
+// is only used where the browser has no Web Audio.
 import { VOICES, byId, defaultVoice, familyOf, urlsOf } from './catalog.js';
 
 const LEAD = 0.22;  // seconds of silence before the words: car speakers and Bluetooth need a moment to wake up
@@ -16,8 +17,8 @@ export const neuralSupported = () => typeof Worker !== 'undefined' && typeof Web
 const TARGET_RMS = 0.13; // about -18 dBFS, clearly audible over road noise with headroom left
 const softClip = (x) => { const a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.19 * Math.tanh((a - 0.8) / 0.19)); };
 
-// 16-bit mono WAV from sentences of float samples: rumble below 70 Hz removed, level matched,
-// a little silence in front and behind.
+// Sentences of float samples made ready to play: rumble below 70 Hz removed, level matched, a little
+// silence in front and behind. Gives the samples (for Web Audio) and the same audio as a 16-bit mono WAV.
 export function wavOf(parts, rate) {
   const lead = Math.round(LEAD * rate), tail = Math.round(TAIL * rate), pause = Math.round(PAUSE * rate);
   const a = Math.exp(-2 * Math.PI * 70 / rate); // one-pole high-pass
@@ -32,18 +33,20 @@ export function wavOf(parts, rate) {
   const rms = count ? Math.sqrt(sum / count) : 0;
   const gain = rms > 1e-5 ? Math.min(TARGET_RMS / rms, 30) : 1; // never boost silence-like noise by more than 30x
   const n = lead + clean.reduce((s, p) => s + p.length, 0) + pause * Math.max(0, clean.length - 1) + tail;
+  const pcm = new Float32Array(n);
+  let at = lead;
+  clean.forEach((p, k) => {
+    for (let i = 0; i < p.length; i++) pcm[at + i] = Math.max(-1, Math.min(1, softClip(p[i] * gain)));
+    at += p.length + (k < clean.length - 1 ? pause : 0);
+  });
   const buf = new ArrayBuffer(44 + n * 2);
   const v = new DataView(buf);
   const str = (o, s2) => { for (let i = 0; i < s2.length; i++) v.setUint8(o + i, s2.charCodeAt(i)); };
   str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true);
   v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
   v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
-  let o = 44 + lead * 2;
-  clean.forEach((p, k) => {
-    for (let i = 0; i < p.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, softClip(p[i] * gain))) * 32767, true);
-    if (k < clean.length - 1) o += pause * 2;
-  });
-  return { blob: new Blob([buf], { type: 'audio/wav' }), duration: n / rate };
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, pcm[i] * 32767, true);
+  return { blob: new Blob([buf], { type: 'audio/wav' }), duration: n / rate, pcm, rate };
 }
 
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
@@ -52,6 +55,8 @@ export function createNeural({
   store = globalThis.localStorage,
   makeWorker = () => new Worker(new URL('./worker.js', import.meta.url)),
   makeAudio = () => new Audio(),
+  mixer = null, // ../audiomix.js; without it (or without Web Audio) an <audio> element plays
+  phoneIsBetter = () => false, // family -> does the phone have a premium voice for it (see voice.js)
   idleMs = 8 * 60 * 1000,
 } = {}) {
   const subs = new Set();
@@ -61,9 +66,10 @@ export function createNeural({
 
   const supported = neuralSupported();
   let mode = get('mode', 'natural'); // 'natural' | 'system'
-  // Per language family: speak with the phone's own voice even when a downloaded one exists. German starts that way:
-  // the downloaded German voice sounded unnatural to listeners, and the phone's premium voices are made by far larger models.
-  const phoneFirst = (fam) => get('phone.' + fam, fam === 'de');
+  // Per language family: speak with the phone's own voice even when a downloaded one exists. Until you choose, the
+  // same rule holds for every language: the phone's voice when it has a Premium or Enhanced one for the language
+  // (made by far larger models than a voice that runs in a web page), otherwise the natural voice.
+  const phoneFirst = (fam) => { const v = get('phone.' + fam, null); return v === null ? !!phoneIsBetter(fam) : !!v; };
   let have = new Set(get('have', []));
   const progress = new Map(); // voice id -> { loaded, total }
   const errors = new Map();   // voice id -> message
@@ -212,7 +218,8 @@ export function createNeural({
       await warm(langId);
       if (loadedId !== v.id) throw new Error(errors.get(v.id) || 'voice not ready');
       const r = await ask({ op: 'synth', voice: voiceMsg(v), text });
-      const { blob, duration } = wavOf(r.parts, r.rate);
+      const { blob, duration, pcm, rate } = wavOf(r.parts, r.rate);
+      if (useMixer()) return { pcm, rate, duration, key, ms: r.ms };
       const url = URL.createObjectURL(blob);
       urls.set(key, url);
       return { url, duration, key, ms: r.ms };
@@ -224,16 +231,29 @@ export function createNeural({
   }
 
   // ---- audio ----------------------------------------------------------------------------
-  const audio = makeAudio();
-  audio.preload = 'auto';
-  audio.setAttribute?.('playsinline', '');
+  // With the mixer, nothing here ever touches a media element: a media element would claim the phone's
+  // audio for itself and pause the music of other apps.
+  const useMixer = () => !!(mixer && mixer.supported);
+  let audio = null;
+  const audioEl = () => {
+    if (audio) return audio;
+    audio = makeAudio();
+    audio.preload = 'auto';
+    audio.setAttribute?.('playsinline', '');
+    return audio;
+  };
   let unlocked = false;
-  // Browsers only let a page play sound after a tap. Playing a silent clip once on a tap unlocks this
-  // audio element for good, and every later announcement can use it.
+  // Browsers only let a page play sound after a tap. With the mixer, the tap starts its audio context
+  // (silently). Without it, playing a silent clip once on a tap unlocks the audio element for good.
   let unlocking = null;
   function unlock() {
     if (unlocked) return Promise.resolve(true);
     if (unlocking) return unlocking;
+    if (useMixer()) {
+      unlocking = mixer.unlock().then((ok) => { unlocked = ok; unlocking = null; if (ok) changed(); return ok; }, () => { unlocking = null; return false; });
+      return unlocking;
+    }
+    const audio = audioEl();
     unlocking = new Promise((resolve) => {
       try {
         audio.src = SILENT_WAV;
@@ -252,6 +272,9 @@ export function createNeural({
     prepare(item) { return render(item.lang, item.text); },
     prefetch(item) { return render(item.lang, item.text); },
     play(clip, hooks) {
+      if (clip.pcm && useMixer()) return mixer.play(clip.pcm, clip.rate, hooks);
+      if (!clip.url) { const { blob } = wavOf([clip.pcm], clip.rate); clip.url = URL.createObjectURL(blob); urls.set(clip.key, clip.url); }
+      const audio = audioEl();
       let dead = false;
       const done = (fn, arg) => { if (dead) return; dead = true; audio.onended = audio.onerror = null; fn(arg); };
       playingUrl = clip.url;

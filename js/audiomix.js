@@ -1,0 +1,146 @@
+// Every sound Waybound makes (spoken directions and the speed trap chime) plays on top of whatever else
+// is playing on the phone: music in Spotify, Apple Music or any other app keeps going.
+//
+// How:
+//  - Sounds go through one Web Audio context, never an <audio> element. Browsers treat a media element
+//    as music playback of its own: iOS Safari then gives the page an exclusive audio session, which
+//    pauses other apps, and Chrome on Android takes full audio focus for clips longer than a few
+//    seconds, which pauses them too. Web Audio has neither effect (its default session type is ambient).
+//  - Where the Audio Session API exists (Safari 16.4 and later), the page says so explicitly: "ambient"
+//    while quiet, so opening and using the app never interrupts anything, and "transient" while a sound
+//    plays, the type meant for short sounds on top of other audio (the system may duck music under it).
+//    Both types mix; neither may pause another app.
+//  - Nothing plays at all until the first tap (browsers require it), and opening the app plays nothing.
+//  - The context is suspended again after a while without sound, so the page does not hold the audio
+//    hardware between announcements.
+//  - Two sounds never overlap: a new one starts after the one already scheduled has finished.
+
+export const SESSION = { idle: 'ambient', active: 'transient' };
+
+// The speed trap chime: two soft bell-like notes going down (E5, then C5), sine tones with a little of
+// their second and third harmonic so they still carry on small phone speakers and over music, a gentle
+// attack and a natural decay. The old alert was two 1 kHz square-wave beeps at half scale: harsh, high
+// and loud. This peaks far lower, sits an octave lower in brightness and has no sharp edges.
+export const CHIME = {
+  notes: [{ f: 659.25, at: 0 }, { f: 523.25, at: 0.24 }],
+  partials: [[1, 1], [2, 0.18], [3, 0.06]], // harmonic, relative level
+  attack: 0.012,
+  decay: 0.16,   // time constant of the exponential decay, seconds
+  length: 0.55,  // per note, seconds
+  peak: 0.2,     // linear, of full scale
+};
+
+export function chimeSamples(rate = 44100, c = CHIME) {
+  const n = Math.ceil((c.notes[c.notes.length - 1].at + c.length) * rate);
+  const out = new Float32Array(n);
+  const norm = c.partials.reduce((s, [, a]) => s + a, 0);
+  for (const note of c.notes) {
+    const start = Math.round(note.at * rate), len = Math.round(c.length * rate);
+    for (let i = 0; i < len && start + i < n; i++) {
+      const t = i / rate;
+      const env = Math.min(1, t / c.attack) * Math.exp(-Math.max(0, t - c.attack) / c.decay)
+        * Math.min(1, (len - i) / (0.03 * rate)); // fade the tail to exact silence
+      let s = 0;
+      for (const [h, a] of c.partials) s += a * Math.sin(2 * Math.PI * note.f * h * t);
+      out[start + i] += (s / norm) * env * c.peak;
+    }
+  }
+  return out;
+}
+
+export function createMixer({
+  win = globalThis,
+  idleMs = 20000,  // suspend the context after this long without sound
+  restMs = 400,    // back to the ambient session type this long after the last sound
+} = {}) {
+  const Ctx = win.AudioContext || win.webkitAudioContext;
+  const session = win.navigator && win.navigator.audioSession;
+  let ctx = null, active = 0, idleTimer = null, restTimer = null, busyUntil = 0, chimeBuf = null;
+
+  const setSession = (type) => { try { if (session && session.type !== type) session.type = type; } catch { /* unsupported type */ } };
+  setSession(SESSION.idle); // before anything can make a sound: never take over other apps' audio
+
+  function context() {
+    if (ctx || !Ctx) return ctx;
+    try { ctx = new Ctx({ latencyHint: 'playback' }); } catch { try { ctx = new Ctx(); } catch { ctx = null; } }
+    return ctx;
+  }
+  const resume = () => (ctx && ctx.state !== 'running' && ctx.state !== 'closed' ? Promise.resolve(ctx.resume()).catch(() => {}) : Promise.resolve());
+
+  // Call from a tap. Creating and resuming an audio context plays nothing and pauses nothing.
+  function unlock() {
+    const c = context();
+    if (!c) return Promise.resolve(false);
+    return resume().then(() => { scheduleIdle(); return c.state === 'running'; });
+  }
+
+  function scheduleIdle() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (!active && ctx && ctx.state === 'running') Promise.resolve(ctx.suspend()).catch(() => {}); }, idleMs);
+  }
+  function begin() {
+    active++;
+    clearTimeout(restTimer); clearTimeout(idleTimer);
+    setSession(SESSION.active);
+    return resume();
+  }
+  function end() {
+    active = Math.max(0, active - 1);
+    if (active) return;
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => { if (!active) setSession(SESSION.idle); }, restMs);
+    scheduleIdle();
+  }
+
+  // Play mono float samples. hooks: { onEnd, onError }. Returns { stop() }.
+  function play(samples, rate, hooks = {}, { gain = 1 } = {}) {
+    let dead = false, src = null;
+    const finish = (fn, arg) => { if (dead) return; dead = true; end(); fn && fn(arg); };
+    if (!context()) { setTimeout(() => finish(hooks.onError, new Error('no audio')), 0); return { stop() { dead = true; } }; }
+    begin().then(() => {
+      if (dead) return;
+      try {
+        if (ctx.state !== 'running') throw new Error('audio is locked');
+        const buf = ctx.createBuffer(1, Math.max(1, samples.length), rate);
+        buf.getChannelData(0).set(samples);
+        src = ctx.createBufferSource();
+        src.buffer = buf;
+        let out = src;
+        if (gain !== 1) { const g = ctx.createGain(); g.gain.value = gain; src.connect(g); out = g; }
+        out.connect(ctx.destination);
+        const at = Math.max(ctx.currentTime + 0.01, busyUntil);
+        busyUntil = at + buf.duration;
+        src.onended = () => finish(hooks.onEnd);
+        src.start(at);
+      } catch (e) { finish(hooks.onError, e); }
+    });
+    return {
+      stop() {
+        if (dead) return;
+        dead = true;
+        if (src) { src.onended = null; try { src.stop(); } catch { /* not started */ } }
+        if (ctx) busyUntil = Math.min(busyUntil, ctx.currentTime);
+        end();
+      },
+    };
+  }
+
+  function chime() {
+    const c = context();
+    if (!c || c.state === 'closed') return false;
+    if (!chimeBuf || chimeBuf.rate !== c.sampleRate) chimeBuf = { rate: c.sampleRate, samples: chimeSamples(c.sampleRate) };
+    play(chimeBuf.samples, chimeBuf.rate);
+    return true;
+  }
+
+  // Wrap a sound that is not ours to schedule (the phone's own speech) so the session type follows it.
+  const hold = () => { begin(); let done = false; return () => { if (!done) { done = true; end(); } }; };
+
+  return {
+    supported: !!Ctx,
+    unlock, play, chime, hold,
+    get unlocked() { return !!ctx && ctx.state === 'running'; },
+    get ready() { return !!ctx && ctx.state !== 'closed'; },
+    state: () => ({ ctx: ctx ? ctx.state : 'none', active, session: session ? session.type : null }),
+  };
+}

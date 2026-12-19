@@ -16,7 +16,7 @@ const EN = {
   onto: ' onto {n}', on: ' on {n}',
   depart: 'Head out', arrive: 'You have arrived', round: 'Enter the roundabout',
   roundExit: 'At the roundabout, take the {o} exit', exitRound: 'Exit the roundabout',
-  merge: 'Merge', ramp: 'Take the ramp', offramp: 'Take the exit', fork: 'Keep {k} at the fork',
+  merge: 'Merge', ramp: 'Take the ramp', offramp: 'Take the exit', fork: 'At the fork, {k}',
   endroad: 'At the end of the road, {t}', cont: 'Continue', in: 'In {d}, {t}', updated: 'Route updated',
   ord: ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'],
   unit: { m: (n) => (n === 1 ? 'meter' : 'meters'), km: (n) => (n === 1 ? 'kilometer' : 'kilometers'), ft: () => 'feet', mi: (n) => (n === 1 ? 'mile' : 'miles') },
@@ -266,6 +266,14 @@ export const speechTag = (lang) => (byId(lang) || LANGS[0]).speech;
 const BAD_VOICE = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|organ|pipe organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|grandma|grandpa)\b/i;
 // Natural-sounding ones: Siri, premium and enhanced voices, and the well-known standard voices.
 const GOOD_VOICE = /siri|premium|enhanced|neural|natural|samantha|daniel|karen|moira|serena|anna|petra|markus|helena|thomas|amelie|audrey|alice|luca|monica|paulina|joana|ellen|claire|zuzana|zosia|ewa|milena/i;
+
+// A phone voice in the top class: Apple's Premium and Enhanced voices, and voices the system calls neural
+// or natural. These come from much larger models than any voice that can run inside a web page, so where
+// the phone has one for a language, it is the best voice for that language. The rule is the same for
+// every language.
+const PREMIUM = /premium|enhanced|neural|natural|wavenet/i;
+export const isPremiumVoice = (v) => !!v && PREMIUM.test(String(v.name || '') + ' ' + String(v.voiceURI || '')) && !BAD_VOICE.test(String(v.name || ''));
+export const hasPremiumVoice = (tag, voices) => isPremiumVoice(pickVoice(tag, voices));
 
 // The best installed voice for a language tag: same region first, then the same language (Swiss and
 // Austrian German fall back to German). Joke voices are never used; natural ones and voices that run
