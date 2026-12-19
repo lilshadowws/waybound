@@ -75,8 +75,9 @@ export function createRally({ speak = () => {}, prefetch = () => {}, elevation =
       let notes = [];
       try { notes = buildNotes({ coords: ra.coords, cum: ra.cum, elevation: useElev ? elevation.at : null }).notes; } catch (e) { console.warn('Pace notes failed:', e); }
       // a corner running into the end of what is known may be longer or tighter: wait until it is complete
-      notes = notes.filter((n) => ra.end === 'deadend' || n.end < total - 30);
-      if (ra.end === 'tjunction' || ra.end === 'deadend') {
+      // (a road that seems to end may only leave the roads loaded so far, so a dead end is not called)
+      notes = notes.filter((n) => n.end < total - 30);
+      if (ra.end === 'tjunction') {
         notes.push({ id: 'end', kind: 'tjunction', dir: null, grade: 1, start: Math.max(0, total - 5), end: total, pos: ra.coords[ra.coords.length - 1], mods: {} });
       }
       free = { at: t, notes, total, coords: ra.coords };

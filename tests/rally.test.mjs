@@ -351,4 +351,22 @@ assert.equal(roundDistance(63), 70);
   assert.ok(Number.isFinite(el.at([13.0, 47.3])));
 }
 
+// ---- the speech queue: a pace call that the natural voice cannot prepare in time goes to the phone voice sooner
+{
+  const { createSpeaker } = await import('../js/speaker.js');
+  let t = 0; const list = [];
+  const timers = { set: (fn, ms) => { list.push({ at: t + ms, fn }); return list.length; }, clear: (id) => { if (list[id - 1]) list[id - 1].fn = () => {}; } };
+  const run = async (ms) => { t += ms; for (const x of list) if (x.at <= t && x.fn) { const f = x.fn; x.fn = null; f(); } for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const events = [];
+  const slow = { available: () => true, prepare: () => new Promise(() => {}), play: () => ({ stop() {} }) };
+  const quick = { available: () => true, prepare: (it) => Promise.resolve({ text: it.text, duration: 1 }), play: () => ({ stop() {} }) };
+  const sp = createSpeaker({ engine: slow, fallback: quick, now: () => t, timers, prepareTimeout: 4000, onEvent: (e) => events.push(e) });
+  sp.say({ id: 'pn:1', text: 'Left 4.', prepareTimeout: 1800 });
+  await run(1900);
+  assert.ok(events.some((e) => e.type === 'fallback' && e.id === 'pn:1'), 'pace call fell back after 1.8 s');
+  sp.say({ id: 'turn:1', text: 'Turn left.' });
+  await run(1900);
+  assert.ok(!events.some((e) => e.type === 'fallback' && e.id === 'turn:1'), 'a normal sentence still waits for the natural voice');
+}
+
 console.log('rally tests passed');

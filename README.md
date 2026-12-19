@@ -16,6 +16,7 @@ It opens in a **block look** inspired by blocky voxel games (grass, water and pl
 | 6. Roads, buildings and places shown accurately | ✅ OpenStreetMap data: roads by class, building footprints with real heights in 3D, parks, water, land use, shops, restaurants and other places with icons, house numbers. |
 | 7. Shortest way to your destination by any transport | ✅ Car, public transport, bike and walking are calculated at the same time and listed fastest first. Public transport shows lines, times and changes. |
 | Speed trap alerts, like Waze | ✅ Tap **Report** to mark police, a mobile speed camera or a fixed camera where you are. Everyone on Waybound nearby sees it live. While driving you get a banner, a beep and a spoken warning about 30 seconds ahead (or anything on your route). After passing a report you're asked "Still there?". Reports expire 2 hours after the last confirmation, or sooner when people vote them gone. Fixed cameras mapped in OpenStreetMap are shown too. Both can be turned off in Settings. |
+| Rally pace notes | ✅ A rally co-driver for ordinary roads (Settings → Rally pace notes, the 🏁 switch on the route list, or the 🏁 button / ▲ panel while navigating). See [Rally pace notes](#rally-pace-notes) below. |
 | 8. Friends by username, see where they are, parties with a shared destination | ✅ Sign in with Google (Apple optional, email as backup), pick a username, add friends by username, see them live on the map with their trails, start a party at a destination, invite by code or link, and route everyone there. Needs a one-time Firebase setup (below). |
 
 ## Stack
@@ -28,6 +29,7 @@ It opens in a **block look** inspired by blocky voxel games (grass, water and pl
 - **Speed limits**: OpenStreetMap `maxspeed` tags via Overpass, plus a static index of Austria and Germany built monthly from [Geofabrik](https://download.geofabrik.de/) extracts and the Austrian authorities' [GIP](https://www.gip.gv.at/) data (CC BY 4.0), served with the app and saved with an offline area. See `tools/speed-index/README.md`.
 - **Fixed speed cameras**: OpenStreetMap `highway=speed_camera` points via the [Overpass API](https://overpass-api.de/), cached for a week per area. Coverage depends on local mappers: good in much of Austria and Germany, patchy elsewhere.
 - **Spoken directions**: natural neural voices that run on the phone itself, no account and no API key. [Piper](https://github.com/rhasspy/piper) voice models (MIT; each voice has its own licence on its model card) run through [ONNX Runtime Web](https://onnxruntime.ai/) (MIT) in a Web Worker, with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) turning text into phonemes. The engine (`vendor/ort`, `vendor/piper`, about 13 MB) is served with the app; a voice (about 63 MB) is downloaded once from the [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) collection on Hugging Face, stored in the browser's Cache Storage, and works offline afterwards. Languages: English (US, UK), German, French, Spanish, Italian, Dutch, Polish, Czech. German speaks with the phone's own best voice by default (Settings → Voice and language can switch it); the phone voice picker prefers Premium and Enhanced voices. Until a voice is downloaded, or if it fails, the phone's own `speechSynthesis` voice speaks. Street names are spoken-form expanded (`js/names.js`: abbreviations, road numbers, German articles) and every sentence ends with a full stop for a natural falling tone; the audio is loudness-matched (RMS) with a 70 Hz high-pass and a soft limiter. All sentences go through one queue (`js/speaker.js`) with ids, priorities and stale checks. `js/neural/phonemes.js` adapts the phonemes of the shipped eSpeak build to what the newer Piper voices were trained on; `tests/phonemes.test.mjs` pins that against reference output.
+- **Rally pace notes**: corners from the route's OpenStreetMap geometry (as returned by OSRM), junctions and roundabouts from the OSRM steps, crests and dips from the free [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data (Terrarium PNG, no key; SRTM, national terrain models and others, see their attribution), and for driving without a route the OSM roads already loaded for the speed limit. All in `js/rally/`.
 - **Friends and parties**: [Firebase](https://firebase.google.com/) Authentication (Google sign-in) and Realtime Database, on the free Spark plan. Firebase SDK bundled in `vendor/firebase/`.
 
 These free community services are fine for personal use and testing. If Waybound grows to many users, switch to paid or self-hosted equivalents; every URL lives in `js/config.js`.
@@ -57,6 +59,9 @@ js/hazicons.js        speed camera and police icons per look
 js/routing.js         all transport modes, turn instructions
 js/search.js          place search
 js/social.js          sign-in, friends, live locations, parties (Firebase)
+js/rally/             rally pace notes: geometry, analyze (corners, grades, junctions, crests),
+                      caller (timing, chaining, no repeats), phrases (10 languages), elevation,
+                      roadahead (no route), routes + builder (custom routes, GPX), session (glue)
 js/geo.js             distance, polyline, sun position, formatting
 js/config.js          service URLs and Firebase config
 firebase/database.rules.json   who may read and write what
@@ -64,6 +69,23 @@ sw.js, manifest.webmanifest, icons/   installable app
 ```
 
 Run locally with any static server, for example `python3 -m http.server` in this folder, then open http://localhost:8000. Location needs `https` or `localhost`.
+
+## Rally pace notes
+
+Switch on under **Settings → Rally pace notes** (or the 🏁 switch in the route list). In car navigation the normal turn directions are replaced by co-driver calls (keep both with "Keep the normal turn directions too"):
+
+- **Corners** graded by their tightest radius over 20 m: 1 (< 20 m, slowest) to 6 (< 250 m, fastest); one grade faster when the corner turns less than 35 degrees. **Hairpin** (135 degrees or more, under 25 m), **square** (a right angle, under 18 m), **kink**, **chicane**, **tightens 2** / **opens 4**, **long** / **very long**, **caution** (a slow corner after 250 m or more of fast road) and **brake** (you approach a slow corner much faster than about 3 m/s² of cornering allows).
+- **Junctions** ("junction, left square", "T junction, right 2"), **roundabouts** with the exit, **keep left / exit right** at forks and ramps, from the route's steps.
+- **Crests and dips** ("left 4 over crest", "big crest") from terrain elevation for the next 8 km, only where the change of gradient is clear and the slopes are plausible for a road (bridges and cuttings are skipped).
+- **Distance** to the next note, in rally metres: "Left 3 tightens 2 into right 4, 150."
+
+Calls come about 5 seconds before each corner at your current speed (at least 70 m, at most 450 m ahead). Corners closer together than about 40 m or 2.5 seconds are read as one call ("into", "and"), at most three. Each note is read once: what was read is remembered by its place on the map, so a re-route or a re-analysis does not repeat it, while the next lap of a loop does get it again. A note you are already at is dropped rather than read late. Every call goes through the same speech queue as the other announcements (`js/speaker.js`), so calls never overlap or cut each other off and play alongside music like the other announcements; a call the natural voice cannot render within 1.8 s is spoken by the phone's voice.
+
+**Custom routes** (Settings → Rally pace notes → Custom routes): draw one by tapping points on the map (drag to move, "Back to start" for a loop), or import a GPX track (simplified to at most 25 shape points). Driving one calculates the roads through its points again, so it gets the same analysis as any route; re-routes go through the points not yet passed; the last calculated geometry is stored and used when the router cannot be reached. Routes can be exported as GPX.
+
+**Without a route**, in drive mode, the road you are on is followed through the OpenStreetMap roads loaded for the speed limit (about 700 m around you): the same road, or the road that clearly continues it. At a T junction the notes stop with "T junction" until you have turned.
+
+**Limits of the data**: grades come from mapped geometry, not a survey. Where a corner is drawn with too few points the call says "maybe". OSRM's geometry has no surface, width, bridge or tunnel information, so "gravel", "narrows" or "over bridge" are not called; those would need an extra OSM lookup (Overpass) along the route, which the module structure (`analyze.js` adds notes from any source) is ready for. Elevation tiles are 10 to 30 m terrain models, so crests over short bumps are missed and forest canopy in SRTM areas can shift them.
 
 ## Set up friends and parties
 

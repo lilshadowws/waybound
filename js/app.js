@@ -1290,6 +1290,7 @@ $('nav-rally').onclick = () => {
   paintRallyButton();
   if (!S.rally) { speaker.cancel((q) => String(q.id).startsWith('pn:')); renderPaceStrip(); }
   toast(S.rally ? 'Rally pace notes on' : 'Rally pace notes off');
+  navKey = '';
   if (S.nav && S.here) navUpdate();
 };
 
@@ -1340,7 +1341,7 @@ function renderNavSteps(i = 0, extra = 0) {
   const n = S.nav, box = $('nav-steps');
   if (!n) return;
   const pace = rallyOn(n) ? rally.upcoming(n.progress.along, 12) : null;
-  const key = `${n.mode}:${i}:${n.mode === 'transit' ? extra : ''}:${pace ? pace.map((x) => x.note.id).join(',') + Math.round(n.progress.along / 50) : ''}`;
+  const key = `${n.mode}:${i}:${n.mode === 'transit' ? extra : ''}:${S.rally}:${pace ? pace.map((x) => x.note.id).join(',') + Math.round(n.progress.along / 50) : ''}`;
   if (key === navKey) return;
   navKey = key;
   let html;
@@ -1352,9 +1353,11 @@ function renderNavSteps(i = 0, extra = 0) {
     const rest = n.route.steps.slice(i + 1);
     html = `<h3>Coming up</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
   }
+  if (n.mode === 'car') html = `<div class="setting rally-row"><span>🏁 Rally pace notes</span>${switchBtn('navrally', S.rally, 'Rally pace notes')}</div>${html}`;
   const keep = box.scrollTop;
   box.innerHTML = html;
   box.scrollTop = keep;
+  box.querySelectorAll('[data-navrally]').forEach((b) => { b.onclick = () => $('nav-rally').onclick(); });
   const now = box.querySelector('.leg.now');
   if (now && n.mode === 'transit') now.scrollIntoView({ block: 'nearest' });
 }

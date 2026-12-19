@@ -586,3 +586,5 @@ body.block .pace-strip .pn { border-radius: 0; }
   .pace-strip { right: calc(8px + var(--safe-right)); }
   .pace-strip .pn:nth-child(3) { display: none; }
 }
+/* On narrow phones the footer has no room for a fourth button: the switch is in the ▲ panel instead. */
+@media (max-width: 479px) { .nav-rally { display: none; } }
