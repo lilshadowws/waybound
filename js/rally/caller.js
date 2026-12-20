@@ -3,8 +3,10 @@
 // The caller gets the notes of the road ahead (with positions in metres along it) and, on every
 // position fix, where you are and how fast you go. It decides when each note is read:
 //
-//  - early enough to act on: about 5 seconds before the corner (plus the time it takes to say it),
-//    never less than 70 m and never more than 450 m ahead;
+//  - early enough to act on: the call is timed with the speed you drive at that moment, so that it
+//    has been said in full about 5 seconds before the corner. The time it takes to say the call
+//    (estimated from what it says) and to get its audio going is added, so a long call at 130 km/h
+//    starts further out than a short one at 50 km/h; never less than 70 m and never more than 450 m ahead;
 //  - never twice: a note that was read is remembered by where it is on the map, so a new plan of the
 //    same road (after a re-route, or when elevation data arrives) does not read it again;
 //  - never too late: a note you are already at is dropped instead of being read behind you;
@@ -20,9 +22,23 @@ import { distance } from '../geo.js';
 export const LEAD_TIME = 5;      // seconds before the corner
 export const MIN_LEAD = 70;      // metres
 export const MAX_LEAD = 450;     // metres
-const SPEECH_ALLOWANCE = 25;     // metres for saying it
+const START_DELAY = 0.6;         // seconds from the decision to the first word (audio start, silence in front)
 const COMFORT_LAT = 3;           // m/s², comfortable on a public road
 const DISTANCES = [50, 70, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000];
+
+// Roughly how long a call takes to say, in seconds: each note about 0.8 s, more for what changes in
+// it, and the distance at the end. Errs on the long side, so a call is early rather than late.
+export function talkTime(group, distAfter = null, brake = false) {
+  let t = 0;
+  for (const { note, link } of group) {
+    t += 0.8 + (link ? 0.25 : 0);
+    const m = note.mods || {};
+    for (const k of Object.keys(m)) if (m[k]) t += 0.4;
+  }
+  if (distAfter) t += 0.5;
+  if (brake) t += 0.4;
+  return t;
+}
 
 export const roundDistance = (m) => {
   let best = DISTANCES[0];
@@ -66,11 +82,11 @@ export function createCaller({ memory = createMemory(), leadTime = LEAD_TIME, mi
   let skipped = new Set(); // too late, or read: ids within this plan
 
   const done = (n) => skipped.has(n.id) || memory.has(n, plan.id);
-  const leadFor = (speed) => Math.max(minLead, Math.min(maxLead, Math.max(speed || 0, 0) * leadTime + SPEECH_ALLOWANCE));
+  // Metres ahead at which a call that takes `talk` seconds to say must start, at this speed.
+  const leadFor = (speed, talk = 1) => Math.max(minLead, Math.min(maxLead, Math.max(speed || 0, 0) * (leadTime + START_DELAY + talk)));
 
   function build(along, speed, mark, ahead = 0) {
     const v = Math.max(speed || 0, 5);
-    const lead = leadFor(speed);
     const tooLate = Math.max(10, v * 1.2);
     const notes = plan.notes;
     let i = 0;
@@ -81,7 +97,7 @@ export function createCaller({ memory = createMemory(), leadTime = LEAD_TIME, mi
       break;
     }
     const first = notes[i];
-    if (!first || first.start - along > lead + ahead) return null;
+    if (!first || first.start - along > maxLead + ahead) return null;
     const group = [{ note: first, link: null }];
     let last = first, k = i + 1;
     for (; k < notes.length && group.length < 3; k++) {
@@ -100,8 +116,10 @@ export function createCaller({ memory = createMemory(), leadTime = LEAD_TIME, mi
     }
     const slow = group.find(({ note }) => ['corner', 'hairpin', 'square', 'chicane'].includes(note.kind) && (note.grade ?? 7) <= 3);
     const brake = !!slow && (speed || 0) >= 50 / 3.6 && speed > 1.4 * comfortSpeed(slow.note);
+    const talk = talkTime(group, distAfter, brake);
+    if (first.start - along > leadFor(speed, talk) + ahead) return null;
     if (mark) for (const { note } of group) { skipped.add(note.id); memory.add(note, plan.id); }
-    return { id: `${plan.id}:${first.id}`, notes: group, distAfter, brake, at: first.start, end: last.end };
+    return { id: `${plan.id}:${first.id}`, notes: group, distAfter, brake, talk, at: first.start, end: last.end };
   }
 
   return {

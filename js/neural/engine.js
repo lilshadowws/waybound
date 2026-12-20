@@ -14,7 +14,7 @@ export const neuralSupported = () => typeof Worker !== 'undefined' && typeof Web
 
 // Loudness: every announcement is brought to the same average level (RMS), not the same peak, so a
 // quiet voice and a peaky one sound equally loud. Peaks above 0.8 are rounded off softly instead of clipped.
-const TARGET_RMS = 0.13; // about -18 dBFS, clearly audible over road noise with headroom left
+const TARGET_RMS = 0.18; // about -15 dBFS: clearly audible over road noise and music, peaks rounded off by the soft limiter
 const softClip = (x) => { const a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.19 * Math.tanh((a - 0.8) / 0.19)); };
 
 // Sentences of float samples made ready to play: rumble below 70 Hz removed, level matched, a little

@@ -460,6 +460,7 @@ setInterval(() => {
   S.speed = speedTracker.tick();
   if (S.speed !== before) renderSpeed();
   driveWatch();
+  recenterWatch();
 }, 1000);
 
 $('speed').onclick = () => {
@@ -481,25 +482,49 @@ function startGeolocation() {
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
 
-$('btn-locate').onclick = () => {
-  startGeolocation();
+// Back to the follow camera: navigation or drive mode view again.
+function recenter() {
   S.follow = true;
   S.driveFree = false;
   $('btn-locate').classList.add('following');
   if (S.nav) { S.nav.free = false; if (S.here) navUpdate(); }
   else if (S.drive && S.here) driveCamera();
-  else if (S.here) map.flyTo({ center: S.here, zoom: Math.max(map.getZoom(), 15), duration: 900 });
+}
+$('btn-locate').onclick = () => {
+  startGeolocation();
+  const wasDriving = !!S.nav || S.drive;
+  recenter();
+  if (wasDriving) return;
+  if (S.here) map.flyTo({ center: S.here, zoom: Math.max(map.getZoom(), 15), duration: 900 });
   else toast('Finding your location…');
 };
-// The user takes the camera (drag, pinch or rotate by hand): following pauses
-// until the locate button is tapped.
+// The user takes the camera (drag, pinch or rotate by hand): following pauses. While driving it comes
+// back by itself once the map has been left alone for 15 seconds (or at once with the locate button).
+const RECENTER_AFTER = 15000; // ms without touching the map
+let lastHandCam = 0;
+const handCam = () => { lastHandCam = Date.now(); };
 map.on('dragstart', () => {
+  handCam();
   if (S.drive) { S.driveFree = true; S.follow = false; $('btn-locate').classList.remove('following'); }
   else if (S.follow && !S.nav) { S.follow = false; $('btn-locate').classList.remove('following'); }
   if (S.nav) S.nav.free = true;
 });
 for (const ev of ['zoomstart', 'rotatestart', 'pitchstart']) {
-  map.on(ev, (e) => { if (e.originalEvent && S.drive && !S.nav) { S.driveFree = true; S.follow = false; $('btn-locate').classList.remove('following'); } });
+  map.on(ev, (e) => {
+    if (!e.originalEvent) return; // our own camera moves
+    handCam();
+    if (S.drive && !S.nav) { S.driveFree = true; S.follow = false; $('btn-locate').classList.remove('following'); }
+    // while navigating by car a pinch holds the view too, so the zoom you chose stays until it times out
+    if (S.nav && S.nav.mode === 'car') { S.nav.free = true; $('btn-locate').classList.remove('following'); }
+  });
+}
+for (const ev of ['drag', 'zoom', 'rotate', 'pitch', 'moveend']) map.on(ev, (e) => { if (e.originalEvent) handCam(); });
+// Called every second: is it time to go back to the driving view?
+function recenterWatch(now = Date.now()) {
+  const drivingFree = S.nav ? S.nav.free && (S.nav.mode === 'car' || S.drive) : S.drive && S.driveFree;
+  if (!drivingFree || !S.here) return;
+  if (fingerDown()) { lastHandCam = now; return; } // still holding the map
+  if (now - lastHandCam >= RECENTER_AFTER) recenter();
 }
 
 // ---------------------------------------------------------------------------
@@ -1283,12 +1308,20 @@ const rally = createRally({
   speak: (call, ctx) => {
     if (!S.voice) return;
     const l = voiceLang();
-    const v = Math.max(ctx.speed || 0, 5);
-    const eta = ((call.at - ctx.along) / v) * 1000; // ms until the first corner of the call
+    const pos = call.notes[0].note.pos;
+    // Metres from where you are now to the first corner of the call.
+    const left = () => (ctx.nav ? call.at - ctx.nav.progress.along : pos && S.here ? distance(S.here, pos) : 0);
     say({
       id: `pn:${call.id}`, text: callText(call, l), lang: l, group: ctx.nav ? ctx.nav.id : 'pace-free', topic: null,
-      priority: 'normal', prepareTimeout: 1800, maxAge: Math.max(1500, Math.min(12000, eta - 400)), ttl: 60000,
-      isValid: ctx.nav ? () => S.nav === ctx.nav && rallyOn(ctx.nav) && ctx.nav.progress.along < call.at - 3 : () => !S.nav && freePaceOn(),
+      // next in line ahead of other sentences (never cutting one off), and quick to fall back to the phone voice
+      priority: 'high', prepareTimeout: 1500, maxAge: 15000, ttl: 60000,
+      // Judged again at the moment it would start, with the speed you drive then: a call that could no
+      // longer be said before you reach the corner is dropped instead of being read in the corner.
+      isValid: () => {
+        if (ctx.nav ? !(S.nav === ctx.nav && rallyOn(ctx.nav)) : !(!S.nav && freePaceOn())) return false;
+        const v = Math.max(S.speed || 0, 3);
+        return left() > Math.max(15, v * Math.min(2.5, 0.6 + (call.talk || 1) * 0.6));
+      },
     });
   },
   prefetch: (call) => { if (S.voice) speaker.prefetch({ lang: voiceLang(), text: callText(call, voiceLang()) }); },
@@ -1896,7 +1929,7 @@ function settingsPageHtml(page) {
     <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>`;
     case 'rally': return `
     <div class="setting"><span>Rally pace notes</span>${switchBtn('rally', S.rally, 'Rally pace notes')}</div>
-    <p class="note">A rally co-driver for ordinary roads. In car navigation, the corners ahead are read from the road's real shape, graded 1 (slowest, hairpin-like) to 6 (fast, almost flat), with hairpins, square turns, chicanes, junctions, roundabouts, "tightens" and "opens", "long", caution and brake calls, and the distance to the next note: "Left 4 tightens 2 into right 3, 150". Calls come about 5 seconds before each corner, never twice and never over each other. Also on the 🏁 button while navigating.</p>
+    <p class="note">A rally co-driver for ordinary roads. In car navigation, the corners ahead are read from the road's real shape, graded 1 (slowest, hairpin-like) to 6 (fast, almost flat), with hairpins, square turns, chicanes, junctions, roundabouts, "tightens" and "opens", "long", caution and brake calls, and the distance to the next note: "Left 4 tightens 2 into right 3, 150". Calls are timed with your speed at that moment so they are said in full about 5 seconds before each corner, never twice and never over each other. Also on the 🏁 button while navigating.</p>
     <div class="setting"><span>Also without a route (drive mode)</span>${switchBtn('rallyfree', S.rallyFree, 'Pace notes in drive mode without a route')}</div>
     <p class="note">Follows the road you are on and calls its corners. At a junction without a clear way on, the notes stop at the junction ("T junction") until you have turned.</p>
     <div class="setting"><span>Crests and dips</span>${switchBtn('rallycrests', S.rallyCrests, 'Crests and dips')}</div>
@@ -2173,7 +2206,7 @@ window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, sp
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports
 // ---------------------------------------------------------------------------
-// A soft, low two-note chime (audiomix.js), mixed over music; the spoken warning follows it, never overlaps it.
+// A three-note bell chime (audiomix.js), about as loud as the voice and mixed over music; the spoken warning follows it, never overlaps it.
 const beep = () => mixer.chime();
 
 let hzVoteTimer = null;
