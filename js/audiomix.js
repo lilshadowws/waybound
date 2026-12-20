@@ -17,17 +17,18 @@
 
 export const SESSION = { idle: 'ambient', active: 'transient' };
 
-// The speed trap chime: two soft bell-like notes going down (E5, then C5), sine tones with a little of
-// their second and third harmonic so they still carry on small phone speakers and over music, a gentle
-// attack and a natural decay. The old alert was two 1 kHz square-wave beeps at half scale: harsh, high
-// and loud. This peaks far lower, sits an octave lower in brightness and has no sharp edges.
+// The speed trap chime: three bell-like notes going down (G5, E5, C5), sine tones with some of their
+// second and third harmonic so they carry on small phone speakers, in the car and over music, with a
+// quick but click-free attack and a ringing decay. It is about as loud as the spoken warning that follows
+// (the old two soft notes at 0.2 of full scale were easy to miss on the road), and still has none of the
+// sharp edges or the 1 kHz square-wave harshness of the very first alert.
 export const CHIME = {
-  notes: [{ f: 659.25, at: 0 }, { f: 523.25, at: 0.24 }],
-  partials: [[1, 1], [2, 0.18], [3, 0.06]], // harmonic, relative level
-  attack: 0.012,
-  decay: 0.16,   // time constant of the exponential decay, seconds
+  notes: [{ f: 783.99, at: 0 }, { f: 659.25, at: 0.2 }, { f: 523.25, at: 0.4 }],
+  partials: [[1, 1], [2, 0.32], [3, 0.12]], // harmonic, relative level
+  attack: 0.008,
+  decay: 0.3,    // time constant of the exponential decay, seconds
   length: 0.55,  // per note, seconds
-  peak: 0.2,     // linear, of full scale
+  peak: 0.72,    // linear, of full scale
 };
 
 export function chimeSamples(rate = 44100, c = CHIME) {
@@ -42,9 +43,13 @@ export function chimeSamples(rate = 44100, c = CHIME) {
         * Math.min(1, (len - i) / (0.03 * rate)); // fade the tail to exact silence
       let s = 0;
       for (const [h, a] of c.partials) s += a * Math.sin(2 * Math.PI * note.f * h * t);
-      out[start + i] += (s / norm) * env * c.peak;
+      out[start + i] += (s / norm) * env;
     }
   }
+  // the notes ring into each other: scale the sum, not each note, to the peak
+  let pk = 0;
+  for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(out[i]));
+  if (pk > 0) for (let i = 0; i < n; i++) out[i] *= c.peak / pk;
   return out;
 }
 

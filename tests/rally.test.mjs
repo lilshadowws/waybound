@@ -3,7 +3,7 @@ import { road, toLonLat } from './rallyfixtures.mjs';
 import { buildNotes, gradeFor, profileNotes, stepInfo } from '../js/rally/analyze.js';
 import { resample, pointAt, segBearing } from '../js/rally/geometry.js';
 import { callText, noteWords, noteShort, PACE_LANGS } from '../js/rally/phrases.js';
-import { createCaller, createMemory, roundDistance, LEAD_TIME } from '../js/rally/caller.js';
+import { createCaller, createMemory, roundDistance, LEAD_TIME, talkTime } from '../js/rally/caller.js';
 import { createRally } from '../js/rally/session.js';
 import { roadAhead } from '../js/rally/roadahead.js';
 import { parseGpx, toGpx, thin, encodePolyline, decodeGeometry, offlineRoute } from '../js/rally/routes.js';
@@ -192,7 +192,7 @@ assert.equal(roundDistance(63), 70);
   let t = 0;
   const caller = createCaller({ memory: createMemory({ now: () => t }) });
   caller.setPlan({ id: 'p1', notes });
-  const v = 20; // m/s, 72 km/h: lead = 20 * 5 + 25 = 125 m
+  const v = 20; // m/s, 72 km/h: lead = 20 * (5 + 0.6 + time to say the call)
   const calls = [];
   for (let along = 0; along < 1600; along += 5) {
     t += 250;
@@ -204,7 +204,17 @@ assert.equal(roundDistance(63), 70);
   assert.equal(calls[0].c.distAfter, 150);
   for (const { along, c } of calls) {
     const ahead = c.at - along;
-    assert.ok(ahead <= v * LEAD_TIME + 25 && ahead >= v * LEAD_TIME + 25 - 5, `called about 5 s ahead (${ahead} m)`);
+    const want = v * (LEAD_TIME + 0.6 + c.talk);
+    assert.ok(c.talk >= 0.8, 'the time to say it is counted');
+    assert.ok(ahead <= want && ahead >= want - 5, `said in full about 5 s ahead (${ahead} m, wanted ${want})`);
+  }
+  // timed with the speed of the moment: faster means earlier, and a longer call starts earlier too
+  {
+    const at = (speed, ns) => { const c = createCaller(); c.setPlan({ id: 's' + speed, notes: ns }); for (let a = 0; a < 2000; a += 1) { const r = c.update({ along: a, speed }); if (r) return r.at - a; } return null; };
+    const one = [{ ...notes[3], start: 1000, end: 1020 }];
+    assert.ok(at(36, one) > at(14, one) * 2, 'at 130 km/h the call comes much further out than at 50 km/h');
+    assert.ok(at(14, notes.slice(0, 3)) > at(14, [notes[0]]) + 10, 'a three-note call starts earlier than a one-note call');
+    assert.ok(talkTime([{ note: notes[0] }]) < talkTime([{ note: notes[0] }, { note: notes[1], link: 'into' }], 150));
   }
   // a hairpin at 72 km/h: brake
   assert.equal(calls[2].c.brake, true);

@@ -88,6 +88,7 @@ export function createRally({ speak = () => {}, prefetch = () => {}, elevation =
     free.along = along;
     const call = caller.update({ along, speed });
     if (call) speak(call, { mode: 'free', along, speed });
+    else if (free.notes.length) { const next = caller.peek({ along, speed }); if (next) prefetch(next); }
     return call;
   }
 

@@ -1,5 +1,5 @@
 // Sound mixes with other apps' music: the page's audio session is never an exclusive one, nothing plays
-// before a tap, no <audio> element is used, sounds never overlap, and the speed trap chime is soft and low.
+// before a tap, no <audio> element is used, sounds never overlap, and the speed trap chime is clearly audible but low and soft-edged.
 import assert from 'node:assert/strict';
 import { createMixer, chimeSamples, SESSION } from '../js/audiomix.js';
 import { createNeural, wavOf } from '../js/neural/engine.js';
@@ -103,12 +103,13 @@ function fakeWin() {
   for (let i = 1; i < s.length; i++) assert.ok(s[i].at >= s[i - 1].at + s[i - 1].dur - 1e-9, 'sound ' + i + ' starts after the one before ended');
 }
 
-// The chime: soft (low peak), lower pitched and far less harsh than the old 1 kHz square beeps
+// The chime: loud enough to hear on the road (about as loud as the voice), but lower pitched and far less
+// harsh than the old 1 kHz square beeps
 {
   const rate = 44100;
   const c = chimeSamples(rate);
   const peak = c.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
-  assert.ok(peak > 0.08 && peak <= 0.21, 'clearly audible but soft: ' + peak);
+  assert.ok(peak > 0.6 && peak <= 0.8, 'loud, with headroom: ' + peak);
   assert.ok(c.length / rate < 1, 'short');
   assert.ok(Math.abs(c[0]) < 1e-3 && Math.abs(c[c.length - 1]) < 1e-3, 'starts and ends in silence, no clicks');
   // the old sound: two 1 kHz square bursts at 0.5
@@ -117,11 +118,12 @@ function fakeWin() {
   const rms = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
   // brightness: share of energy above 1.5 kHz (a crude first-difference measure, enough to compare)
   const bright = (x) => { let d = 0; for (let i = 1; i < x.length; i++) d += (x[i] - x[i - 1]) ** 2; return Math.sqrt(d / x.length) / rms(x); };
-  assert.ok(20 * Math.log10(rms(old) / rms(c)) > 10, 'at least 10 dB quieter than the old beeps');
+  assert.ok(rms(c) >= 0.15, 'about as loud as the spoken warning (RMS 0.18): ' + rms(c));
+  assert.ok(rms(c) < rms(old), 'still not louder than the old square beeps');
   assert.ok(bright(c) < bright(old) / 3, 'much less bright (lower and without square-wave harmonics)');
   // zero crossings give the pitch: every note under the old 1 kHz
   let zc = 0; for (let i = 1; i < 0.2 * rate; i++) if ((c[i - 1] < 0) !== (c[i] < 0)) zc++;
   const f = zc / 2 / 0.2;
-  assert.ok(f > 500 && f < 800, 'first note around E5: ' + f);
+  assert.ok(f > 600 && f < 900, 'first note around G5: ' + f);
 }
 console.log('audiomix: all passed');
