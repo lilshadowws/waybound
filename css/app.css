@@ -379,7 +379,10 @@ body.navigating .fabs #btn-friends, body.navigating .fabs #btn-settings { displa
 body.navigating .fabs { top: calc(130px + var(--safe-top)); }
 body.has-limit .nav-footer { left: calc(112px + var(--lb-w, 22px) + 8px + var(--safe-left)); }
 @media (max-width: 520px) {
-  .nav-footer, body.has-limit .nav-footer { left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); bottom: calc(124px + var(--safe-bottom)); }
+  .nav-footer, body.has-limit .nav-footer { left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); bottom: calc(142px + var(--safe-bottom)); }
+  /* The trip panel lies above the speed limit sign; the report button moves next to the locate button. */
+  body.navigating .report { right: calc(76px + var(--safe-right)); bottom: calc(var(--dock) + var(--safe-bottom)); }
+  body.navigating .limit-src, body.navigating .maplibregl-ctrl-scale { display: none; }
 }
 
 .nav-more { padding: 8px 12px; font-size: 16px; line-height: 1; }
@@ -413,7 +416,7 @@ body.has-limit .nav-steps { left: calc(112px + var(--lb-w, 22px) + 8px + var(--s
 @media (max-width: 520px) {
   .nav-stats b { font-size: 16px; }
   .nav-footer .btn { padding-left: 10px; padding-right: 10px; }
-  .nav-steps, body.has-limit .nav-steps { left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); bottom: calc(194px + var(--safe-bottom)); }
+  .nav-steps, body.has-limit .nav-steps { left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); bottom: calc(214px + var(--safe-bottom)); }
 }
 
 /* ---------- Markers ---------- */

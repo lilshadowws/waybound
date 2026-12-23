@@ -642,6 +642,16 @@ function wakeCompass(fromTap) {
 }
 wakeCompass(false);
 
+// How far the map is padded at the top, which puts you low on the screen: `share` of its height, but never
+// so low that the cursor ends up behind the trip panel or the speed trap banner (short screens, landscape).
+const CURSOR_ROOM = 46; // half the cursor and a little air, px
+function cameraTop(share) {
+  const h = window.innerHeight, footer = $('nav-footer');
+  let free = $('speed').getBoundingClientRect().top - 8; // the banner starts a little above the speed circle
+  if (!footer.classList.contains('hidden')) free = Math.min(free, footer.getBoundingClientRect().top);
+  return Math.max(0, Math.min(h * share, 2 * (free - CURSOR_ROOM) - h));
+}
+
 function driveCamera(heading) {
   if (!S.here) return;
   const kmh = (S.speed || 0) * 3.6;
@@ -651,7 +661,7 @@ function driveCamera(heading) {
   // where you look, as in other navigation apps.
   const moving = S.speed > 2 && S.course !== null;
   const b = heading ?? (moving ? S.course : (compass.heading ?? S.course ?? map.getBearing()));
-  camGoal = { bearing: b, pitch: 60, zoom, top: window.innerHeight * 0.45 };
+  camGoal = { bearing: b, pitch: 60, zoom, top: cameraTop(0.45) };
 }
 
 function startDrive(auto, manual) {
@@ -1543,7 +1553,7 @@ async function navUpdate() {
     const heading = S.speed > 2 && S.course !== null ? S.course : routeBearing;
     if (n.route.mode === 'car') driveCamera(heading);
     else {
-      camGoal = { bearing: heading, pitch: 55, zoom: 17, top: window.innerHeight * 0.35 };
+      camGoal = { bearing: heading, pitch: 55, zoom: 17, top: cameraTop(0.35) };
     }
   }
 
@@ -1580,7 +1590,8 @@ async function navUpdate() {
   const toNext = Math.max(0, (n.starts[i + 1] ?? n.total) - along);
   $('nav-arrow').textContent = stepArrow(next);
   $('nav-dist').textContent = fmtDistance(toNext, S.imperial);
-  $('nav-instr').textContent = stepText(next);
+  // On the last stretch the sign names where you are going; "You have arrived" comes on arrival (endNav).
+  $('nav-instr').textContent = next.maneuver?.type === 'arrive' ? tr('Destination: {place}', { place: n.dest.title }) : stepText(next);
   $('nav-dist').classList.remove('long');
   if (S.navOpen) renderNavSteps(i, toNext);
 
