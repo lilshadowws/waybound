@@ -12,6 +12,7 @@
 // to zoom 10 and zoom 8 tiles (about 40 and 160 km). Saving an offline area (js/offline.js) keeps
 // every place of that area, so search by kind and by name both work there without a connection;
 // tiles older than two weeks are refreshed when online and still used when not.
+import { tr } from './i18n.js';
 import { CONFIG } from './config.js';
 import { CATEGORIES, category, classify, matches, normalize, overpassSelectors, overpassAllSelectors } from './poicats.js';
 import { distance, nearestOnLine } from './geo.js';
@@ -122,7 +123,7 @@ function scheduleTrim() {
 let goodHost = 0;
 async function overpass(query, signal) {
   const hosts = [CONFIG.overpass, ...(CONFIG.overpassFallback || [])].filter(Boolean);
-  let last = new Error('No Overpass server');
+  let last = new Error(tr('No Overpass server'));
   for (let n = 0; n < hosts.length; n++) {
     const i = (goodHost + n) % hosts.length;
     try {
@@ -386,7 +387,7 @@ export async function saveArea(center, radiusKm, { signal, onProgress = () => {}
     }
     onProgress(++done, groups.size);
   }
-  if (failed === groups.size) throw new Error('Places could not be loaded');
+  if (failed === groups.size) throw new Error(tr('Places could not be loaded'));
   return kept;
 }
 
@@ -409,8 +410,8 @@ export async function clear() {
 // Title and subtitle of a place for lists and the place sheet.
 export function describe(p) {
   const c = category(p.cat);
-  const what = c ? c.label : (p.kind || '').replace(/_/g, ' ');
-  const title = p.name || p.brand || p.operator || what || 'Place';
+  const what = c ? tr(c.label) : (p.kind || '').replace(/_/g, ' ');
+  const title = p.name || p.brand || p.operator || what || tr('Place');
   const bits = [];
   if (p.name && p.brand && !normalize(p.name).includes(normalize(p.brand))) bits.push(p.brand);
   if (p.addr) bits.push(p.addr);

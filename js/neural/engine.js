@@ -1,6 +1,7 @@
 // The neural voice for the speaker: owns the worker and the downloaded voices. Announcements play
 // through the shared mixer (../audiomix.js) so they mix with music from other apps; an <audio> element
 // is only used where the browser has no Web Audio.
+import { tr } from '../i18n.js';
 import { VOICES, byId, defaultVoice, familyOf, urlsOf } from './catalog.js';
 
 const LEAD = 0.22;  // seconds of silence before the words: car speakers and Bluetooth need a moment to wake up
@@ -14,12 +15,25 @@ export const neuralSupported = () => typeof Worker !== 'undefined' && typeof Web
 
 // Loudness: every announcement is brought to the same average level (RMS), not the same peak, so a
 // quiet voice and a peaky one sound equally loud. Peaks above 0.8 are rounded off softly instead of clipped.
+const LOUD_RMS = 0.3;     // pace notes and speed trap warnings: about 4.5 dB more, with the level evened out first (see squeeze)
 const TARGET_RMS = 0.18; // about -15 dBFS: clearly audible over road noise and music, peaks rounded off by the soft limiter
 const softClip = (x) => { const a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.19 * Math.tanh((a - 0.8) / 0.19)); };
 
+// Evens out speech: the loud syllables are turned down (3:1 above the average level) so that the whole
+// sentence can be brought up without its peaks hitting the limiter. A short word is then heard over road noise.
+function squeeze(p, rate, level) {
+  const up = 1 - Math.exp(-1 / (0.004 * rate)), down = 1 - Math.exp(-1 / (0.09 * rate));
+  let env = level;
+  for (let i = 0; i < p.length; i++) {
+    const a = Math.abs(p[i]) * 1.4; // a sine's peak is 1.4 times its RMS
+    env += (a - env) * (a > env ? up : down);
+    if (env > level) p[i] *= Math.pow(env / level, 1 / 3 - 1);
+  }
+}
+
 // Sentences of float samples made ready to play: rumble below 70 Hz removed, level matched, a little
 // silence in front and behind. Gives the samples (for Web Audio) and the same audio as a 16-bit mono WAV.
-export function wavOf(parts, rate) {
+export function wavOf(parts, rate, { loud = false } = {}) {
   const lead = Math.round(LEAD * rate), tail = Math.round(TAIL * rate), pause = Math.round(PAUSE * rate);
   const a = Math.exp(-2 * Math.PI * 70 / rate); // one-pole high-pass
   const clean = parts.map((p) => {
@@ -28,10 +42,14 @@ export function wavOf(parts, rate) {
     for (let i = 0; i < p.length; i++) { const x = p[i]; py = a * (py + x - px); px = x; y[i] = py; }
     return y;
   });
-  let sum = 0, count = 0;
-  for (const p of clean) for (let i = 0; i < p.length; i++) { sum += p[i] * p[i]; count++; }
-  const rms = count ? Math.sqrt(sum / count) : 0;
-  const gain = rms > 1e-5 ? Math.min(TARGET_RMS / rms, 30) : 1; // never boost silence-like noise by more than 30x
+  const level = () => {
+    let sum = 0, count = 0;
+    for (const p of clean) for (let i = 0; i < p.length; i++) { sum += p[i] * p[i]; count++; }
+    return count ? Math.sqrt(sum / count) : 0;
+  };
+  let rms = level();
+  if (loud && rms > 1e-5) { clean.forEach((p) => squeeze(p, rate, rms)); rms = level(); }
+  const gain = rms > 1e-5 ? Math.min((loud ? LOUD_RMS : TARGET_RMS) / rms, 30) : 1; // never boost silence-like noise by more than 30x
   const n = lead + clean.reduce((s, p) => s + p.length, 0) + pause * Math.max(0, clean.length - 1) + tail;
   const pcm = new Float32Array(n);
   let at = lead;
@@ -73,7 +91,9 @@ export function createNeural({
   let have = new Set(get('have', []));
   const progress = new Map(); // voice id -> { loaded, total }
   const errors = new Map();   // voice id -> message
-  let loadedId = null, loadingId = null;
+  // Voices ready in the worker, latest last. Two fit, so directions and pace notes can use different languages.
+  let ready = [];
+  const loadingVoices = new Map(); // voice id -> promise
 
   // ---- worker ---------------------------------------------------------------
   let worker = null, seq = 0, idleTimer = null;
@@ -84,7 +104,7 @@ export function createNeural({
   function killWorker(why) {
     if (!worker) return;
     try { worker.terminate(); } catch { /* ignore */ }
-    worker = null; loadedId = null; loadingId = null;
+    worker = null; ready = []; loadingVoices.clear();
     for (const p of pending.values()) p.reject(new Error(why));
     pending.clear();
     for (const d of downloads.values()) d.reject(new Error(why));
@@ -140,14 +160,14 @@ export function createNeural({
 
   async function download(id) {
     const v = byId(id);
-    if (!v || !supported) throw new Error('This voice cannot be used on this device');
+    if (!v || !supported) throw new Error(tr('This voice cannot be used on this device'));
     if (downloads.has(id)) return downloads.get(id).promise;
     errors.delete(id);
     try {
       const est = await navigator.storage?.estimate?.();
-      if (est && est.quota && est.usage != null && est.quota - est.usage < v.size * 1.3) throw new Error('Not enough free storage on this device');
+      if (est && est.quota && est.usage != null && est.quota - est.usage < v.size * 1.3) throw Object.assign(new Error(tr('Not enough free storage on this device')), { full: true });
       navigator.storage?.persist?.().catch?.(() => {});
-    } catch (e) { if (/storage/.test(e.message)) { errors.set(id, e.message); changed(); throw e; } }
+    } catch (e) { if (e.full) { errors.set(id, e.message); changed(); throw e; } }
     progress.set(id, { loaded: 0, total: v.size });
     let entry;
     const promise = new Promise((resolve, reject) => { entry = { resolve, reject }; });
@@ -170,7 +190,7 @@ export function createNeural({
     if (!v) return;
     try { await ask({ op: 'remove', voice: voiceMsg(v) }); } catch { /* ignore */ }
     have.delete(id); persistHave();
-    if (loadedId === id) loadedId = null;
+    ready = ready.filter((x) => x !== id);
     clips.forEach((c, k) => { if (k.startsWith(id + '|')) dropClip(k); });
     changed();
   }
@@ -187,18 +207,17 @@ export function createNeural({
   async function warm(langId) {
     const v = installedVoice(langId);
     if (!v || !supported) return false;
-    if (loadedId === v.id) return true;
-    if (loadingId === v.id) return loadReady;
-    loadingId = v.id;
-    loadReady = (async () => {
-      try { await ask({ op: 'load', voice: voiceMsg(v) }); loadedId = v.id; errors.delete(v.id); return true; }
+    if (ready.includes(v.id)) return true;
+    if (loadingVoices.has(v.id)) return loadingVoices.get(v.id);
+    const p = (async () => {
+      try { const r = await ask({ op: 'load', voice: voiceMsg(v) }); ready = r.ready || [v.id]; errors.delete(v.id); return true; }
       catch (e) { errors.set(v.id, e.message); if (/not downloaded/.test(e.message)) { have.delete(v.id); persistHave(); } return false; }
-      finally { loadingId = null; changed(); }
+      finally { if (loadingVoices.get(v.id) === p) loadingVoices.delete(v.id); changed(); }
     })();
+    loadingVoices.set(v.id, p);
     changed();
-    return loadReady;
+    return p;
   }
-  let loadReady = null;
 
   // ---- rendered announcements ---------------------------------------------------------
   const clips = new Map(); // "voice|text" -> Promise<clip>, newest last
@@ -209,16 +228,16 @@ export function createNeural({
     const u = urls.get(k); urls.delete(k);
     if (u && u !== playingUrl) URL.revokeObjectURL(u);
   }
-  function render(langId, text) {
+  function render(langId, text, loud = false) {
     const v = installedVoice(langId);
     if (!v) return Promise.reject(new Error('no voice'));
-    const key = v.id + '|' + text;
+    const key = `${v.id}|${loud ? 'loud|' : ''}${text}`;
     if (clips.has(key)) { const p = clips.get(key); clips.delete(key); clips.set(key, p); return p; }
     const p = (async () => {
       await warm(langId);
-      if (loadedId !== v.id) throw new Error(errors.get(v.id) || 'voice not ready');
+      if (!ready.includes(v.id)) throw new Error(errors.get(v.id) || 'voice not ready');
       const r = await ask({ op: 'synth', voice: voiceMsg(v), text });
-      const { blob, duration, pcm, rate } = wavOf(r.parts, r.rate);
+      const { blob, duration, pcm, rate } = wavOf(r.parts, r.rate, { loud });
       if (useMixer()) return { pcm, rate, duration, key, ms: r.ms };
       const url = URL.createObjectURL(blob);
       urls.set(key, url);
@@ -269,8 +288,8 @@ export function createNeural({
     available(item) {
       return supported && mode === 'natural' && unlocked && !phoneFirst(familyOf(item.lang)) && !!installedVoice(item.lang) && !errors.has(installedVoice(item.lang).id);
     },
-    prepare(item) { return render(item.lang, item.text); },
-    prefetch(item) { return render(item.lang, item.text); },
+    prepare(item) { return render(item.lang, item.text, !!item.loud); },
+    prefetch(item) { return render(item.lang, item.text, !!item.loud); },
     play(clip, hooks) {
       if (clip.pcm && useMixer()) return mixer.play(clip.pcm, clip.rate, hooks);
       if (!clip.url) { const { blob } = wavOf([clip.pcm], clip.rate); clip.url = URL.createObjectURL(blob); urls.set(clip.key, clip.url); }
@@ -302,10 +321,10 @@ export function createNeural({
     status(id) {
       if (progress.has(id) || downloads.has(id)) return { state: 'downloading', ...(progress.get(id) || {}) };
       if (errors.has(id) && !have.has(id)) return { state: 'error', message: errors.get(id) };
-      if (have.has(id)) return { state: loadedId === id ? 'ready' : loadingId === id ? 'loading' : 'installed', message: errors.get(id) };
+      if (have.has(id)) return { state: ready.includes(id) ? 'ready' : loadingVoices.has(id) ? 'loading' : 'installed', message: errors.get(id) };
       return { state: 'none' };
     },
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
-    stats: () => ({ clips: clips.size, loadedId }),
+    stats: () => ({ clips: clips.size, ready: [...ready] }),
   };
 }

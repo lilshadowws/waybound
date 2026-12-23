@@ -1,4 +1,5 @@
 // Small geo and formatting helpers.
+import { tr, decimal } from './i18n.js';
 
 const R = 6371008.8;
 const rad = Math.PI / 180;
@@ -68,11 +69,11 @@ export function fmtDistance(m, imperial = false) {
     const ft = m * 3.28084;
     if (ft < 1000) return `${Math.round(ft / 10) * 10} ft`;
     const mi = m / 1609.344;
-    return `${mi < 10 ? mi.toFixed(1) : Math.round(mi)} mi`;
+    return `${mi < 10 ? decimal(mi.toFixed(1)) : Math.round(mi)} mi`;
   }
   if (m < 1000) return `${m < 100 ? Math.round(m / 5) * 5 : Math.round(m / 10) * 10} m`;
   const km = m / 1000;
-  return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+  return `${km < 10 ? decimal(km.toFixed(1)) : Math.round(km)} km`;
 }
 
 export function fmtDuration(s) {
@@ -89,11 +90,11 @@ export function fmtClock(date) {
 
 export function fmtAgo(ms) {
   const s = Math.round(ms / 1000);
-  if (s < 60) return 'just now';
+  if (s < 60) return tr('just now');
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return tr('{n} min ago', { n: m });
   const h = Math.round(m / 60);
-  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+  return h < 48 ? tr('{n} h ago', { n: h }) : tr('{n} d ago', { n: Math.round(h / 24) });
 }
 
 // Sun altitude in degrees (after the SunCalc formulas by Vladimir Agafonkin).

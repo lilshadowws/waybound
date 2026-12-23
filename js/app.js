@@ -39,6 +39,7 @@ import { callText, noteShort, noteGlyph } from './rally/phrases.js';
 import { createBuilder } from './rally/builder.js';
 import * as customRoutes from './rally/routes.js';
 import { alongOf } from './rally/geometry.js';
+import { tr, uiLang, setUiLang, UI_LANGS, collectPage, translatePage, decimal } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -57,6 +58,7 @@ const S = {
   imperial: store.get('imperial', false),
   voice: store.get('voice', true),
   voiceLang: store.get('voiceLang', 'auto'), // 'auto' (by country) or a language id from voice.js
+  uiLang: store.get('uiLang', 'en'),         // the app's own text: 'en', 'de' or 'auto' (the phone's language), see i18n.js
   autoStart: store.get('autoStart', true), // start the fastest route by itself after 15 s while driving
   alerts: store.get('alerts', true),      // speed trap alerts
   limitsOn: store.get('limitsOn', true),  // speed limit bar (looks the road up on OpenStreetMap)
@@ -66,6 +68,7 @@ const S = {
   rallyFree: store.get('rallyFree', true),    // ... and in drive mode without a route
   rallyCrests: store.get('rallyCrests', true), // crest and dip calls from terrain elevation
   rallyTurns: store.get('rallyTurns', false), // keep the normal spoken turn directions as well
+  paceLang: store.get('paceLang', 'same'),    // language of the pace notes: 'same' as the voice, or a language id from voice.js
   pos: null,          // last GeolocationPosition
   here: null,         // [lon, lat]
   course: null,       // degrees, from movement
@@ -84,6 +87,10 @@ const S = {
   trails: new Map(),  // friend id -> [[lon, lat], ...]
   panel: null,        // which sheet is open
 };
+
+setUiLang(S.uiLang);
+collectPage();
+translatePage();
 
 // ---------------------------------------------------------------------------
 // Map
@@ -232,7 +239,7 @@ function updateFabs() {
   document.querySelectorAll('#look-menu [data-look]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.look === S.look)));
   const th = $('btn-theme');
   th.querySelector('.fab-icon').textContent = S.themeMode === 'auto' ? '◐' : S.themeMode === 'day' ? '☀' : '☾';
-  th.querySelector('.fab-label').textContent = S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night';
+  th.querySelector('.fab-label').textContent = tr(S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night');
   $('speed-unit').textContent = S.imperial ? 'mph' : 'km/h';
 }
 setBodyClasses();
@@ -242,13 +249,14 @@ limits.setup({ enabled: () => S.limitsOn || S.drive }); // drive mode also needs
 // Map style menu: grouped preview tiles (Game worlds, then Classic). The previews
 // are drawn when the menu opens, in the current day or night colours.
 const lookMenu = $('look-menu');
-lookMenu.innerHTML = LOOK_GROUPS.map((g) => `
-  <div class="lm-title">${g.title}</div>
+const fillLookMenu = () => { lookMenu.innerHTML = LOOK_GROUPS.map((g) => `
+  <div class="lm-title">${tr(g.title)}</div>
   <div class="lm-grid">${g.looks.map((id) => `
-    <button role="menuitemradio" data-look="${id}" title="${escapeHtml(LOOKS[id].blurb)}" aria-label="${escapeHtml(LOOKS[id].name)}">
+    <button role="menuitemradio" data-look="${id}" title="${escapeHtml(tr(LOOKS[id].blurb))}" aria-label="${escapeHtml(LOOKS[id].name)}">
       <canvas></canvas><span>${escapeHtml(LOOKS[id].name)}</span>
     </button>`).join('')}
-  </div>`).join('');
+  </div>`).join(''); };
+fillLookMenu();
 let previewKey = '';
 function drawPreviews() {
   const key = S.theme;
@@ -286,7 +294,7 @@ $('btn-theme').onclick = () => {
   store.set('themeMode', S.themeMode);
   S.theme = effectiveTheme();
   applyStyle();
-  toast(S.themeMode === 'auto' ? `Auto theme (follows sunset at your location): ${S.theme}` : `${S.themeMode === 'day' ? 'Day' : 'Night'} theme`);
+  toast(S.themeMode === 'auto' ? tr('Auto theme (follows sunset at your location): {theme}', { theme: tr(S.theme) }) : tr(S.themeMode === 'day' ? 'Day theme' : 'Night theme'));
 };
 
 // ---------------------------------------------------------------------------
@@ -349,7 +357,7 @@ function toast(msg, action, ms = 3200) {
 // Until the look button has been used once, say where it is at each start.
 if (!store.get('lookHintSeen', false)) {
   map.once('load', () => setTimeout(() => {
-    if (!store.get('lookHintSeen', false)) toast('You can change the map\'s appearance with the button at the top right.', null, 6000);
+    if (!store.get('lookHintSeen', false)) toast(tr('You can change the map\'s appearance with the button at the top right.'), null, 6000);
   }, 3500));
 }
 
@@ -434,7 +442,7 @@ function renderLimit(force) {
   const num = lim ? String(S.imperial ? Math.round(lim * 0.621371) : Math.round(lim)) : '–';
   if ($('limit-num').textContent !== num) $('limit-num').textContent = num;
   $('limit-num').classList.toggle('implied', !!(lim && S.limit.implied));
-  const src = lim ? limits.sourceLabel(S.limit.source) : '';
+  const src = lim ? tr(limits.sourceLabel(S.limit.source)) : '';
   if ($('limit-src').textContent !== src) $('limit-src').textContent = src;
   if (!lim) { limitOver = false; return; }
   if (S.limit.source === 'advisory') { limitOver = false; return; } // a recommendation: no flash
@@ -472,11 +480,11 @@ $('speed').onclick = () => {
 
 let watchId = null;
 function startGeolocation() {
-  if (!('geolocation' in navigator)) { toast('Location is not available on this device'); return; }
+  if (!('geolocation' in navigator)) { toast(tr('Location is not available on this device')); return; }
   if (watchId !== null) return;
   watchId = navigator.geolocation.watchPosition(onPosition, (err) => {
     if (err.code === err.PERMISSION_DENIED) {
-      toast('Location is blocked. Allow it in your browser settings to see your speed and route from here.');
+      toast(tr('Location is blocked. Allow it in your browser settings to see your speed and route from here.'));
       watchId = null;
     }
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
@@ -496,7 +504,7 @@ $('btn-locate').onclick = () => {
   recenter();
   if (wasDriving) return;
   if (S.here) map.flyTo({ center: S.here, zoom: Math.max(map.getZoom(), 15), duration: 900 });
-  else toast('Finding your location…');
+  else toast(tr('Finding your location…'));
 };
 // The user takes the camera (drag, pinch or rotate by hand): following pauses. While driving it comes
 // back by itself once the map has been left alone for 15 seconds (or at once with the locate button).
@@ -658,9 +666,9 @@ function startDrive(auto, manual) {
   $('btn-locate').classList.add('following');
   if (!S.nav) driveCamera();
   if (auto) {
-    toast('Drive mode on: closer view in your direction of travel.', {
-      label: 'Turn off',
-      run: () => { S.autoDrive = false; store.set('autoDrive', false); endDrive(true); toast('Auto drive mode is off. You can turn it on in More.'); },
+    toast(tr('Drive mode on: closer view in your direction of travel.'), {
+      label: tr('Turn off'),
+      run: () => { S.autoDrive = false; store.set('autoDrive', false); endDrive(true); toast(tr('Auto drive mode is off. You can turn it on in More.')); },
     }, 2500); // with an action the toast stays twice as long: 5 s
   }
 }
@@ -714,14 +722,14 @@ const q = $('q');
 // Kinds of places offered as one-tap searches (js/poicats.js has the full list and its words).
 const QUICK_KINDS = ['fuel', 'charging', 'parking', 'supermarket', 'restaurant', 'cafe', 'pharmacy', 'atm', 'toilets', 'hotel'];
 const ROUTE_KINDS = ['fuel', 'charging', 'rest_area', 'parking', 'toilets', 'restaurant', 'cafe', 'supermarket'];
-const kindChips = (ids, attr) => `<div class="poi-chips">${ids.map((id) => { const c = poiCategory(id); return `<button type="button" class="poi-chip" ${attr}="${id}">${c.icon} ${escapeHtml(c.label)}</button>`; }).join('')}</div>`;
+const kindChips = (ids, attr) => `<div class="poi-chips">${ids.map((id) => { const c = poiCategory(id); return `<button type="button" class="poi-chip" ${attr}="${id}">${c.icon} ${escapeHtml(tr(c.label))}</button>`; }).join('')}</div>`;
 
 function showQuickKinds() {
   const ul = $('results');
   ul.innerHTML = `<li class="r-chips">${kindChips(QUICK_KINDS, 'data-kind')}</li>`;
   ul.querySelectorAll('[data-kind]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault(); // keep the keyboard state while tapping
-    b.onclick = () => { q.value = poiCategory(b.dataset.kind).label; $('q-clear').classList.remove('hidden'); runSearch(); };
+    b.onclick = () => { q.value = tr(poiCategory(b.dataset.kind).label); $('q-clear').classList.remove('hidden'); runSearch(); };
   });
   ul.classList.remove('hidden');
 }
@@ -754,11 +762,11 @@ async function runSearch() {
     // A search by kind ("fuel") shows the address results at once and the places when they arrive.
     results = await search(text, near, {
       route: S.nav && S.nav.mode !== 'transit' ? S.nav : null,
-      onPartial: (list, kind) => { if (seq === searchSeq) renderResults(list, `Finding ${kind.label.toLowerCase()} nearby…`); },
+      onPartial: (list, kind) => { if (seq === searchSeq) renderResults(list, tr('Finding {kind} nearby…', { kind: uiLang() === 'en' ? kind.label.toLowerCase() : tr(kind.label) })); },
     });
   } catch (err) {
     if (err.name === 'AbortError' || seq !== searchSeq) return;
-    ul.innerHTML = `<li class="r-empty">${navigator.onLine === false ? 'You are offline. Save an offline area in Settings to search places without a connection.' : 'Search is unavailable right now.'}</li>`;
+    ul.innerHTML = `<li class="r-empty">${tr(navigator.onLine === false ? 'You are offline. Save an offline area in Settings to search places without a connection.' : 'Search is unavailable right now.')}</li>`;
     ul.classList.remove('hidden');
     return;
   }
@@ -772,8 +780,8 @@ function resultIcon(r) {
 }
 function renderResults(list, loading = '') {
   const ul = $('results');
-  ul.innerHTML = loading ? `<li class="r-empty r-loading">${escapeHtml(loading)}</li>` : list.length ? '' : '<li class="r-empty">No places found</li>';
-  if (!loading && list.some((r) => r.offline)) ul.insertAdjacentHTML('beforeend', '<li class="r-empty r-note">Offline: places stored on this phone</li>');
+  ul.innerHTML = loading ? `<li class="r-empty r-loading">${escapeHtml(loading)}</li>` : list.length ? '' : `<li class="r-empty">${tr('No places found')}</li>`;
+  if (!loading && list.some((r) => r.offline)) ul.insertAdjacentHTML('beforeend', `<li class="r-empty r-note">${tr('Offline: places stored on this phone')}</li>`);
   list.forEach((r) => {
     const li = document.createElement('li');
     const d = S.here ? ` · ${fmtDistance(distance(S.here, r.coord), S.imperial)}` : '';
@@ -789,7 +797,7 @@ function renderResults(list, loading = '') {
 async function showRouteKind(id) {
   const n = S.nav, c = poiCategory(id);
   if (!n || !c) return;
-  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(c.label)} on your route</h2><div class="sub">Looking along the next 80 km…</div>`);
+  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2><div class="sub">${tr('Looking along the next 80 km…')}</div>`);
   let found;
   try {
     found = await poi.alongRoute(id, n, S.here);
@@ -800,13 +808,13 @@ async function showRouteKind(id) {
   if (S.panel !== 'route-poi' || S.nav !== n) return;
   const rows = found.pois.map((p, i) => {
     const d = poi.describe(p);
-    const where = p.ahead != null ? `${fmtDistance(p.ahead, S.imperial)} ahead${p.offRoute > 150 ? `, ${fmtDistance(p.offRoute, S.imperial)} off the route` : ''}` : S.here ? fmtDistance(distance(S.here, [p.lon, p.lat]), S.imperial) + ' away' : '';
+    const where = p.ahead != null ? tr('{d} ahead', { d: fmtDistance(p.ahead, S.imperial) }) + (p.offRoute > 150 ? `, ${tr('{d} off the route', { d: fmtDistance(p.offRoute, S.imperial) })}` : '') : S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, [p.lon, p.lat]), S.imperial) }) : '';
     return `<li data-i="${i}"><span class="r-icon">${d.icon || '📍'}</span><div><div class="r-title">${escapeHtml(d.title)}</div><div class="r-sub">${escapeHtml([where, d.subtitle].filter(Boolean).join(' · '))}</div></div></li>`;
   }).join('');
-  const note = found.nearbyOnly && found.pois.length ? `None right on the route; the nearest to you.` : found.offline ? 'No connection: showing what is stored on this phone.' : '';
-  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(c.label)} on your route</h2>
+  const note = found.nearbyOnly && found.pois.length ? tr('None right on the route; the nearest to you.') : found.offline ? tr('No connection: showing what is stored on this phone.') : '';
+  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2>
     ${note ? `<div class="sub">${escapeHtml(note)}</div>` : ''}
-    ${rows ? `<ul class="results route-poi">${rows}</ul>` : `<div class="sub">Nothing found in the next 80 km${found.offline ? ' (offline)' : ''}.</div>`}`);
+    ${rows ? `<ul class="results route-poi">${rows}</ul>` : `<div class="sub">${tr(found.offline ? 'Nothing found in the next 80 km (offline).' : 'Nothing found in the next 80 km.')}</div>`}`);
   document.querySelectorAll('.route-poi [data-i]').forEach((li) => {
     li.onclick = () => {
       const p = found.pois[Number(li.dataset.i)], d = poi.describe(p);
@@ -841,25 +849,25 @@ function choosePlace(place, { fly = true } = {}) {
 
 function showPlaceSheet() {
   const p = S.place;
-  const d = S.here ? fmtDistance(distance(S.here, p.coord), S.imperial) + ' away' : '';
+  const d = S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, p.coord), S.imperial) }) : '';
   const signedIn = social.state.profile;
   const party = social.state.party;
   openSheet('place', `
     <h2>${escapeHtml(p.title)}</h2>
-    <div class="sub">${escapeHtml([p.kind, p.subtitle].filter(Boolean).join(' · '))}</div>
+    <div class="sub">${escapeHtml([p.kind && tr(p.kind), p.subtitle].filter(Boolean).join(' · '))}</div>
     ${d ? `<div class="sub">${d}</div>` : ''}
     ${placeInfoHtml(p.info)}
     <div class="row">
-      <button class="btn primary" id="pl-go">Directions</button>
-      ${signedIn ? `<button class="btn" id="pl-party">${party ? 'Set as party destination' : 'Start a party here'}</button>` : ''}
-      <button class="btn" id="pl-share">Share</button>
+      <button class="btn primary" id="pl-go">${tr('Directions')}</button>
+      ${signedIn ? `<button class="btn" id="pl-party">${tr(party ? 'Set as party destination' : 'Start a party here')}</button>` : ''}
+      <button class="btn" id="pl-share">${tr('Share')}</button>
     </div>`);
   $('pl-go').onclick = () => directions();
   if ($('pl-party')) $('pl-party').onclick = () => partyHere();
   $('pl-share').onclick = () => {
     const url = `https://www.openstreetmap.org/?mlat=${p.coord[1]}&mlon=${p.coord[0]}#map=17/${p.coord[1]}/${p.coord[0]}`;
     if (navigator.share) navigator.share({ title: p.title, text: p.title, url }).catch(() => {});
-    else navigator.clipboard?.writeText(url).then(() => toast('Link copied'));
+    else navigator.clipboard?.writeText(url).then(() => toast(tr('Link copied')));
   };
 }
 
@@ -889,7 +897,7 @@ let pressTimer = null;
 async function pickPoint(lngLat) {
   if (builder.active) return;
   const coord = [lngLat.lng, lngLat.lat];
-  const base = { title: 'Dropped pin', subtitle: `${coord[1].toFixed(5)}, ${coord[0].toFixed(5)}`, kind: '', coord };
+  const base = { title: tr('Dropped pin'), subtitle: `${coord[1].toFixed(5)}, ${coord[0].toFixed(5)}`, kind: '', coord };
   choosePlace(base, { fly: false });
   try {
     const r = await reverse(coord);
@@ -937,7 +945,7 @@ function directions(dest = S.place) {
   if (!from) {
     startGeolocation();
     from = map.getCenter().toArray();
-    toast('Your location is not known yet, starting from the map centre');
+    toast(tr('Your location is not known yet, starting from the map centre'));
   }
   S.results = {};
   S.selected = null;
@@ -975,7 +983,7 @@ function beginAutoStart() {
 function cancelAutoStart() {
   if (S.auto) { clearInterval(S.auto.timer); S.auto = null; }
   const b = $('rt-start'), note = $('rt-auto');
-  if (b && b.textContent !== 'Start') b.textContent = 'Start';
+  if (b) b.textContent = tr('Start');
   if (note) note.textContent = '';
 }
 function tickAutoStart() {
@@ -988,8 +996,8 @@ function tickAutoStart() {
 function paintAutoStart() {
   if (!S.auto) return;
   const b = $('rt-start'), note = $('rt-auto');
-  if (b) b.textContent = `Start in ${S.auto.left} s`;
-  if (note) note.textContent = 'You are driving, so the fastest route starts by itself. Pick another route, tap Back or close to cancel.';
+  if (b) b.textContent = tr('Start in {s} s', { s: S.auto.left });
+  if (note) note.textContent = tr('You are driving, so the fastest route starts by itself. Pick another route, tap Back or close to cancel.');
 }
 
 function fastestMode() {
@@ -1005,11 +1013,12 @@ function routeSub(r) {
   if (r.mode === 'transit') {
     const chips = r.legs.filter((l) => l.mode !== 'WALK').map((l) =>
       `<span class="chip" style="${l.color ? `background:${l.color};color:${l.textColor || '#fff'}` : ''}">${escapeHtml(l.label)}</span>`).join('');
-    return `${fmtClock(r.start)} → ${fmtClock(r.end)} · ${r.transfers} change${r.transfers === 1 ? '' : 's'}<div class="chips">${chips}</div>`;
+    return `${fmtClock(r.start)} → ${fmtClock(r.end)} · ${r.transfers === 1 ? tr('1 change') : tr('{n} changes', { n: r.transfers })}<div class="chips">${chips}</div>`;
   }
-  return `${fmtDistance(r.distance, S.imperial)}${r.summary ? ' · via ' + escapeHtml(r.summary) : ''}`;
+  return `${fmtDistance(r.distance, S.imperial)}${r.summary ? ' · ' + escapeHtml(tr('via {road}', { road: r.summary })) : ''}`;
 }
 
+const stopsText = (n) => (n === 1 ? tr('1 stop') : tr('{n} stops', { n }));
 function activeMode() { return (S.selected && S.selected.mode) || S.tabOnly || fastestMode() || 'car'; }
 function tabTime(m) {
   const r = S.results[m];
@@ -1026,14 +1035,14 @@ function legsHtml(route, activeIndex = -1) {
     if (walk) {
       const steps = l.walk && l.walk.steps && l.walk.steps.length
         ? `<ol class="walk-steps">${l.walk.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>` : '';
-      return `<li class="leg${now}" style="border-color:${color}"><b>🚶 Walk ${l.distance ? fmtDistance(l.distance, S.imperial) + ' · ' : ''}${fmtDuration(l.duration)}</b>to ${escapeHtml(l.to)}${steps}</li>`;
+      return `<li class="leg${now}" style="border-color:${color}"><b>🚶 ${tr('Walk')} ${l.distance ? fmtDistance(l.distance, S.imperial) + ' · ' : ''}${fmtDuration(l.duration)}</b>${tr('to {place}', { place: escapeHtml(l.to) })}${steps}</li>`;
     }
     const chip = `<span class="chip" style="${l.color ? `background:${l.color};color:${l.textColor || '#fff'}` : ''}">${escapeHtml(l.label)}</span>`;
     return `<li class="leg${now}" style="border-color:${color}">
       <b>${legIcon(l.mode)} ${chip} ${l.headsign ? '→ ' + escapeHtml(l.headsign) : ''}</b>
-      <div class="leg-row"><span>${fmtClock(l.start)}</span><span>Board at <b class="inl">${escapeHtml(l.from)}</b>${l.fromTrack ? ` · platform ${escapeHtml(l.fromTrack)}` : ''}</span></div>
-      <div class="leg-row dim"><span></span><span>${l.stops ? l.stops + ' stop' + (l.stops === 1 ? '' : 's') + ' · ' : ''}${fmtDuration(l.duration)}${l.agency ? ' · ' + escapeHtml(l.agency) : ''}</span></div>
-      <div class="leg-row"><span>${fmtClock(l.end)}</span><span>Get off at <b class="inl">${escapeHtml(l.to)}</b>${l.toTrack ? ` · platform ${escapeHtml(l.toTrack)}` : ''}</span></div></li>`;
+      <div class="leg-row"><span>${fmtClock(l.start)}</span><span>${tr('Board at')} <b class="inl">${escapeHtml(l.from)}</b>${l.fromTrack ? ` · ${tr('platform {n}', { n: escapeHtml(l.fromTrack) })}` : ''}</span></div>
+      <div class="leg-row dim"><span></span><span>${l.stops ? stopsText(l.stops) + ' · ' : ''}${fmtDuration(l.duration)}${l.agency ? ' · ' + escapeHtml(l.agency) : ''}</span></div>
+      <div class="leg-row"><span>${fmtClock(l.end)}</span><span>${tr('Get off at')} <b class="inl">${escapeHtml(l.to)}</b>${l.toTrack ? ` · ${tr('platform {n}', { n: escapeHtml(l.toTrack) })}` : ''}</span></div></li>`;
   }).join('')}</ul>`;
 }
 
@@ -1057,35 +1066,35 @@ function renderRoutes() {
   const fastest = fastestMode();
   const active = activeMode();
   const tabs = MODE_ORDER.map((m) => `<button class="tab ${m === active ? 'on' : ''}" role="tab" aria-selected="${m === active}" data-tab="${m}">
-      <span class="t-icon">${MODES[m].icon}</span><span class="t-time">${tabTime(m)}</span><span class="t-label">${MODES[m].label}</span></button>`).join('');
+      <span class="t-icon">${MODES[m].icon}</span><span class="t-time">${tabTime(m)}</span><span class="t-label">${tr(MODES[m].label)}</span></button>`).join('');
   const res = S.results[active];
   const icon = MODES[active].icon;
   let items;
-  if (res === 'loading') items = `<div class="route loading"><span class="m-icon">${icon}</span><div><div class="m-time">…</div><div class="m-sub">${MODES[active].label}: finding routes</div></div></div>`;
-  else if (!Array.isArray(res)) items = `<div class="route failed"><span class="m-icon">${icon}</span><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || 'Not available')}</div></div></div>`;
+  if (res === 'loading') items = `<div class="route loading"><span class="m-icon">${icon}</span><div><div class="m-time">…</div><div class="m-sub">${tr('{mode}: finding routes', { mode: tr(MODES[active].label) })}</div></div></div>`;
+  else if (!Array.isArray(res)) items = `<div class="route failed"><span class="m-icon">${icon}</span><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || tr('Not available'))}</div></div></div>`;
   else items = res.slice(0, active === 'transit' ? 4 : 3).map((r, i) => {
     const sel = S.selected && S.selected.mode === active && S.selected.alternative === i;
-    const tag = active === fastest && i === 0 ? '<span class="m-tag">Fastest</span>' : '';
+    const tag = active === fastest && i === 0 ? `<span class="m-tag">${tr('Fastest')}</span>` : '';
     return `<button class="route ${sel ? 'selected' : ''}" data-mode="${active}" data-alt="${i}">
       <span class="m-icon">${icon}</span>
-      <div><div class="m-time">${fmtDuration(r.duration)}${i ? ' <small class="sub">alt.</small>' : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
-      <div class="m-side">${tag}<span class="m-go" role="button" tabindex="0" data-go>Start</span></div></button>`;
+      <div><div class="m-time">${fmtDuration(r.duration)}${i ? ` <small class="sub">${tr('alt.')}</small>` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
+      <div class="m-side">${tag}<span class="m-go" role="button" tabindex="0" data-go>${tr('Start')}</span></div></button>`;
   }).join('');
   const sel = selectedRoute();
   let detail = '';
-  if (sel && sel.mode === 'transit') detail = `<h3>Lines to take</h3>${legsHtml(sel)}`;
+  if (sel && sel.mode === 'transit') detail = `<h3>${tr('Lines to take')}</h3>${legsHtml(sel)}`;
   else if (sel && sel.mode === 'foot' && sel.steps.length) {
-    detail = `<h3>Walking directions</h3><ol class="walk-steps open">${sel.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
+    detail = `<h3>${tr('Walking directions')}</h3><ol class="walk-steps open">${sel.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
   }
-  const rallyRow = active === 'car' ? `<div class="setting rally-row"><span>🏁 Rally pace notes</span>${switchBtn('rtrally', S.rally, 'Rally pace notes')}</div>` : '';
+  const rallyRow = active === 'car' ? `<div class="setting rally-row"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('rtrally', S.rally, tr('Rally pace notes'))}</div>` : '';
   openSheet('routes', `
-    <h2>To ${escapeHtml(S.place.title)}</h2>
+    <h2>${escapeHtml(tr('To {place}', { place: S.place.title }))}</h2>
     <div class="tabs" role="tablist">${tabs}</div>
     <div class="routes">${items}</div>
     ${rallyRow}
     ${detail}
-    <div class="row"><button class="btn primary" id="rt-start" ${sel ? '' : 'disabled'}>Start</button>
-      <button class="btn" id="rt-back">Back</button></div>
+    <div class="row"><button class="btn primary" id="rt-start" ${sel ? '' : 'disabled'}>${tr('Start')}</button>
+      <button class="btn" id="rt-back">${tr('Back')}</button></div>
     <p class="note" id="rt-auto"></p>`);
   paintAutoStart();
   document.querySelectorAll('.tab[data-tab]').forEach((b) => {
@@ -1210,7 +1219,7 @@ function startNav() {
   } else { refreshVoiceLang(); first(); }
   if (route.mode !== 'transit') offerNaturalVoice();
   if (S.here) navUpdate();
-  else { $('nav-instr').textContent = 'Waiting for your location…'; $('nav-dist').textContent = ''; }
+  else { $('nav-instr').textContent = tr('Waiting for your location…'); $('nav-dist').textContent = ''; }
 }
 
 function endNav(msg) {
@@ -1237,6 +1246,8 @@ $('nav-voice').onclick = () => {
 
 // The language the voice speaks: your pick, or by the country you are in.
 const voiceLang = () => chooseLang(S.voiceLang, knownCountry(), navigator.language);
+// Pace notes can speak another one (English calls with German directions, for instance).
+const paceLang = () => (LANGS.some((l) => l.id === S.paceLang) ? S.paceLang : voiceLang());
 function refreshVoiceLang() {
   if (S.voiceLang !== 'auto') return;
   countryAt(S.here).then(() => { if (S.panel === 'settings') renderSettings(); });
@@ -1250,8 +1261,14 @@ function refreshVoiceLang() {
 const mixer = createMixer();
 const neural = createNeural({ mixer, strongPhoneVoice: (fam) => typeof speechSynthesis !== 'undefined' && !!TAG_OF[fam] && hasStrongPhoneVoice(TAG_OF[fam], speechSynthesis.getVoices()) });
 const speechLog = new URLSearchParams(location.search).has('debug') ? (window.wbSpeech = []) : null; // what the speaker did, for testing
+let tapHintAt = 0;
+const systemVoice = createSystemVoice({
+  mixer,
+  // The browser keeps quiet until the screen has been tapped once: say so, or the drive stays silent.
+  onBlocked: () => { if (Date.now() - tapHintAt > 60000) { tapHintAt = Date.now(); toast(tr('Tap the screen once to turn the sound on'), null, 6000); } },
+});
 const speaker = createSpeaker({
-  engine: neural.engine, fallback: createSystemVoice({ mixer }), prepareTimeout: 4000, gap: 150, maxAge: 30000,
+  engine: neural.engine, fallback: systemVoice, prepareTimeout: 4000, gap: 150, maxAge: 30000,
   onEvent: speechLog ? (e) => speechLog.push({ t: Math.round(performance.now()), ...e }) : undefined,
 });
 // Browsers allow sound only after a tap; the first tap anywhere unlocks it (silently, so music playing in
@@ -1259,6 +1276,7 @@ const speaker = createSpeaker({
 const wakeAudio = () => { if (!neural.unlocked) neural.unlock(); else if (!mixer.unlocked) mixer.unlock(); };
 // iOS counts only touchend and click as a tap that may start audio; other browsers take pointerdown.
 for (const ev of ['pointerdown', 'touchend', 'click']) addEventListener(ev, wakeAudio, { capture: true, passive: true });
+for (const ev of ['touchend', 'click']) addEventListener(ev, () => systemVoice.unlock(), { capture: true, passive: true });
 
 function say(spec, force = false) {
   if (!S.voice && !force) return;
@@ -1282,10 +1300,14 @@ function speakPhrase(key, nav, priority = 'normal') {
 // Hazard warnings go next in line, but never cut off a sentence that is being spoken.
 function speakHazard(type) {
   const l = voiceLang();
-  say({ id: `hz:${l}:${type}`, ttl: 15000, text: sayable(hazardSpeech(type, l)), lang: l, priority: 'high', maxAge: 8000 });
+  say({ id: `hz:${l}:${type}`, ttl: 15000, loud: true, text: sayable(hazardSpeech(type, l)), lang: l, priority: 'high', maxAge: 8000 });
 }
 // Get the natural voice ready (loads the model), so the first sentence of a trip is not waiting for it.
-function warmVoice() { if (S.voice) neural.warm(voiceLang()).catch(() => {}); }
+function warmVoice() {
+  if (!S.voice) return;
+  neural.warm(voiceLang()).catch(() => {});
+  if (S.rally && paceLang() !== voiceLang()) neural.warm(paceLang()).catch(() => {});
+}
 // Once per language: tell people a natural voice exists, if they have none yet.
 function offerNaturalVoice() {
   const l = voiceLang(), fam = familyOf(l);
@@ -1294,7 +1316,7 @@ function offerNaturalVoice() {
   if (asked.includes(fam)) return;
   store.set('nvAsked', [...asked, fam]);
   const v = neural.pickOf(fam);
-  toast(`A natural voice is available (${mb(v.size)} download, once).`, { label: 'Download', run: () => { neural.download(v.id).then(() => { toast('Natural voice ready'); warmVoice(); }).catch((e) => toast('Download failed: ' + e.message)); toast('Downloading the natural voice…'); } }, 6000);
+  toast(tr('A natural voice is available ({size} download, once).', { size: mb(v.size) }), { label: tr('Download'), run: () => { neural.download(v.id).then(() => { toast(tr('Natural voice ready')); warmVoice(); }).catch((e) => toast(tr('Download failed: {why}', { why: e.message }))); toast(tr('Downloading the natural voice…')); } }, 6000);
 }
 
 // ---- Rally pace notes ------------------------------------------------------------------------
@@ -1307,12 +1329,12 @@ const rally = createRally({
   elevation, crests: () => S.rallyCrests,
   speak: (call, ctx) => {
     if (!S.voice) return;
-    const l = voiceLang();
+    const l = paceLang();
     const pos = call.notes[0].note.pos;
     // Metres from where you are now to the first corner of the call.
     const left = () => (ctx.nav ? call.at - ctx.nav.progress.along : pos && S.here ? distance(S.here, pos) : 0);
     say({
-      id: `pn:${call.id}`, text: callText(call, l), lang: l, group: ctx.nav ? ctx.nav.id : 'pace-free', topic: null,
+      id: `pn:${call.id}`, text: callText(call, l), lang: l, loud: true, group: ctx.nav ? ctx.nav.id : 'pace-free', topic: null,
       // next in line ahead of other sentences (never cutting one off), and quick to fall back to the phone voice
       priority: 'high', prepareTimeout: 1500, maxAge: 15000, ttl: 60000,
       // Judged again at the moment it would start, with the speed you drive then: a call that could no
@@ -1324,7 +1346,7 @@ const rally = createRally({
       },
     });
   },
-  prefetch: (call) => { if (S.voice) speaker.prefetch({ lang: voiceLang(), text: callText(call, voiceLang()) }); },
+  prefetch: (call) => { if (S.voice) speaker.prefetch({ lang: paceLang(), text: callText(call, paceLang()), loud: true }); },
 });
 const rallyOn = (nav) => !!(S.rally && nav && nav.mode === 'car' && nav.route.mode === 'car');
 const freePaceOn = () => S.rally && S.rallyFree && S.drive && S.voice;
@@ -1350,7 +1372,7 @@ function renderPaceStrip(along = null) {
   paceShown = true;
   el.classList.remove('hidden');
   el.classList.toggle('free', !S.nav);
-  const html = items.map(({ note, dist }, i) => `<span class="pn${i ? '' : ' first'}${note.mods.caution ? ' caution' : ''}"><b>${escapeHtml(noteGlyph(note))}</b><span>${escapeHtml(noteShort(note).replace(/^[LR]\d? ?/, ''))}</span><small>${fmtDistance(dist, S.imperial)}</small></span>`).join('');
+  const html = items.map(({ note, dist }, i) => `<span class="pn${i ? '' : ' first'}${note.mods.caution ? ' caution' : ''}"><b>${escapeHtml(noteGlyph(note))}</b><span>${escapeHtml(noteShort(note, uiLang()).replace(/^[LR]\d? ?/, ''))}</span><small>${fmtDistance(dist, S.imperial)}</small></span>`).join('');
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 
@@ -1369,24 +1391,24 @@ async function startCustomRoute(rec) {
   if (!rec || !rec.points || rec.points.length < 2) return;
   const pts = rec.points.slice();
   const fromHere = S.here && distance(S.here, pts[0]) > 150;
-  toast(`Preparing ${rec.name}…`);
+  toast(tr('Preparing {name}…', { name: rec.name }));
   let route;
   try {
     route = await planVia('car', fromHere ? [S.here, ...pts] : pts);
   } catch (e) {
     const geom = customRoutes.decodeGeometry(rec.geometry);
-    if (geom.length < 2) { toast(`Could not calculate the route: ${e.message}`); return; }
+    if (geom.length < 2) { toast(tr('Could not calculate the route: {why}', { why: e.message })); return; }
     route = customRoutes.offlineRoute(geom, rec.name);
-    toast('No connection to the router: driving the saved route without turn directions');
+    toast(tr('No connection to the router: driving the saved route without turn directions'));
   }
   if (S.nav) { speaker.stop(); endNav(); }
-  S.place = { title: rec.name, subtitle: 'Custom route', kind: 'custom route', coord: pts[pts.length - 1] };
+  S.place = { title: rec.name, subtitle: tr('Custom route'), kind: 'custom route', coord: pts[pts.length - 1] };
   placeMarker.setLngLat(S.place.coord).addTo(map);
   S.results = { car: [route] };
   S.selected = { mode: 'car', alternative: 0 };
   drawSelected(true);
   S.pendingCustom = { id: rec.id, points: pts };
-  if (!S.rally) toast('Tip: switch on Rally pace notes (🏁) for co-driver calls on this route', null, 5000);
+  if (!S.rally) toast(tr('Tip: switch on Rally pace notes (🏁) for co-driver calls on this route'), null, 5000);
   startNav();
 }
 
@@ -1408,7 +1430,7 @@ $('nav-rally').onclick = () => {
   S.rally = !S.rally; store.set('rally', S.rally);
   paintRallyButton();
   if (!S.rally) { speaker.cancel((q) => String(q.id).startsWith('pn:')); renderPaceStrip(); }
-  toast(S.rally ? 'Rally pace notes on' : 'Rally pace notes off');
+  toast(tr(S.rally ? 'Rally pace notes on' : 'Rally pace notes off'));
   navKey = '';
   if (S.nav && S.here) navUpdate();
 };
@@ -1423,7 +1445,7 @@ function transitBanner(n) {
   const arrow = $('nav-arrow'), dist = $('nav-dist'), instr = $('nav-instr');
   dist.classList.add('long');
   if (leg.mode === 'WALK') {
-    const then = next ? `, then ${next.label || 'your connection'} at ${fmtClock(next.start)}` : '';
+    const then = next ? tr(', then {what} at {time}', { what: next.label || tr('your connection'), time: fmtClock(next.start) }) : '';
     const toGo = leg.toPos ? distance(S.here, leg.toPos) : null;
     if (leg.walk && leg.walk.steps.length && leg.walk.geometry.length > 1) {
       if (!leg.walkNav) leg.walkNav = prepareNav(leg.walk);
@@ -1434,13 +1456,13 @@ function transitBanner(n) {
       const toNext = Math.max(0, (w.starts[i + 1] ?? w.total) - near.along);
       const last = st.maneuver.type === 'arrive';
       arrow.textContent = last ? '🚶' : stepArrow(st);
-      dist.textContent = last ? `Walk to ${leg.to}` : fmtDistance(toNext, S.imperial);
-      instr.textContent = last ? `${fmtDistance(Math.max(toNext, 0), S.imperial)} to go${then}` : stepText(st);
+      dist.textContent = last ? tr('Walk to {place}', { place: leg.to }) : fmtDistance(toNext, S.imperial);
+      instr.textContent = last ? tr('{d} to go', { d: fmtDistance(Math.max(toNext, 0), S.imperial) }) + then : stepText(st);
       if (S.navOpen) renderNavSteps(idx, i);
     } else {
       arrow.textContent = '🚶';
-      dist.textContent = `Walk to ${leg.to}`;
-      instr.textContent = `${toGo !== null ? fmtDistance(toGo, S.imperial) + ' to go' : 'Arrive ' + fmtClock(leg.end)}${then}`;
+      dist.textContent = tr('Walk to {place}', { place: leg.to });
+      instr.textContent = `${toGo !== null ? tr('{d} to go', { d: fmtDistance(toGo, S.imperial) }) : tr('Arrive {time}', { time: fmtClock(leg.end) })}${then}`;
       if (S.navOpen) renderNavSteps(idx, -1);
     }
     return;
@@ -1448,9 +1470,9 @@ function transitBanner(n) {
   arrow.textContent = legIcon(leg.mode);
   dist.textContent = `${leg.label}${leg.headsign ? ' → ' + leg.headsign : ''}`;
   if (now < leg.start.getTime()) {
-    instr.textContent = `Board at ${leg.from}${leg.fromTrack ? ', platform ' + leg.fromTrack : ''} · ${fmtClock(leg.start)}`;
+    instr.textContent = `${tr('Board at')} ${leg.from}${leg.fromTrack ? ', ' + tr('platform {n}', { n: leg.fromTrack }) : ''} · ${fmtClock(leg.start)}`;
   } else {
-    instr.textContent = `${leg.stops ? leg.stops + (leg.stops === 1 ? ' stop' : ' stops') + ' · ' : ''}Get off at ${leg.to}${leg.toTrack ? ', platform ' + leg.toTrack : ''} · ${fmtClock(leg.end)}`;
+    instr.textContent = `${leg.stops ? stopsText(leg.stops) + ' · ' : ''}${tr('Get off at')} ${leg.to}${leg.toTrack ? ', ' + tr('platform {n}', { n: leg.toTrack }) : ''} · ${fmtClock(leg.end)}`;
   }
   if (S.navOpen) renderNavSteps(idx, -1);
 }
@@ -1465,14 +1487,14 @@ function renderNavSteps(i = 0, extra = 0) {
   navKey = key;
   let html;
   if (pace) {
-    html = `<h3>Pace notes</h3><ol class="walk-steps open pace-list">${pace.map(({ note, dist }) => `<li><span class="s-arrow">${escapeHtml(noteGlyph(note))}</span><span>${escapeHtml(noteShort(note))} <small>${fmtDistance(dist, S.imperial)}</small></span></li>`).join('') || '<li>No corners ahead</li>'}</ol>`;
+    html = `<h3>${tr('Pace notes')}</h3><ol class="walk-steps open pace-list">${pace.map(({ note, dist }) => `<li><span class="s-arrow">${escapeHtml(noteGlyph(note))}</span><span>${escapeHtml(noteShort(note, uiLang()))} <small>${fmtDistance(dist, S.imperial)}</small></span></li>`).join('') || `<li>${tr('No corners ahead')}</li>`}</ol>`;
   } else if (n.mode === 'transit') {
-    html = `<h3>Your trip</h3>${legsHtml(n.route, i)}`;
+    html = `<h3>${tr('Your trip')}</h3>${legsHtml(n.route, i)}`;
   } else {
     const rest = n.route.steps.slice(i + 1);
-    html = `<h3>On your route</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>Coming up</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
+    html = `<h3>${tr('On your route')}</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>${tr('Coming up')}</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
   }
-  if (n.mode === 'car') html = `<div class="setting rally-row"><span>🏁 Rally pace notes</span>${switchBtn('navrally', S.rally, 'Rally pace notes')}</div>${html}`;
+  if (n.mode === 'car') html = `<div class="setting rally-row"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('navrally', S.rally, tr('Rally pace notes'))}</div>${html}`;
   const keep = box.scrollTop;
   box.innerHTML = html;
   box.scrollTop = keep;
@@ -1510,7 +1532,7 @@ async function navUpdate() {
 
   if (left < 25 || (distance(S.here, n.dest.coord) < 20 && (!n.custom || along > n.total * 0.8))) {
     speakPhrase('arrive', n, 'high');
-    endNav(`You have arrived at ${n.dest.title}`);
+    endNav(tr('You have arrived at {place}', { place: n.dest.title }));
     return;
   }
 
@@ -1532,7 +1554,7 @@ async function navUpdate() {
   n.off = near.dist > tolerance ? n.off + 1 : 0;
   if (n.off >= 3 && !n.rerouting) {
     n.rerouting = true;
-    $('nav-instr').textContent = 'Finding a new route…';
+    $('nav-instr').textContent = tr('Finding a new route…');
     try {
       const rest = n.custom ? n.custom.points.filter((p, k) => n.custom.along[k] > along + 30) : [];
       const routes = rest.length ? [await planVia(n.mode, [S.here, ...rest])] : await planOne(n.mode, S.here, n.dest.coord);
@@ -1655,7 +1677,7 @@ function renderFriendsOnMap(st) {
     setOverlay('wb-party', { type: 'FeatureCollection', features: feats });
     const key = `${p.id}:${p.dest_lat}:${p.dest_lon}`;
     if (lastPartyDest && lastPartyDest !== key && p.owner !== me && !S.nav) {
-      toast(`Party destination: ${p.dest_name || 'new place'}`, { label: 'Route', run: () => routeToParty() });
+      toast(tr('Party destination: {place}', { place: p.dest_name || tr('new place') }), { label: tr('Route'), run: () => routeToParty() });
     }
     lastPartyDest = key;
   } else {
@@ -1678,16 +1700,16 @@ function showFriend(id) {
   const sp = loc.speed != null ? `${Math.round(loc.speed * (S.imperial ? 2.236936 : 3.6))} ${S.imperial ? 'mph' : 'km/h'}` : '';
   openSheet('friend', `
     <h2>${escapeHtml(prof.username)}</h2>
-    <div class="sub">${fmtAgo(age)}${sp ? ' · ' + sp : ''}${S.here ? ' · ' + fmtDistance(distance(S.here, coord), S.imperial) + ' away' : ''}</div>
-    <div class="row"><button class="btn primary" id="fr-go">Go to ${escapeHtml(prof.username)}</button><button class="btn" id="fr-show">Show</button></div>`);
-  $('fr-go').onclick = () => { S.place = { title: prof.username, subtitle: 'Friend', kind: 'friend', coord }; directions(); };
+    <div class="sub">${fmtAgo(age)}${sp ? ' · ' + sp : ''}${S.here ? ' · ' + tr('{d} away', { d: fmtDistance(distance(S.here, coord), S.imperial) }) : ''}</div>
+    <div class="row"><button class="btn primary" id="fr-go">${escapeHtml(tr('Go to {place}', { place: prof.username }))}</button><button class="btn" id="fr-show">${tr('Show')}</button></div>`);
+  $('fr-go').onclick = () => { S.place = { title: prof.username, subtitle: tr('Friend'), kind: 'friend', coord }; directions(); };
   $('fr-show').onclick = () => map.flyTo({ center: coord, zoom: 16 });
 }
 
 function routeToParty() {
   const p = social.state.party;
   if (!p || p.dest_lat == null) return;
-  S.place = { title: p.dest_name || 'Party destination', subtitle: p.name, kind: 'party', coord: [p.dest_lon, p.dest_lat] };
+  S.place = { title: p.dest_name || tr('Party destination'), subtitle: p.name, kind: 'party', coord: [p.dest_lon, p.dest_lat] };
   placeMarker.setLngLat(S.place.coord).addTo(map);
   directions();
 }
@@ -1695,31 +1717,31 @@ function routeToParty() {
 async function partyHere() {
   const st = social.state;
   try {
-    if (st.party) { await social.setPartyDestination(S.place); toast('Party destination updated'); }
-    else { await social.createParty(`${st.profile?.username || 'My'}'s party`, S.place); toast('Party started. Invite friends from the Friends panel.'); }
+    if (st.party) { await social.setPartyDestination(S.place); toast(tr('Party destination updated')); }
+    else { await social.createParty(tr("{name}'s party", { name: st.profile?.username || tr('My') }), S.place); toast(tr('Party started. Invite friends from the Friends panel.')); }
     openFriends();
   } catch (err) { toast(err.message); }
 }
 
 function openFriends() {
   if (!social.configured()) return renderSetup();
-  if (!social.state.ready) { openSheet('friends', '<h2>Friends</h2><p class="sub">Connecting…</p>'); return; }
+  if (!social.state.ready) { openSheet('friends', `<h2>${tr('Friends')}</h2><p class="sub">${tr('Connecting…')}</p>`); return; }
   if (!social.state.user) return renderAuth();
   if (social.state.needsUsername) return renderUsername();
-  if (!social.state.profile) { openSheet('friends', '<h2>Friends</h2><p class="sub">Loading…</p>'); return; }
+  if (!social.state.profile) { openSheet('friends', `<h2>${tr('Friends')}</h2><p class="sub">${tr('Loading…')}</p>`); return; }
   renderFriendsPanel();
 }
 $('btn-friends').onclick = () => (S.panel === 'friends' ? closeSheet() : openFriends());
 
 function renderSetup() {
   openSheet('friends', `
-    <h2>Friends and parties</h2>
-    <p class="note">Friends, live locations and parties need a free Firebase project. Follow "Set up friends and parties" in the README, then paste the <code>firebaseConfig</code> snippet here (saved on this device only), or put it in <code>js/config.js</code> so it works for everyone.</p>
-    <label class="field">Firebase config<textarea id="fb-config" rows="7" placeholder="const firebaseConfig = {&#10;  apiKey: &quot;…&quot;,&#10;  authDomain: &quot;…&quot;,&#10;  databaseURL: &quot;…&quot;,&#10;  …&#10;};"></textarea></label>
-    <div class="row"><button class="btn primary" id="fb-save">Save and connect</button></div>`);
+    <h2>${tr('Friends and parties')}</h2>
+    <p class="note">${tr('Friends, live locations and parties need a free Firebase project. Follow "Set up friends and parties" in the README, then paste the <code>firebaseConfig</code> snippet here (saved on this device only), or put it in <code>js/config.js</code> so it works for everyone.')}</p>
+    <label class="field">Firebase config<textarea id="fb-config" rows="7" placeholder="${tr('const firebaseConfig = {&#10;  apiKey: &quot;…&quot;,&#10;  authDomain: &quot;…&quot;,&#10;  databaseURL: &quot;…&quot;,&#10;  …&#10;};')}"></textarea></label>
+    <div class="row"><button class="btn primary" id="fb-save">${tr('Save and connect')}</button></div>`);
   $('fb-save').onclick = () => {
     const cfg = parseFirebaseConfig($('fb-config').value);
-    if (!cfg.apiKey || !cfg.databaseURL) { toast('The config needs at least apiKey and databaseURL'); return; }
+    if (!cfg.apiKey || !cfg.databaseURL) { toast(tr('The config needs at least apiKey and databaseURL')); return; }
     localStorage.setItem('wb.firebase', JSON.stringify(cfg));
     location.reload();
   };
@@ -1729,14 +1751,14 @@ function renderAuth(msg = '', emailMode = false) {
   const err = msg ? `<p class="error">${escapeHtml(msg)}</p>` : '';
   if (emailMode) {
     openSheet('friends', `
-      <h2>Sign in with email</h2>
+      <h2>${tr('Sign in with email')}</h2>
       <form id="auth-form">
-        <label class="field">Email<input id="au-email" type="email" autocomplete="email" required></label>
-        <label class="field">Password<input id="au-pass" type="password" autocomplete="current-password" required minlength="6"></label>
+        <label class="field">${tr('Email')}<input id="au-email" type="email" autocomplete="email" required></label>
+        <label class="field">${tr('Password')}<input id="au-pass" type="password" autocomplete="current-password" required minlength="6"></label>
         ${err}
-        <div class="row"><button class="btn primary" type="submit" id="au-in">Sign in</button>
-        <button class="btn" type="button" id="au-up">Create account</button>
-        <button class="btn" type="button" id="au-back">Back</button></div>
+        <div class="row"><button class="btn primary" type="submit" id="au-in">${tr('Sign in')}</button>
+        <button class="btn" type="button" id="au-up">${tr('Create account')}</button>
+        <button class="btn" type="button" id="au-back">${tr('Back')}</button></div>
       </form>`);
     const go = async (create) => {
       try { await social.emailSignIn($('au-email').value.trim(), $('au-pass').value, create); }
@@ -1748,12 +1770,12 @@ function renderAuth(msg = '', emailMode = false) {
     return;
   }
   openSheet('friends', `
-    <h2>Join Waybound</h2>
-    <p class="note">Sign in, pick a username, and your friends can add you. Your location is only shared with friends and party members, and only while sharing is on.</p>
+    <h2>${tr('Join Waybound')}</h2>
+    <p class="note">${tr('Sign in, pick a username, and your friends can add you. Your location is only shared with friends and party members, and only while sharing is on.')}</p>
     <div class="auth-buttons">
-      <button class="btn auth google" id="au-google"><span class="g-logo">G</span> Continue with Google</button>
-      ${social.canUseApple() ? '<button class="btn auth apple" id="au-apple"> Continue with Apple</button>' : ''}
-      <button class="btn auth" id="au-email-btn">✉ Use email and password</button>
+      <button class="btn auth google" id="au-google"><span class="g-logo">G</span> ${tr('Continue with Google')}</button>
+      ${social.canUseApple() ? `<button class="btn auth apple" id="au-apple"> ${tr('Continue with Apple')}</button>` : ''}
+      <button class="btn auth" id="au-email-btn">${tr('✉ Use email and password')}</button>
     </div>
     ${err}`);
   $('au-google').onclick = () => social.signInWith('google').catch((e) => renderAuth(e.message));
@@ -1764,14 +1786,14 @@ function renderAuth(msg = '', emailMode = false) {
 function renderUsername(msg = '') {
   const suggestion = (social.state.user?.name || social.state.user?.email || '').split(/[@\s]/)[0].replace(/[^A-Za-z0-9_]/g, '').slice(0, 20);
   openSheet('friends', `
-    <h2>Pick a username</h2>
-    <p class="note">This is how friends find you. 3 to 20 letters, numbers or _.</p>
-    <form class="inline-form" id="un-form"><input id="un-name" value="${escapeHtml(suggestion)}" autocapitalize="none" autocomplete="off" maxlength="20" required><button class="btn primary" type="submit">Save</button></form>
+    <h2>${tr('Pick a username')}</h2>
+    <p class="note">${tr('This is how friends find you. 3 to 20 letters, numbers or _.')}</p>
+    <form class="inline-form" id="un-form"><input id="un-name" value="${escapeHtml(suggestion)}" autocapitalize="none" autocomplete="off" maxlength="20" required><button class="btn primary" type="submit">${tr('Save')}</button></form>
     ${msg ? `<p class="error">${escapeHtml(msg)}</p>` : ''}
-    <div class="row"><button class="btn small" id="un-out">Sign out</button></div>`);
+    <div class="row"><button class="btn small" id="un-out">${tr('Sign out')}</button></div>`);
   $('un-form').onsubmit = async (e) => {
     e.preventDefault();
-    try { await social.chooseUsername($('un-name').value); toast('Welcome to Waybound'); }
+    try { await social.chooseUsername($('un-name').value); toast(tr('Welcome to Waybound')); }
     catch (err) { renderUsername(err.message); }
   };
   $('un-out').onclick = () => social.signOut();
@@ -1783,55 +1805,55 @@ function renderFriendsPanel() {
   const person = (p, extra = '') => `<li><div class="avatar" style="background:${p.color}">${escapeHtml(initials(p.username))}</div><div class="who"><b>${escapeHtml(p.username)}</b>${extra}</div>`;
   const friendRows = st.friends.map((f) => {
     const loc = st.locations.get(f.id);
-    const where = loc ? `<small>${fmtAgo(Date.now() - new Date(loc.updated_at).getTime())}${S.here ? ' · ' + fmtDistance(distance(S.here, [loc.lon, loc.lat]), S.imperial) : ''}</small>` : '<small>not sharing location</small>';
-    return `${person(f, where)}${loc ? `<button class="btn small" data-show="${f.id}">Show</button>` : ''}<button class="icon-btn" data-remove="${f.id}" aria-label="Remove friend">✕</button></li>`;
+    const where = loc ? `<small>${fmtAgo(Date.now() - new Date(loc.updated_at).getTime())}${S.here ? ' · ' + fmtDistance(distance(S.here, [loc.lon, loc.lat]), S.imperial) : ''}</small>` : `<small>${tr('not sharing location')}</small>`;
+    return `${person(f, where)}${loc ? `<button class="btn small" data-show="${f.id}">${tr('Show')}</button>` : ''}<button class="icon-btn" data-remove="${f.id}" aria-label="${tr('Remove friend')}">✕</button></li>`;
   }).join('');
-  const incoming = st.incoming.map((f) => `${person(f, '<small>wants to be friends</small>')}<button class="btn small primary" data-accept="${f.id}">Accept</button><button class="btn small" data-decline="${f.id}">Decline</button></li>`).join('');
-  const outgoing = st.outgoing.map((f) => `${person(f, '<small>request sent</small>')}</li>`).join('');
+  const incoming = st.incoming.map((f) => `${person(f, `<small>${tr('wants to be friends')}</small>`)}<button class="btn small primary" data-accept="${f.id}">${tr('Accept')}</button><button class="btn small" data-decline="${f.id}">${tr('Decline')}</button></li>`).join('');
+  const outgoing = st.outgoing.map((f) => `${person(f, `<small>${tr('request sent')}</small>`)}</li>`).join('');
 
   let party = '';
   if (st.party) {
     const p = st.party;
     party = `<div class="party-card">
       <b>${escapeHtml(p.name)}</b>
-      <div class="sub">Destination: ${p.dest_name ? escapeHtml(p.dest_name) : 'not set yet (search a place and tap "Set as party destination")'}</div>
-      <div style="margin-top:8px">Code <span class="code">${escapeHtml(p.code)}</span></div>
-      <ul class="people" style="margin-top:8px">${st.members.map((m) => `${person(m, m.id === p.owner ? '<small>host</small>' : '')}</li>`).join('')}</ul>
+      <div class="sub">${tr('Destination: {place}', { place: p.dest_name ? escapeHtml(p.dest_name) : tr('not set yet (search a place and tap "Set as party destination")') })}</div>
+      <div style="margin-top:8px">${tr('Code')} <span class="code">${escapeHtml(p.code)}</span></div>
+      <ul class="people" style="margin-top:8px">${st.members.map((m) => `${person(m, m.id === p.owner ? `<small>${tr('host')}</small>` : '')}</li>`).join('')}</ul>
       <div class="row">
-        ${p.dest_lat != null ? '<button class="btn primary" id="pt-route">Route me there</button>' : ''}
-        <button class="btn" id="pt-invite">Invite</button>
-        <button class="btn" id="pt-leave">Leave</button>
+        ${p.dest_lat != null ? `<button class="btn primary" id="pt-route">${tr('Route me there')}</button>` : ''}
+        <button class="btn" id="pt-invite">${tr('Invite')}</button>
+        <button class="btn" id="pt-leave">${tr('Leave')}</button>
       </div></div>`;
   } else {
     const joinable = st.friendParties.map((p) => {
       const host = social.profileOf(p.owner);
-      return `<li><div class="avatar" style="background:${host?.color || '#888'}">🚩</div><div class="who"><b>${escapeHtml(p.name)}</b><small>${p.dest_name ? 'to ' + escapeHtml(p.dest_name) : 'no destination yet'}</small></div><button class="btn small primary" data-join="${escapeHtml(p.code)}">Join</button></li>`;
+      return `<li><div class="avatar" style="background:${host?.color || '#888'}">🚩</div><div class="who"><b>${escapeHtml(p.name)}</b><small>${p.dest_name ? tr('to {place}', { place: escapeHtml(p.dest_name) }) : tr('no destination yet')}</small></div><button class="btn small primary" data-join="${escapeHtml(p.code)}">${tr('Join')}</button></li>`;
     }).join('');
     party = `
       ${joinable ? `<ul class="people">${joinable}</ul>` : ''}
-      <form class="inline-form" id="pt-join-form"><input id="pt-code" placeholder="Party code" maxlength="6" autocapitalize="characters"><button class="btn" type="submit">Join</button></form>
-      <div class="row"><button class="btn" id="pt-new">New party</button></div>
-      <p class="note">A party has one destination. Everyone in it sees each other live and can route there.</p>`;
+      <form class="inline-form" id="pt-join-form"><input id="pt-code" placeholder="${tr('Party code')}" maxlength="6" autocapitalize="characters"><button class="btn" type="submit">${tr('Join')}</button></form>
+      <div class="row"><button class="btn" id="pt-new">${tr('New party')}</button></div>
+      <p class="note">${tr('A party has one destination. Everyone in it sees each other live and can route there.')}</p>`;
   }
 
   openSheet('friends', `
-    <h2>${escapeHtml(st.profile?.username || 'You')}</h2>
-    <div class="setting"><span>Share my location with friends</span>
-      <button id="sh-toggle" class="switch${st.sharing ? ' on' : ''}" role="switch" aria-checked="${st.sharing ? 'true' : 'false'}" aria-label="Share my location with friends"><i></i></button></div>
-    <h3>Party</h3>${party}
-    ${incoming ? `<h3>Requests</h3><ul class="people">${incoming}</ul>` : ''}
-    <h3>Friends</h3>
-    <form class="inline-form" id="add-form"><input id="add-name" placeholder="Add by username" autocapitalize="none" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>
+    <h2>${escapeHtml(st.profile?.username || tr('You'))}</h2>
+    <div class="setting"><span>${tr('Share my location with friends')}</span>
+      <button id="sh-toggle" class="switch${st.sharing ? ' on' : ''}" role="switch" aria-checked="${st.sharing ? 'true' : 'false'}" aria-label="${tr('Share my location with friends')}"><i></i></button></div>
+    <h3>${tr('Party')}</h3>${party}
+    ${incoming ? `<h3>${tr('Requests')}</h3><ul class="people">${incoming}</ul>` : ''}
+    <h3>${tr('Friends')}</h3>
+    <form class="inline-form" id="add-form"><input id="add-name" placeholder="${tr('Add by username')}" autocapitalize="none" autocomplete="off"><button class="btn primary" type="submit">${tr('Add')}</button></form>
     <ul class="people">${friendRows}${outgoing}</ul>
-    ${!st.friends.length && !outgoing ? '<p class="note">No friends yet. Ask them for their Waybound username.</p>' : ''}
-    <div class="row"><button class="btn small" id="sign-out">Sign out</button></div>`);
+    ${!st.friends.length && !outgoing ? `<p class="note">${tr('No friends yet. Ask them for their Waybound username.')}</p>` : ''}
+    <div class="row"><button class="btn small" id="sign-out">${tr('Sign out')}</button></div>`);
 
   $('sh-toggle').onclick = () => { social.setSharing(!st.sharing); };
   $('add-form').onsubmit = async (e) => {
     e.preventDefault();
     const name = $('add-name').value.trim();
     if (!name) return;
-    try { const r = await social.addFriend(name); toast(r === 'accepted' ? `You and ${name} are now friends` : `Request sent to ${name}`); }
+    try { const r = await social.addFriend(name); toast(r === 'accepted' ? tr('You and {name} are now friends', { name }) : tr('Request sent to {name}', { name })); }
     catch (err) { toast(err.message); }
   };
   $('sign-out').onclick = () => social.signOut();
@@ -1841,14 +1863,14 @@ function renderFriendsPanel() {
   document.querySelectorAll('[data-decline]').forEach((b) => { b.onclick = () => social.respond(b.dataset.decline, false).catch((e) => toast(e.message)); });
   document.querySelectorAll('[data-join]').forEach((b) => { b.onclick = () => joinParty(b.dataset.join); });
   if ($('pt-join-form')) $('pt-join-form').onsubmit = (e) => { e.preventDefault(); joinParty($('pt-code').value); };
-  if ($('pt-new')) $('pt-new').onclick = () => social.createParty(`${st.profile?.username || 'My'}'s party`, S.place).catch((e) => toast(e.message));
+  if ($('pt-new')) $('pt-new').onclick = () => social.createParty(tr("{name}'s party", { name: st.profile?.username || tr('My') }), S.place).catch((e) => toast(e.message));
   if ($('pt-route')) $('pt-route').onclick = () => routeToParty();
   if ($('pt-leave')) $('pt-leave').onclick = () => social.leaveParty().catch((e) => toast(e.message));
   if ($('pt-invite')) $('pt-invite').onclick = () => {
     const url = `${location.origin}${location.pathname}?party=${st.party.code}`;
-    const text = `Join my Waybound party with code ${st.party.code}`;
-    if (navigator.share) navigator.share({ title: 'Waybound party', text, url }).catch(() => {});
-    else navigator.clipboard?.writeText(`${text}: ${url}`).then(() => toast('Invite link copied'));
+    const text = tr('Join my Waybound party with code {code}', { code: st.party.code });
+    if (navigator.share) navigator.share({ title: tr('Waybound party'), text, url }).catch(() => {});
+    else navigator.clipboard?.writeText(`${text}: ${url}`).then(() => toast(tr('Invite link copied')));
   };
   void me;
 }
@@ -1856,7 +1878,7 @@ function renderFriendsPanel() {
 async function joinParty(code) {
   try {
     const p = await social.joinParty(code);
-    toast(`Joined ${p.name}`, p.dest_lat != null ? { label: 'Route', run: () => routeToParty() } : null);
+    toast(tr('Joined {name}', { name: p.name }), p.dest_lat != null ? { label: tr('Route'), run: () => routeToParty() } : null);
   } catch (err) { toast(err.message); }
 }
 
@@ -1887,94 +1909,134 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 // An iOS-style switch. `value` is the data attribute value the click should set (the opposite of now).
 const switchBtn = (attr, on, label, value = on ? '0' : '1') => `<button class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${escapeHtml(label)}" data-${attr}="${escapeHtml(String(value))}"><i></i></button>`;
 // Settings are a list of sections; each opens its own page.
+const onOff = (on) => tr(on ? 'on' : 'off');
+const langName = (id) => LANGS.find((l) => l.id === id).name;
 const SETTINGS_PAGES = [
-  { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `Drive mode ${S.drive ? 'on' : 'off'} · auto drive ${S.autoDrive ? 'on' : 'off'} · auto start ${S.autoStart ? 'on' : 'off'} · pace notes ${S.rally ? 'on' : 'off'}` },
-  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${S.voice ? 'On' : 'Off'} · ${S.voiceLang === 'auto' ? 'automatic, ' : ''}${LANGS.find((l) => l.id === voiceLang()).name} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? 'natural voice' : 'phone voice'}` },
-  { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${S.themeMode} · ${S.imperial ? 'mph' : 'km/h'}` },
-  { id: 'rally', icon: '🏁', title: 'Rally pace notes', sub: () => `${S.rally ? 'On' : 'Off'} · ${customRoutes.listRoutes().length} custom route${customRoutes.listRoutes().length === 1 ? '' : 's'}` },
-  { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `Speed limit bar ${S.limitsOn ? 'on' : 'off'} · trap alerts ${S.alerts ? 'on' : 'off'}` },
-  { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? `Saved: ${s.radiusKm} km` : 'Nothing saved'; } },
-  { id: 'homescreen', icon: '📱', title: 'Home screen app', sub: () => `Solid status bar ${S.solidBar ? 'on' : 'off'} · icon ${S.homeIcon === 'match' ? 'follows the map style' : S.homeIcon}` },
-  { id: 'about', icon: 'ℹ', title: 'About and credits', sub: () => 'Tips, screen info, credits' },
+  { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `${tr('Drive mode')} ${onOff(S.drive)} · ${tr('auto drive')} ${onOff(S.autoDrive)} · ${tr('auto start')} ${onOff(S.autoStart)} · ${tr('pace notes')} ${onOff(S.rally)}` },
+  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${tr(S.voice ? 'On' : 'Off')} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
+  { id: 'language', icon: '🌐', title: 'App language', sub: () => (S.uiLang === 'auto' ? tr('Automatic') + ', ' : '') + UI_LANGS.find((l) => l.id === uiLang()).name },
+  { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${tr(S.themeMode)} · ${S.imperial ? 'mph' : 'km/h'}` },
+  { id: 'rally', icon: '🏁', title: 'Rally pace notes', sub: () => `${tr(S.rally ? 'On' : 'Off')} · ${langName(paceLang())} · ${customRoutes.listRoutes().length === 1 ? tr('1 custom route') : tr('{n} custom routes', { n: customRoutes.listRoutes().length })}` },
+  { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `${tr('Speed limit bar')} ${onOff(S.limitsOn)} · ${tr('trap alerts')} ${onOff(S.alerts)}` },
+  { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? tr('Saved: {km} km', { km: s.radiusKm }) : tr('Nothing saved'); } },
+  { id: 'homescreen', icon: '📱', title: 'Home screen app', sub: () => `${tr('Solid status bar')} ${onOff(S.solidBar)} · ${tr('icon')} ${S.homeIcon === 'match' ? tr('follows the map style') : S.homeIcon === 'default' ? tr('default') : LOOKS[S.homeIcon]?.name}` },
+  { id: 'about', icon: 'ℹ', title: 'About and credits', sub: () => tr('Tips, screen info, credits') },
 ];
+
+// One line of a language list. `now` is the current choice.
+const langBtn = (attr, id, now, name, small = '') => `<button class="lang${now === id ? ' on' : ''}" role="radio" aria-checked="${now === id}" data-${attr}="${id}"><b>${escapeHtml(name)}</b>${small ? `<small>${escapeHtml(small)}</small>` : ''}</button>`;
 
 function settingsPageHtml(page) {
   switch (page) {
     case 'driving': return `
-    <div class="setting"><span>Drive mode</span>${switchBtn('drivenow', S.drive, 'Drive mode')}</div>
-    <p class="note">Switching drive mode on starts it right away, even when you stand still. It stays until you switch it off or tap Exit.</p>
-    <div class="setting"><span>Auto drive mode</span>${switchBtn('autodrive', S.autoDrive, 'Auto drive mode')}</div>
-    <p class="note">When on, drive mode starts by itself once you hold about 15 km/h. When off, it only starts when you switch it on above.</p>
-    <div class="setting"><span>Start the fastest route by itself</span>${switchBtn('autostart', S.autoStart, 'Start the fastest route by itself')}</div>
-    <p class="note">When you ask for directions while driving (drive mode on, or faster than about 15 km/h), the fastest car route starts after 15 seconds. Pick another route, tap Back or close the routes to cancel.</p>
-    <div class="setting"><span>🏁 Rally pace notes</span>${switchBtn('rally', S.rally, 'Rally pace notes')}</div>
-    <p class="note">A rally co-driver reads the corners ahead ("left 4 tightens 2, 150") instead of the normal turn directions. The same switch as on the Rally pace notes page, which has more options and your custom routes.</p>`;
+    <div class="setting"><span>${tr('Drive mode')}</span>${switchBtn('drivenow', S.drive, tr('Drive mode'))}</div>
+    <p class="note">${tr('Switching drive mode on starts it right away, even when you stand still. It stays until you switch it off or tap Exit.')}</p>
+    <div class="setting"><span>${tr('Auto drive mode')}</span>${switchBtn('autodrive', S.autoDrive, tr('Auto drive mode'))}</div>
+    <p class="note">${tr('When on, drive mode starts by itself once you hold about 15 km/h. When off, it only starts when you switch it on above.')}</p>
+    <div class="setting"><span>${tr('Start the fastest route by itself')}</span>${switchBtn('autostart', S.autoStart, tr('Start the fastest route by itself'))}</div>
+    <p class="note">${tr('When you ask for directions while driving (drive mode on, or faster than about 15 km/h), the fastest car route starts after 15 seconds. Pick another route, tap Back or close the routes to cancel.')}</p>
+    <div class="setting"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
+    <p class="note">${tr('A rally co-driver reads the corners ahead ("left 4 tightens 2, 150") instead of the normal turn directions. The same switch as on the Rally pace notes page, which has more options and your custom routes.')}</p>`;
     case 'voice': return `
-    <div class="setting"><span>Voice guidance</span>${switchBtn('voice', S.voice, 'Voice guidance')}</div>
-    <h3>Natural voice</h3>
-    <div class="setting"><span>Use natural voices</span>${switchBtn('natural', neural.mode === 'natural', 'Use natural voices')}</div>
-    <p class="note">Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. In every language the best voice wins: if your phone has a premium, enhanced, Siri or network voice for it, that one speaks; otherwise a downloaded natural voice; until one is downloaded, or if it fails, the phone's own voice. You can override this per language below.</p>
+    <div class="setting"><span>${tr('Voice guidance')}</span>${switchBtn('voice', S.voice, tr('Voice guidance'))}</div>
+    <h3>${tr('Natural voice')}</h3>
+    <div class="setting"><span>${tr('Use natural voices')}</span>${switchBtn('natural', neural.mode === 'natural', tr('Use natural voices'))}</div>
+    <p class="note">${tr('Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. In every language the best voice wins: if your phone has a premium, enhanced, Siri or network voice for it, that one speaks; otherwise a downloaded natural voice; until one is downloaded, or if it fails, the phone\'s own voice. You can override this per language below.')}</p>
     <div id="nv-list" class="lim-regions"></div>
-    <div class="row"><button class="btn small" id="voice-test">▶ Play an example</button></div>
-    <h3>Language</h3>
-    <div class="lang-list" role="radiogroup" aria-label="Voice language">
-      <button class="lang${S.voiceLang === 'auto' ? ' on' : ''}" role="radio" aria-checked="${S.voiceLang === 'auto'}" data-vlang="auto"><b>Automatic</b><small>By the country you are in, now ${escapeHtml(LANGS.find((l) => l.id === voiceLang()).name)}</small></button>
+    <div class="row"><button class="btn small" id="voice-test">${tr('▶ Play an example')}</button></div>
+    <h3>${tr('Language')}</h3>
+    <div class="lang-list" role="radiogroup" aria-label="${tr('Voice language')}">
+      <button class="lang${S.voiceLang === 'auto' ? ' on' : ''}" role="radio" aria-checked="${S.voiceLang === 'auto'}" data-vlang="auto"><b>${tr('Automatic')}</b><small>${tr('By the country you are in, now {lang}', { lang: escapeHtml(langName(voiceLang())) })}</small></button>
       ${LANGS.map((l) => `<button class="lang${S.voiceLang === l.id ? ' on' : ''}" role="radio" aria-checked="${S.voiceLang === l.id}" data-vlang="${l.id}"><b>${escapeHtml(l.name)}</b></button>`).join('')}
     </div>
-    <p class="note">Automatic follows the country you are in (Austria and Switzerland get German, and so on) and falls back to your phone's language. It looks the country up from your position through the Photon service, like the place search does, and remembers it. The sentences are put together by the app in each language. Portuguese has no natural voice yet and uses the phone's voice. The text in the banner at the top stays in English.</p>`;
+    <p class="note">${tr('Automatic follows the country you are in (Austria and Switzerland get German, and so on) and falls back to your phone\'s language. It looks the country up from your position through the Photon service, like the place search does, and remembers it. The sentences are put together by the app in each language. The app\'s own text has its own setting: App language.')}</p>`;
+    case 'language': return `
+    <div class="lang-list" role="radiogroup" aria-label="${tr('App language')}">
+      ${langBtn('uilang', 'auto', S.uiLang, tr('Automatic'), tr("Your phone's language, or English"))}
+      ${UI_LANGS.map((l) => langBtn('uilang', l.id, S.uiLang, l.name)).join('')}
+    </div>
+    <p class="note">${tr('The menus, settings and the text on the map screen. The spoken directions and the pace notes have their own languages: see "Voice and language" and "Rally pace notes".')}</p>`;
     case 'map': return `
-    <div class="setting"><span>Map style</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
-    <div class="setting"><span>Theme</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
-    <div class="setting"><span>3D buildings</span>${switchBtn('3d', S.buildings3d, '3D buildings')}</div>
-    <div class="setting"><span>Units</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>`;
+    <div class="setting"><span>${tr('Map style')}</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
+    <div class="setting"><span>${tr('Theme')}</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${tr(m[0].toUpperCase() + m.slice(1))}</button>`).join('')}</div></div>
+    <div class="setting"><span>${tr('3D buildings')}</span>${switchBtn('3d', S.buildings3d, tr('3D buildings'))}</div>
+    <div class="setting"><span>${tr('Units')}</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>`;
     case 'rally': return `
-    <div class="setting"><span>Rally pace notes</span>${switchBtn('rally', S.rally, 'Rally pace notes')}</div>
-    <p class="note">A rally co-driver for ordinary roads. In car navigation, the corners ahead are read from the road's real shape, graded 1 (slowest, hairpin-like) to 6 (fast, almost flat), with hairpins, square turns, chicanes, junctions, roundabouts, "tightens" and "opens", "long", caution and brake calls, and the distance to the next note: "Left 4 tightens 2 into right 3, 150". Calls are timed with your speed at that moment so they are said in full about 5 seconds before each corner, never twice and never over each other. Also on the 🏁 button while navigating.</p>
-    <div class="setting"><span>Also without a route (drive mode)</span>${switchBtn('rallyfree', S.rallyFree, 'Pace notes in drive mode without a route')}</div>
-    <p class="note">Follows the road you are on and calls its corners. At a junction without a clear way on, the notes stop at the junction ("T junction") until you have turned.</p>
-    <div class="setting"><span>Crests and dips</span>${switchBtn('rallycrests', S.rallyCrests, 'Crests and dips')}</div>
-    <p class="note">From terrain elevation data (Terrain Tiles on AWS Open Data, 10 to 30 m resolution), loaded for the next few kilometres. They are estimates: bridges, cuttings and forest can hide or fake a crest, so only clear ones are called.</p>
-    <div class="setting"><span>Keep the normal turn directions too</span>${switchBtn('rallyturns', S.rallyTurns, 'Keep the normal turn directions too')}</div>
-    <p class="note">Grades come from OpenStreetMap geometry, not a survey: where a corner is mapped with too few points the call says "maybe". Always drive to the conditions, the law and what you see.</p>
-    <h3>Custom routes</h3>
+    <div class="setting"><span>${tr('Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
+    <p class="note">${tr('A rally co-driver for ordinary roads. In car navigation, the corners ahead are read from the road\'s real shape, graded 1 (slowest, hairpin-like) to 6 (fast, almost flat), with hairpins, square turns, chicanes, junctions, roundabouts, "tightens" and "opens", "long", caution and brake calls, and the distance to the next note: "Left 4 tightens 2 into right 3, 150". Calls are timed with your speed at that moment so they are said in full about 5 seconds before each corner, never twice and never over each other. Also on the 🏁 button while navigating.')}</p>
+    <div class="setting"><span>${tr('Also without a route (drive mode)')}</span>${switchBtn('rallyfree', S.rallyFree, tr('Pace notes in drive mode without a route'))}</div>
+    <p class="note">${tr('Follows the road you are on and calls its corners. At a junction without a clear way on, the notes stop at the junction ("T junction") until you have turned.')}</p>
+    <div class="setting"><span>${tr('Crests and dips')}</span>${switchBtn('rallycrests', S.rallyCrests, tr('Crests and dips'))}</div>
+    <p class="note">${tr('From terrain elevation data (Terrain Tiles on AWS Open Data, 10 to 30 m resolution), loaded for the next few kilometres. They are estimates: bridges, cuttings and forest can hide or fake a crest, so only clear ones are called.')}</p>
+    <div class="setting"><span>${tr('Keep the normal turn directions too')}</span>${switchBtn('rallyturns', S.rallyTurns, tr('Keep the normal turn directions too'))}</div>
+    <p class="note">${tr('Grades come from OpenStreetMap geometry, not a survey: where a corner is mapped with too few points the call says "maybe". Always drive to the conditions, the law and what you see.')}</p>
+    <h3>${tr('Language of the pace notes')}</h3>
+    <div class="lang-list" role="radiogroup" aria-label="${tr('Language of the pace notes')}">
+      ${langBtn('pacelang', 'same', S.paceLang, tr('Same as the directions'), langName(voiceLang()))}
+      ${LANGS.map((l) => langBtn('pacelang', l.id, S.paceLang, l.name)).join('')}
+    </div>
+    <div class="row"><button class="btn small" id="pace-test">${tr('▶ Play an example')}</button></div>
+    <h3>${tr('Voice of the pace notes')}</h3>
+    <div id="nv-list" class="lim-regions"></div>
+    <p class="note">${tr("The best voice your phone has for that language speaks, by the same rule as for the directions. A downloaded natural voice can be made louder than the phone's own voice, which only goes as loud as the phone's volume.")}</p>
+    <h3>${tr('Custom routes')}</h3>
     <div id="cr-list" class="lim-regions"></div>
-    <div class="row"><button class="btn small" id="cr-new">✏ Draw a route</button><button class="btn small" id="cr-import">📂 Import GPX</button></div>
-    <p class="note">Draw your own route by tapping points on the map, or import a GPX track. Driving it calculates the roads through your points again and gives it the same pace notes as any route. Stored on this phone.</p>`;
+    <div class="row"><button class="btn small" id="cr-new">${tr('✏ Draw a route')}</button><button class="btn small" id="cr-import">${tr('📂 Import GPX')}</button></div>
+    <p class="note">${tr('Draw your own route by tapping points on the map, or import a GPX track. Driving it calculates the roads through your points again and gives it the same pace notes as any route. Stored on this phone.')}</p>`;
     case 'alerts': return `
-    <div class="setting"><span>Speed limit bar</span>${switchBtn('limits', S.limitsOn, 'Speed limit bar')}</div>
-    <div class="setting"><span>Speed trap alerts</span>${switchBtn('alerts', S.alerts, 'Speed trap alerts')}</div>
-    <div class="setting"><span>Fixed cameras from OpenStreetMap</span>${switchBtn('osm', S.osmCams, 'Fixed cameras from OpenStreetMap')}</div>
-    <p class="note">The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and, in Austria and Germany, from a speed index served with the app that also works offline and adds the Austrian authorities' official limits (GIP). The small label above the number says where it came from: OSM, GIP, "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.</p>
-    <p class="note">Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.</p>
+    <div class="setting"><span>${tr('Speed limit bar')}</span>${switchBtn('limits', S.limitsOn, tr('Speed limit bar'))}</div>
+    <div class="setting"><span>${tr('Speed trap alerts')}</span>${switchBtn('alerts', S.alerts, tr('Speed trap alerts'))}</div>
+    <div class="setting"><span>${tr('Fixed cameras from OpenStreetMap')}</span>${switchBtn('osm', S.osmCams, tr('Fixed cameras from OpenStreetMap'))}</div>
+    <p class="note">${tr('The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and, in Austria and Germany, from a speed index served with the app that also works offline and adds the Austrian authorities\' official limits (GIP). The small label above the number says where it came from: OSM, GIP, "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.')}</p>
+    <p class="note">${tr('Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.')}</p>
 `;
     case 'offline': return `
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
-    <p class="note">Saves the map, place names, the shops, petrol stations, restaurants and other places (with their opening hours, for search by name or kind), fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, search still finds places, the cameras still warn and the limit still shows with a weak or no connection. Works in every country. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.</p>
-    <h3>Speed limits offline</h3>
-    <p class="note">Saves the speed limits of a whole state on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.</p>
-    <div id="lim-regions" class="lim-regions"><p class="note">Loading the list…</p></div>
-    <div class="row"><button class="btn small" id="cache-clear">Clear map cache and reload</button></div>
-    <p class="note">Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area, saved speed limits and downloaded natural voices stay.</p>
+    <p class="note">${tr('Saves the map, place names, the shops, petrol stations, restaurants and other places (with their opening hours, for search by name or kind), fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, search still finds places, the cameras still warn and the limit still shows with a weak or no connection. Works in every country. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.')}</p>
+    <h3>${tr('Speed limits offline')}</h3>
+    <p class="note">${tr('Saves the speed limits of a whole state on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.')}</p>
+    <div id="lim-regions" class="lim-regions"><p class="note">${tr('Loading the list…')}</p></div>
+    <div class="row"><button class="btn small" id="cache-clear">${tr('Clear map cache and reload')}</button></div>
+    <p class="note">${tr('Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area, saved speed limits and downloaded natural voices stay.')}</p>
 `;
     case 'homescreen': return `
-    <div class="setting"><span>Solid status bar</span>${switchBtn('solidbar', S.solidBar, 'Solid status bar')}</div>
-    <p class="note">For the iPhone home-screen app. On: a black bar at the top and the map runs to the bottom edge, which works around an iOS fault that otherwise leaves a dark strip at the bottom. Off: the map shows under the clock. Close and reopen the app after changing it.</p>
-    <div class="setting"><span>Icon matches the map style</span>${switchBtn('homeicon', S.homeIcon === 'match', 'Icon matches the map style', S.homeIcon === 'match' ? 'default' : 'match')}</div>
+    <div class="setting"><span>${tr('Solid status bar')}</span>${switchBtn('solidbar', S.solidBar, tr('Solid status bar'))}</div>
+    <p class="note">${tr('For the iPhone home-screen app. On: a black bar at the top and the map runs to the bottom edge, which works around an iOS fault that otherwise leaves a dark strip at the bottom. Off: the map shows under the clock. Close and reopen the app after changing it.')}</p>
+    <div class="setting"><span>${tr('Icon matches the map style')}</span>${switchBtn('homeicon', S.homeIcon === 'match', tr('Icon matches the map style'), S.homeIcon === 'match' ? 'default' : 'match')}</div>
     <div class="icon-grid">${['default', ...ICON_LOOKS].map((id) => `<button class="icon-pick ${S.homeIcon === id ? 'on' : ''}" data-homeicon="${id}" aria-label="${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].name)}"><img alt="" width="52" height="52" src="${id === 'default' ? 'icons/icon-192.png' : iconUrl(id, 104)}"><span>${id === 'default' ? 'Waybound' : escapeHtml(LOOKS[id].short)}</span></button>`).join('')}</div>
-    <p class="note">The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.</p>
+    <p class="note">${tr('The icon is what Add to Home Screen (and the browser tab) uses. An icon already on your Home Screen cannot be swapped by a web page, so after picking one, remove Waybound from the Home Screen and add it again.')}</p>
 `;
     case 'about': return `
-    <h3>In the car</h3>
-    <p class="note">Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.</p>
-    <h3>About</h3>
-    <p class="note">Long-press the map to drop a pin. Tap the speed to switch units.</p>
+    <h3>${tr('In the car')}</h3>
+    <p class="note">${tr('Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.')}</p>
+    <h3>${tr('About')}</h3>
+    <p class="note">${tr('Long-press the map to drop a pin. Tap the speed to switch units.')}</p>
     <p class="note" id="scr-info"></p>
-    ${localStorage.getItem('wb.firebase') ? '<div class="row"><button class="btn small" id="sb-reset">Forget Firebase settings on this device</button></div>' : ''}
-    <h3>Credits</h3>
+    ${localStorage.getItem('wb.firebase') ? `<div class="row"><button class="btn small" id="sb-reset">${tr('Forget Firebase settings on this device')}</button></div>` : ''}
+    <h3>${tr('Credits')}</h3>
     <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Austrian speed limits: Datenquelle: <a href="https://www.gip.gv.at/" target="_blank" rel="noopener">gip.gv.at</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>).</p>`;
     default: return '';
   }
+}
+
+// "Left 4 tightens 2 into right 3, 150."
+const PACE_SAMPLE = { distAfter: 150, notes: [
+  { note: { kind: 'corner', dir: 'L', grade: 4, mods: { tightens: 2 } }, link: null },
+  { note: { kind: 'corner', dir: 'R', grade: 3, mods: {} }, link: 'into' },
+] };
+
+// Everything on screen again in the new language; a running navigation carries on.
+function changeUiLang(choice) {
+  S.uiLang = choice; store.set('uiLang', choice);
+  setUiLang(choice);
+  translatePage();
+  fillLookMenu(); previewKey = '';
+  updateFabs(); renderSpeed(); renderLimit(true);
+  navKey = '';
+  if (S.nav && S.here) navUpdate();
+  renderFriendsOnMap(social.state);
+  renderSettings();
 }
 
 function renderSettings(page = S.setPage || 'home') {
@@ -1982,9 +2044,9 @@ function renderSettings(page = S.setPage || 'home') {
   const info = SETTINGS_PAGES.find((x) => x.id === page);
   let html;
   if (!info) {
-    html = `<h2>Settings</h2><ul class="set-list">${SETTINGS_PAGES.map((x) => `<li><button class="set-row" data-page="${x.id}"><span class="set-icon">${x.icon}</span><span class="set-text"><b>${x.title}</b><small>${escapeHtml(x.sub())}</small></span><span class="set-chev">›</span></button></li>`).join('')}</ul>`;
+    html = `<h2>${tr('Settings')}</h2><ul class="set-list">${SETTINGS_PAGES.map((x) => `<li><button class="set-row" data-page="${x.id}"><span class="set-icon">${x.icon}</span><span class="set-text"><b>${tr(x.title)}</b><small>${escapeHtml(x.sub())}</small></span><span class="set-chev">›</span></button></li>`).join('')}</ul>`;
   } else {
-    html = `<div class="set-head"><button class="btn small" id="set-back" aria-label="Back to Settings">‹ Settings</button></div><h2>${info.title}</h2>${settingsPageHtml(page)}`;
+    html = `<div class="set-head"><button class="btn small" id="set-back" aria-label="${tr('Back to Settings')}">${tr('‹ Settings')}</button></div><h2>${tr(info.title)}</h2>${settingsPageHtml(page)}`;
   }
   openSheet('settings', html, true);
   $('sheet').scrollTop = 0;
@@ -1999,17 +2061,20 @@ function renderSettings(page = S.setPage || 'home') {
   document.querySelectorAll('[data-osm]').forEach((b) => { b.onclick = () => { S.osmCams = b.dataset.osm === '1'; store.set('osmCams', S.osmCams); hazards.loadOsm(S.here); renderSettings(); }; });
   document.querySelectorAll('[data-limits]').forEach((b) => { b.onclick = () => { S.limitsOn = b.dataset.limits === '1'; store.set('limitsOn', S.limitsOn); if (!S.limitsOn) S.limit = null; renderLimit(true); renderSettings(); }; });
   document.querySelectorAll('[data-autodrive]').forEach((b) => { b.onclick = () => { S.autoDrive = b.dataset.autodrive === '1'; store.set('autoDrive', S.autoDrive); if (S.autoDrive) driveSuppressed = false; renderSettings(); }; });
-  document.querySelectorAll('[data-drivenow]').forEach((b) => { b.onclick = () => { if (b.dataset.drivenow === '1') { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast('Waiting for your location…'); return; } endDrive(true); renderSettings(); }; });
+  document.querySelectorAll('[data-drivenow]').forEach((b) => { b.onclick = () => { if (b.dataset.drivenow === '1') { driveSuppressed = false; closeSheet(); startDrive(false, true); if (!S.here) toast(tr('Waiting for your location…')); return; } endDrive(true); renderSettings(); }; });
   document.querySelectorAll('[data-autostart]').forEach((b) => { b.onclick = () => { S.autoStart = b.dataset.autostart === '1'; store.set('autoStart', S.autoStart); if (!S.autoStart) cancelAutoStart(); renderSettings(); }; });
   document.querySelectorAll('[data-vlang]').forEach((b) => { b.onclick = () => { S.voiceLang = b.dataset.vlang; store.set('voiceLang', S.voiceLang); if (S.voiceLang === 'auto') refreshVoiceLang(); renderSettings(); }; });
   if ($('voice-test')) $('voice-test').onclick = async () => { const l = voiceLang(); await neural.unlock(); say({ id: 'test:' + Date.now(), text: sayable(sampleOf(l)), lang: l, priority: 'urgent' }, true); };
-  if (page === 'voice') renderNaturalVoices();
-  document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast('Close and reopen the app to apply.'); renderSettings(); }; });
+  if (page === 'voice' || page === 'rally') renderNaturalVoices();
+  document.querySelectorAll('[data-pacelang]').forEach((b) => { b.onclick = () => { S.paceLang = b.dataset.pacelang; store.set('paceLang', S.paceLang); warmVoice(); const y = $('sheet').scrollTop; renderSettings(); $('sheet').scrollTop = y; }; });
+  if ($('pace-test')) $('pace-test').onclick = async () => { const l = paceLang(); await neural.unlock(); say({ id: 'test:' + Date.now(), text: callText(PACE_SAMPLE, l), lang: l, priority: 'urgent', loud: true }, true); };
+  document.querySelectorAll('[data-uilang]').forEach((b) => { b.onclick = () => changeUiLang(b.dataset.uilang); });
+  document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast(tr('Close and reopen the app to apply.')); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-natural]').forEach((b) => { b.onclick = () => { neural.mode = b.dataset.natural === '1' ? 'natural' : 'system'; renderSettings(); }; });
   document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
   if ($('cache-clear')) $('cache-clear').onclick = async () => {
-    $('cache-clear').disabled = true; $('cache-clear').textContent = 'Clearing…';
+    $('cache-clear').disabled = true; $('cache-clear').textContent = tr('Clearing…');
     try {
       for (const k of await caches.keys()) if (k !== offline.SAVED_CACHE && k !== speedIndex.REGION_CACHE && k !== 'wb-voices-v1') await caches.delete(k);
       for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
@@ -2032,12 +2097,12 @@ function renderCustomRoutes() {
   const box = $('cr-list');
   if (!box) return;
   const list = customRoutes.listRoutes();
-  box.innerHTML = list.length ? list.map((r) => `<div class="setting cr-row"><span><b>${escapeHtml(r.name)}</b><small>${r.points.length} points${r.distance ? ' · ' + fmtDistance(r.distance, S.imperial) : ''}</small></span>
-      <span class="cr-btns"><button class="btn small primary" data-crdrive="${r.id}">Drive</button><button class="btn small" data-credit="${r.id}">Edit</button><button class="btn small" data-crgpx="${r.id}" aria-label="Export GPX">GPX</button><button class="btn small" data-crdel="${r.id}" aria-label="Delete">✕</button></span></div>`).join('')
-    : '<p class="note">No custom routes yet.</p>';
+  box.innerHTML = list.length ? list.map((r) => `<div class="setting cr-row"><span><b>${escapeHtml(r.name)}</b><small>${tr('{n} points', { n: r.points.length })}${r.distance ? ' · ' + fmtDistance(r.distance, S.imperial) : ''}</small></span>
+      <span class="cr-btns"><button class="btn small primary" data-crdrive="${r.id}">Drive</button><button class="btn small" data-credit="${r.id}">Edit</button><button class="btn small" data-crgpx="${r.id}" aria-label="${tr('Export GPX')}">GPX</button><button class="btn small" data-crdel="${r.id}" aria-label="${tr('Delete')}">✕</button></span></div>`).join('')
+    : `<p class="note">${tr('No custom routes yet.')}</p>`;
   box.querySelectorAll('[data-crdrive]').forEach((b) => { b.onclick = () => startCustomRoute(customRoutes.getRoute(b.dataset.crdrive)); });
   box.querySelectorAll('[data-credit]').forEach((b) => { b.onclick = () => { closeSheet(); builder.open(customRoutes.getRoute(b.dataset.credit)); }; });
-  box.querySelectorAll('[data-crdel]').forEach((b) => { b.onclick = () => { const r = customRoutes.getRoute(b.dataset.crdel); if (r && confirm(`Delete "${r.name}"?`)) { customRoutes.deleteRoute(r.id); renderCustomRoutes(); } }; });
+  box.querySelectorAll('[data-crdel]').forEach((b) => { b.onclick = () => { const r = customRoutes.getRoute(b.dataset.crdel); if (r && confirm(tr('Delete "{name}"?', { name: r.name }))) { customRoutes.deleteRoute(r.id); renderCustomRoutes(); } }; });
   box.querySelectorAll('[data-crgpx]').forEach((b) => {
     b.onclick = () => {
       const r = customRoutes.getRoute(b.dataset.crgpx);
@@ -2057,42 +2122,41 @@ function renderCustomRoutes() {
       if (!f) return;
       try {
         const { name, points } = customRoutes.parseGpx(await f.text());
-        if (points.length < 2) { toast('No track or route points found in that file'); return; }
+        if (points.length < 2) { toast(tr('No track or route points found in that file')); return; }
         closeSheet();
         builder.open({ name: name || f.name.replace(/\.gpx$/i, ''), points });
-        toast(`Imported ${points.length} points, simplified to the shape of the track. Check the route, then Save.`, null, 6000);
-      } catch (e) { toast('Could not read that file: ' + e.message); }
+        toast(tr('Imported {n} points, simplified to the shape of the track. Check the route, then Save.', { n: points.length }), null, 6000);
+      } catch (e) { toast(tr('Could not read that file: {why}', { why: e.message })); }
     };
     input.click();
   };
 }
 
 // "Natural voice": the voices of the current language, with download, use and remove.
-function renderNaturalVoices() {
+function renderNaturalVoices(l = S.setPage === 'rally' ? paceLang() : voiceLang()) {
   const box = $('nv-list');
   if (!box) return;
-  const l = voiceLang(), fam = familyOf(l);
-  const langName = LANGS.find((x) => x.id === l).name;
-  if (!neural.supported) { box.innerHTML = '<p class="note">This browser cannot run natural voices (it needs WebAssembly with SIMD and offline storage). The phone\'s own voice is used.</p>'; return; }
-  if (!fam) { box.innerHTML = `<p class="note">There is no natural voice for ${escapeHtml(langName)} yet. The phone's own voice speaks it.</p>`; return; }
+  const fam = familyOf(l), lang = escapeHtml(langName(l));
+  if (!neural.supported) { box.innerHTML = `<p class="note">${tr('This browser cannot run natural voices (it needs WebAssembly with SIMD and offline storage). The phone\'s own voice is used.')}</p>`; return; }
+  if (!fam) { box.innerHTML = `<p class="note">${tr("There is no natural voice for {lang} yet. The phone's own voice speaks it.", { lang })}</p>`; return; }
   const phone = neural.phoneFirst(fam);
   const using = neural.mode === 'natural' && !phone ? neural.installedVoice(l) : null;
   const phoneVoice = typeof speechSynthesis !== 'undefined' ? pickVoice(speechTag(l), speechSynthesis.getVoices()) : null;
-  const pref = `<div class="setting"><span>Use my phone's voice for ${escapeHtml(langName)}</span><button class="btn small" data-phonefirst="${phone ? 0 : 1}">${phone ? 'On' : 'Off'}</button></div>`
-    + (phone ? `<p class="note">${phoneVoice ? `The phone voice is <b>${escapeHtml(phoneVoice.name)}</b>.` : 'No phone voice found for this language.'} ${phoneVoice && hasStrongPhoneVoice(speechTag(l), speechSynthesis.getVoices()) ? 'It is one of the phone\'s natural-sounding voices, so it is used unless you switch this off.' : 'For a much better sound, download a Premium or Enhanced voice: on iPhone, Settings → Accessibility → Spoken Content → Voices; on Android, Settings → Text-to-speech output. It is picked up automatically.'}</p>` : '');
-  const head = pref + (using ? `<p class="note"><b>Speaking with ${escapeHtml(using.name)}</b>, a natural voice stored on this phone.</p>`
-    : phone ? '' : `<p class="note"><b>Speaking with the phone's own voice.</b> ${neural.mode === 'natural' ? 'Download a natural voice below for much better sound.' : 'Natural voices are switched off.'}</p>`);
+  const pref = `<div class="setting"><span>${tr("Use my phone's voice for {lang}", { lang })}</span><button class="btn small" data-phonefirst="${phone ? 0 : 1}">${tr(phone ? 'On' : 'Off')}</button></div>`
+    + (phone ? `<p class="note">${phoneVoice ? tr('The phone voice is {voice}.', { voice: `<b>${escapeHtml(phoneVoice.name)}</b>` }) : tr('No phone voice found for this language.')} ${phoneVoice && hasStrongPhoneVoice(speechTag(l), speechSynthesis.getVoices()) ? tr('It is one of the phone\'s natural-sounding voices, so it is used unless you switch this off.') : tr('For a much better sound, download a Premium or Enhanced voice: on iPhone, Settings → Accessibility → Spoken Content → Voices; on Android, Settings → Text-to-speech output. It is picked up automatically.')}</p>` : '');
+  const head = pref + (using ? `<p class="note">${tr('Speaking with {voice}, a natural voice stored on this phone.', { voice: `<b>${escapeHtml(using.name)}</b>` })}</p>`
+    : phone ? '' : `<p class="note"><b>${tr('Speaking with the phone\'s own voice.')}</b> ${neural.mode === 'natural' ? tr('Download a natural voice below for much better sound.') : tr('Natural voices are switched off.')}</p>`);
   box.innerHTML = head + voicesOf(fam).map((v) => {
     const st = neural.status(v.id);
     const inUse = using && using.id === v.id;
     let state = mb(v.size), btns = '';
-    if (st.state === 'downloading') { const pc = st.total ? Math.min(100, Math.round((st.loaded / st.total) * 100)) : 0; state = `Downloading ${pc}%`; btns = `<span class="nv-bar"><i style="width:${pc}%"></i></span>`; }
-    else if (st.state === 'error') { state = escapeHtml(st.message || 'Failed'); btns = `<button class="btn small" data-nvget="${v.id}">Try again</button>`; }
+    if (st.state === 'downloading') { const pc = st.total ? Math.min(100, Math.round((st.loaded / st.total) * 100)) : 0; state = tr('Downloading {pc}%', { pc }); btns = `<span class="nv-bar"><i style="width:${pc}%"></i></span>`; }
+    else if (st.state === 'error') { state = escapeHtml(st.message || tr('Failed')); btns = `<button class="btn small" data-nvget="${v.id}">${tr('Try again')}</button>`; }
     else if (neural.isInstalled(v.id)) {
-      state = inUse ? 'In use' : 'On this phone';
-      btns = (inUse ? '' : `<button class="btn small" data-nvuse="${v.id}">Use</button>`) + `<button class="btn small" data-nvdel="${v.id}">Remove</button>`;
-    } else btns = `<button class="btn small" data-nvget="${v.id}">Download</button>`;
-    return `<div class="setting lim-region nv-row${inUse ? ' on' : ''}"><span>${escapeHtml(v.name)} <small>${escapeHtml(v.note)} · ${state}</small></span><span class="row">${btns}</span></div>`;
+      state = tr(inUse ? 'In use' : 'On this phone');
+      btns = (inUse ? '' : `<button class="btn small" data-nvuse="${v.id}">${tr('Use')}</button>`) + `<button class="btn small" data-nvdel="${v.id}">${tr('Remove')}</button>`;
+    } else btns = `<button class="btn small" data-nvget="${v.id}">${tr('Download')}</button>`;
+    return `<div class="setting lim-region nv-row${inUse ? ' on' : ''}"><span>${escapeHtml(v.name)} <small>${escapeHtml(tr(v.note))} · ${state}</small></span><span class="row">${btns}</span></div>`;
   }).join('');
   box.querySelectorAll('[data-phonefirst]').forEach((b) => { b.onclick = () => neural.setPhoneFirst(fam, b.dataset.phonefirst === '1'); });
   box.querySelectorAll('[data-nvget]').forEach((b) => {
@@ -2105,7 +2169,7 @@ function renderNaturalVoices() {
   box.querySelectorAll('[data-nvuse]').forEach((b) => { b.onclick = () => { neural.pick(fam, b.dataset.nvuse); neural.warm(l); }; });
   box.querySelectorAll('[data-nvdel]').forEach((b) => { b.onclick = () => { neural.remove(b.dataset.nvdel); }; });
 }
-neural.subscribe(() => { if (S.panel === 'settings' && S.setPage === 'voice') renderNaturalVoices(); });
+neural.subscribe(() => { if (S.panel === 'settings' && (S.setPage === 'voice' || S.setPage === 'rally')) renderNaturalVoices(); });
 
 // "Speed limits offline": one row per state of the speed index, saved ones first.
 let regJob = null, regErr = '';
@@ -2116,18 +2180,18 @@ async function renderLimitRegions() {
   const list = await speedIndex.regions().catch(() => []);
   if (!$('lim-regions')) return; // settings closed meanwhile
   const saved = speedIndex.regionsSaved();
-  if (!list.length && !Object.keys(saved).length) { box.innerHTML = '<p class="note">No list of states available right now (it needs a connection once).</p>'; return; }
+  if (!list.length && !Object.keys(saved).length) { box.innerHTML = `<p class="note">${tr('No list of states available right now (it needs a connection once).')}</p>`; return; }
   const rows = list.length ? list : Object.entries(saved).map(([id, r]) => ({ id, name: r.name, c: r.c, bytes: r.bytes }));
   rows.sort((a, b) => (!!saved[b.id] - !!saved[a.id]) || a.c.localeCompare(b.c) || a.name.localeCompare(b.name));
   const country = { AT: 'Austria', DE: 'Germany' };
   box.innerHTML = (regErr ? `<p class="note">${escapeHtml(regErr)}</p>` : '') + rows.map((r) => {
     const sv = saved[r.id];
     const busy = regJob && regJob.id === r.id;
-    const state = busy ? escapeHtml(regJob.text) : (sv ? (sv.outdated ? 'Saved, update available' : `Saved ${new Date(sv.t).toLocaleDateString()}`) : mb(r.bytes || 0));
-    const btns = busy ? '<button class="btn small" data-regcancel="1">Cancel</button>'
-      : (sv ? `${sv.outdated ? `<button class="btn small" data-regsave="${escapeHtml(r.id)}">Update</button>` : ''}<button class="btn small" data-regremove="${escapeHtml(r.id)}">Remove</button>`
-        : `<button class="btn small" data-regsave="${escapeHtml(r.id)}"${regJob ? ' disabled' : ''}>Save</button>`);
-    return `<div class="setting lim-region"><span>${escapeHtml(r.name)} <small>${escapeHtml(country[r.c] || r.c)} · <span data-regstate="${escapeHtml(r.id)}">${state}</span></small></span><span class="row">${btns}</span></div>`;
+    const state = busy ? escapeHtml(regJob.text) : (sv ? (sv.outdated ? tr('Saved, update available') : tr('Saved {date}', { date: new Date(sv.t).toLocaleDateString() })) : mb(r.bytes || 0));
+    const btns = busy ? `<button class="btn small" data-regcancel="1">${tr('Cancel')}</button>`
+      : (sv ? `${sv.outdated ? `<button class="btn small" data-regsave="${escapeHtml(r.id)}">${tr('Update')}</button>` : ''}<button class="btn small" data-regremove="${escapeHtml(r.id)}">${tr('Remove')}</button>`
+        : `<button class="btn small" data-regsave="${escapeHtml(r.id)}"${regJob ? ' disabled' : ''}>${tr('Save')}</button>`);
+    return `<div class="setting lim-region"><span>${escapeHtml(r.name)} <small>${escapeHtml(country[r.c] ? tr(country[r.c]) : r.c)} · <span data-regstate="${escapeHtml(r.id)}">${state}</span></small></span><span class="row">${btns}</span></div>`;
   }).join('');
   box.querySelectorAll('[data-regsave]').forEach((b) => { b.onclick = () => startRegionSave(b.dataset.regsave); });
   box.querySelectorAll('[data-regremove]').forEach((b) => { b.onclick = async () => { await speedIndex.removeRegion(b.dataset.regremove); regErr = ''; renderLimitRegions(); }; });
@@ -2136,16 +2200,16 @@ async function renderLimitRegions() {
 async function startRegionSave(id) {
   if (regJob) return;
   const ctl = new AbortController();
-  regJob = { id, ctl, text: 'Starting…' }; regErr = '';
+  regJob = { id, ctl, text: tr('Starting…') }; regErr = '';
   renderLimitRegions();
   try {
     await speedIndex.saveRegion(id, (done, total) => {
-      regJob.text = `Saving… ${Math.round((done / total) * 100)}%`;
+      regJob.text = tr('Saving… {pc}%', { pc: Math.round((done / total) * 100) });
       const el = document.querySelector(`[data-regstate="${CSS.escape(id)}"]`);
       if (el) el.textContent = regJob.text;
     }, ctl.signal);
   } catch (err) {
-    if (err.name !== 'AbortError') regErr = 'Could not save: ' + err.message;
+    if (err.name !== 'AbortError') regErr = tr('Could not save: {why}', { why: err.message });
   }
   regJob = null;
   if (S.panel === 'settings') renderLimitRegions();
@@ -2159,31 +2223,31 @@ function renderOffline() {
   const saved = offline.info();
   if (offJob) {
     infoEl.textContent = offJob.text;
-    btns.innerHTML = '<button class="btn small" id="off-cancel">Cancel</button>';
+    btns.innerHTML = `<button class="btn small" id="off-cancel">${tr('Cancel')}</button>`;
     $('off-cancel').onclick = () => offJob.ctl.abort();
     return;
   }
   infoEl.textContent = offErr || (saved
-    ? `Saved: ${saved.radiusKm} km around ${saved.center[1].toFixed(2)}, ${saved.center[0].toFixed(2)} on ${new Date(saved.t).toLocaleDateString()}${saved.places ? `, with ${saved.places.toLocaleString()} places` : ''}${saved.limitTiles ? ', with speed limits' : ''}.`
-    : 'Nothing saved yet.');
+    ? `${tr('Saved: {km} km around {place} on {date}', { km: saved.radiusKm, place: `${saved.center[1].toFixed(2)}, ${saved.center[0].toFixed(2)}`, date: new Date(saved.t).toLocaleDateString() })}${saved.places ? tr(', with {n} places', { n: saved.places.toLocaleString() }) : ''}${saved.limitTiles ? tr(', with speed limits') : ''}.`
+    : tr('Nothing saved yet.'));
   const here = S.here || [map.getCenter().lng, map.getCenter().lat];
-  btns.innerHTML = [10, 25].map((km) => `<button class="btn small" data-save="${km}">Save ${km} km around ${S.here ? 'me' : 'the map'}</button>`).join('') + (saved ? '<button class="btn small" id="off-remove">Remove</button>' : '');
+  btns.innerHTML = [10, 25].map((km) => `<button class="btn small" data-save="${km}">${tr(S.here ? 'Save {km} km around me' : 'Save {km} km around the map', { km })}</button>`).join('') + (saved ? `<button class="btn small" id="off-remove">${tr('Remove')}</button>` : '');
   document.querySelectorAll('[data-save]').forEach((b) => { b.onclick = () => startOfflineSave(here, Number(b.dataset.save)); });
   if ($('off-remove')) $('off-remove').onclick = async () => { await offline.removeSaved(); renderOffline(); };
 }
 async function startOfflineSave(center, km) {
   const ctl = new AbortController();
-  offJob = { ctl, text: 'Starting…' }; offErr = '';
+  offJob = { ctl, text: tr('Starting…') }; offErr = '';
   renderOffline();
   try {
     await offline.saveArea(map, center, km, (done, total, what = 'the map') => {
-      offJob.text = `Saving ${what}… ${Math.round((done / total) * 100)}%`;
+      offJob.text = tr('Saving {what}… {pc}%', { what: tr(what), pc: Math.round((done / total) * 100) });
       if (S.panel === 'settings') { const el = $('off-info'); if (el) el.textContent = offJob.text; }
     }, ctl.signal);
     offJob = null;
   } catch (err) {
     offJob = null;
-    if (err.name !== 'AbortError') offErr = 'Could not save: ' + err.message;
+    if (err.name !== 'AbortError') offErr = tr('Could not save: {why}', { why: err.message });
   }
   if (S.panel === 'settings') renderOffline();
 }
@@ -2201,39 +2265,59 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Handy for debugging in the console.
-window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, speaker, neural };
+window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, speaker, neural, hazards };
 
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports
 // ---------------------------------------------------------------------------
-// A three-note bell chime (audiomix.js), about as loud as the voice and mixed over music; the spoken warning follows it, never overlaps it.
+// A bell chime (audiomix.js), as loud as the phone can play it and mixed over music; the spoken warning follows it, never overlaps it.
 const beep = () => mixer.chime();
 
-let hzVoteTimer = null;
-function hzBanner(h, d) {
-  const t = hazards.TYPES[h.type];
+// The banner lies along the bottom row, over the buttons on the right, with the speed circle on top of it,
+// so the cursor and the road ahead stay free. It closes by itself: the ring around the × runs empty over
+// that time. A tap on the × closes it at once. Closed, it stays closed for this trap.
+const HZ_SHOW = 12000; // ms
+let hzTimer = null;
+let hzNow = null;      // the trap the banner is (or was) about: { id, at, byHand }
+
+function hzHide() {
+  clearTimeout(hzTimer);
+  $('hz-banner').className = 'hz-banner panel hidden';
+  document.body.classList.remove('hz-on');
+}
+function hzOpen(type, inner, onClose = () => {}) {
   const el = $('hz-banner');
-  clearTimeout(hzVoteTimer);
-  el.className = `hz-banner panel hz-${h.type}`;
-  const extra = h.maxspeed ? ` · limit ${escapeHtml(h.maxspeed)}` : '';
-  el.innerHTML = `<span class="hz-icon">${hazards.iconHtml(h.type)}</span><div><b>${escapeHtml(t.label)}</b><div>${fmtDistance(d, S.imperial)} ahead${extra}</div></div>`;
+  el.className = `hz-banner panel hz-${type}`;
+  el.style.setProperty('--hz-time', `${HZ_SHOW}ms`);
+  el.innerHTML = `<span class="hz-icon">${hazards.iconHtml(type)}</span>${inner}
+    <button class="hz-x" id="hz-x" type="button" data-safe aria-label="${tr('Close')}"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="21"/><circle class="ring" cx="24" cy="24" r="21" pathLength="100"/><path d="M17 17 31 31M31 17 17 31"/></svg></button>`;
   document.body.classList.add('hz-on');
+  $('hz-x').onclick = () => { hzHide(); onClose(); };
+  clearTimeout(hzTimer);
+  hzTimer = setTimeout(hzHide, HZ_SHOW);
 }
 
+function hzBanner(h, d) {
+  const at = [h.lon, h.lat];
+  // The same trap is often known twice (OpenStreetMap and a report): one banner for both.
+  if (!hzNow || (hzNow.id !== h.id && distance(hzNow.at, at) > 150)) {
+    const now = hzNow = { id: h.id, at, byHand: false };
+    hzOpen(h.type, `<div class="hz-text"><b id="hz-dist"></b><span>${escapeHtml(tr(hazards.TYPES[h.type].label))}${h.maxspeed ? ` · ${escapeHtml(h.maxspeed)}` : ''}</span></div>`, () => { now.byHand = true; });
+  }
+  if ($('hz-dist')) $('hz-dist').textContent = fmtDistance(d, S.imperial);
+}
+
+// The trap is behind you (or alerts were switched off): ask about a reported one, unless you closed its banner.
 function hzClear(askAbout) {
-  const el = $('hz-banner');
-  clearTimeout(hzVoteTimer);
-  document.body.classList.remove('hz-on');
-  if (!askAbout || !social.state.profile) { el.className = 'hz-banner panel hidden'; return; }
-  const t = hazards.TYPES[askAbout.type];
-  el.className = `hz-banner panel hz-${askAbout.type}`;
-  document.body.classList.add('hz-on');
-  el.innerHTML = `<span class="hz-icon">${hazards.iconHtml(askAbout.type)}</span><div><b>${escapeHtml(t.label)}</b><div>Still there?</div></div>
-    <button class="btn small" id="hz-yes">👍 Yes</button><button class="btn small" id="hz-no">👎 Gone</button>`;
-  const done = (yes) => { hazards.vote(askAbout, yes).catch(() => {}); el.className = 'hz-banner panel hidden'; document.body.classList.remove('hz-on'); toast('Thanks!'); };
+  const byHand = hzNow && hzNow.byHand;
+  hzNow = null;
+  hzHide();
+  if (!askAbout || byHand || !social.state.profile) return;
+  hzOpen(askAbout.type, `<div class="hz-text"><b class="ask">${tr('Still there?')}</b><span>${escapeHtml(tr(hazards.TYPES[askAbout.type].label))}</span></div>
+    <button class="btn small" id="hz-yes" data-safe aria-label="${tr('Yes')}">👍<span> ${tr('Yes')}</span></button><button class="btn small" id="hz-no" data-safe aria-label="${tr('Gone')}">👎<span> ${tr('Gone')}</span></button>`);
+  const done = (yes) => { hazards.vote(askAbout, yes).catch(() => {}); hzHide(); toast(tr('Thanks!')); };
   $('hz-yes').onclick = () => done(true);
   $('hz-no').onclick = () => done(false);
-  hzVoteTimer = setTimeout(() => { el.className = 'hz-banner panel hidden'; document.body.classList.remove('hz-on'); }, 15000);
 }
 
 function hzDetails(h) {
@@ -2241,35 +2325,35 @@ function hzDetails(h) {
   const mine = h.by && h.by === social.state.user?.id;
   const reporter = h.by ? social.profileOf(h.by)?.username : null;
   const when = h.source === 'osm'
-    ? 'From OpenStreetMap' + (h.maxspeed ? ` · limit ${escapeHtml(h.maxspeed)}` : '')
-    : `Reported ${fmtAgo(Date.now() - h.t)}${reporter ? ' by ' + escapeHtml(reporter) : ''} · ${Object.keys(h.confirms || {}).length} confirmed`;
+    ? tr('From OpenStreetMap') + (h.maxspeed ? ` · ${tr('limit {n}', { n: escapeHtml(h.maxspeed) })}` : '')
+    : `${tr('Reported {when}', { when: fmtAgo(Date.now() - h.t) })}${reporter ? ' ' + tr('by {name}', { name: escapeHtml(reporter) }) : ''} · ${tr('{n} confirmed', { n: Object.keys(h.confirms || {}).length })}`;
   openSheet('hazard', `
-    <h2>${hazards.iconHtml(h.type, 28)} ${escapeHtml(t.label)}</h2>
+    <h2>${hazards.iconHtml(h.type, 28)} ${escapeHtml(tr(t.label))}</h2>
     <div class="sub">${when}</div>
     ${h.source === 'user' && social.state.profile ? `<div class="row">
-      ${mine ? '<button class="btn danger" id="hz-del">Remove my report</button>' : '<button class="btn" id="hz-d-yes">👍 Still there</button><button class="btn" id="hz-d-no">👎 Gone</button>'}
+      ${mine ? `<button class="btn danger" id="hz-del">${tr('Remove my report')}</button>` : `<button class="btn" id="hz-d-yes">${tr('👍 Still there')}</button><button class="btn" id="hz-d-no">${tr('👎 Gone')}</button>`}
     </div>` : ''}`);
-  if ($('hz-del')) $('hz-del').onclick = () => hazards.remove(h).then(() => { toast('Report removed'); closeSheet(); }).catch((e) => toast(e.message));
-  if ($('hz-d-yes')) $('hz-d-yes').onclick = () => hazards.vote(h, true).then(() => { toast('Thanks!'); closeSheet(); });
-  if ($('hz-d-no')) $('hz-d-no').onclick = () => hazards.vote(h, false).then(() => { toast('Thanks!'); closeSheet(); });
+  if ($('hz-del')) $('hz-del').onclick = () => hazards.remove(h).then(() => { toast(tr('Report removed')); closeSheet(); }).catch((e) => toast(e.message));
+  if ($('hz-d-yes')) $('hz-d-yes').onclick = () => hazards.vote(h, true).then(() => { toast(tr('Thanks!')); closeSheet(); });
+  if ($('hz-d-no')) $('hz-d-no').onclick = () => hazards.vote(h, false).then(() => { toast(tr('Thanks!')); closeSheet(); });
 }
 
 function openReport() {
   if (!social.configured() || !social.state.profile) {
-    toast('Sign in under Friends to report speed traps', { label: 'Sign in', run: () => openFriends() });
+    toast(tr('Sign in under Friends to report speed traps'), { label: tr('Sign in'), run: () => openFriends() });
     return;
   }
   openSheet('report', `
-    <h2>Report here</h2>
-    <div class="sub">Everyone on Waybound nearby gets a warning. Reports disappear after 2 hours unless others confirm them.</div>
+    <h2>${tr('Report here')}</h2>
+    <div class="sub">${tr('Everyone on Waybound nearby gets a warning. Reports disappear after 2 hours unless others confirm them.')}</div>
     <div class="report-grid">
-      ${Object.entries(hazards.TYPES).map(([k, t]) => `<button class="btn report-btn" data-report="${k}"><span>${hazards.iconHtml(k, 32)}</span>${escapeHtml(t.label)}</button>`).join('')}
+      ${Object.entries(hazards.TYPES).map(([k, t]) => `<button class="btn report-btn" data-report="${k}"><span>${hazards.iconHtml(k, 32)}</span>${escapeHtml(tr(t.label))}</button>`).join('')}
     </div>`);
   document.querySelectorAll('[data-report]').forEach((b) => {
     b.onclick = async () => {
       try {
         await hazards.report(b.dataset.report, S.here, S.speed > 2 ? S.course : null);
-        toast(`${hazards.TYPES[b.dataset.report].label} reported. Thanks!`);
+        toast(tr('{what} reported. Thanks!', { what: tr(hazards.TYPES[b.dataset.report].label) }));
         closeSheet();
       } catch (e) { toast(e.message); }
     };

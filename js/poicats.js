@@ -10,6 +10,8 @@
 // `t` holds the search words per language (en, de, fr, es, it, nl, pl, cs, pt: the languages of
 // the spoken directions), plus a few common ones. Words are matched without accents and case.
 
+import { tr } from './i18n.js';
+
 export const CATEGORIES = [
   // Driving
   { id: 'fuel', label: 'Fuel', icon: '⛽', q: [[['amenity', 'fuel']]], t: 'fuel petrol gas station gas petrol station filling station tankstelle tanke station essence station-service carburant gasolinera gasolina estacion de servicio distributore benzinaio benzina tankstation stacja paliw stacja benzynowa cerpaci stanice benzinka posto de combustivel bomba de gasolina combustivel' },
@@ -143,7 +145,7 @@ export function matchCategory(text) {
   const f = fold(s);
   const words = f.split(' ');
   // 0. The whole text is the name of a kind ("park", "atm") or one of its words, however short ("wc").
-  const named = CATEGORIES.find((c) => fold(normalize(c.label)) === f || c.id === f.replace(/ /g, '_'));
+  const named = CATEGORIES.find((c) => fold(normalize(c.label)) === f || fold(normalize(tr(c.label))) === f || c.id === f.replace(/ /g, '_'));
   if (named) return { id: named.id, rest: '', along, partial: false };
   const whole = PHRASES.find(({ p }) => p === f);
   if (whole && !(WEAK.has(f) && !WHOLE_OK.has(f))) return { id: whole.id, rest: '', along, partial: false };

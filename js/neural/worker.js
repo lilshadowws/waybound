@@ -80,24 +80,27 @@ async function download(voice) {
 }
 
 // ---- loaded voice -------------------------------------------------------------
-let loaded = null; // { id, session, config, adapt }
-let loading = null;
+const KEEP_LOADED = 2; // the voice of the directions and that of the pace notes, when those speak another language
+const loaded = new Map(); // id -> { id, session, config, adapt }, latest used last
 
 async function load(voice) {
-  if (loaded && loaded.id === voice.id) return loaded;
-  if (loading && loading.id === voice.id) return loading.promise;
-  const promise = (async () => {
-    const [m, c] = await Promise.all([cachedResponse(voice.modelUrl), cachedResponse(voice.configUrl)]);
-    if (!m || !c) throw new Error('voice is not downloaded');
-    const config = await c.json();
-    const bytes = new Uint8Array(await m.arrayBuffer());
-    if (loaded) { try { await loaded.session.release(); } catch { /* ignore */ } loaded = null; }
-    const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-    loaded = { id: voice.id, session, config, adapt: !!(config.vowel_clusters && config.vowel_clusters.length) };
-    return loaded;
-  })();
-  loading = { id: voice.id, promise };
-  try { return await promise; } finally { loading = null; }
+  const have = loaded.get(voice.id);
+  if (have) { loaded.delete(voice.id); loaded.set(voice.id, have); return have; }
+  // Requests run one after the other (see chain), so two loads never overlap.
+  const [m, c] = await Promise.all([cachedResponse(voice.modelUrl), cachedResponse(voice.configUrl)]);
+  if (!m || !c) throw new Error('voice is not downloaded');
+  const config = await c.json();
+  const bytes = new Uint8Array(await m.arrayBuffer());
+  while (loaded.size >= KEEP_LOADED) await unload(loaded.keys().next().value);
+  const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  const v = { id: voice.id, session, config, adapt: !!(config.vowel_clusters && config.vowel_clusters.length) };
+  loaded.set(voice.id, v);
+  return v;
+}
+async function unload(id) {
+  const v = loaded.get(id);
+  loaded.delete(id);
+  if (v) try { await v.session.release(); } catch { /* ignore */ }
 }
 
 // ---- speech ---------------------------------------------------------------------
@@ -146,14 +149,14 @@ async function handle(m) {
     } else if (m.op === 'remove') {
       const cache = await caches.open(CACHE);
       await cache.delete(m.voice.modelUrl); await cache.delete(m.voice.configUrl);
-      if (loaded && loaded.id === m.voice.id) { try { await loaded.session.release(); } catch { /* ignore */ } loaded = null; }
+      await unload(m.voice.id);
       post({ ev: 'removed', voice: m.voice.id });
     } else if (m.op === 'has') {
       const [a, b] = await Promise.all([cachedResponse(m.voice.modelUrl), cachedResponse(m.voice.configUrl)]);
       post({ ev: 'has', voice: m.voice.id, req: m.req, has: !!(a && b) });
     } else if (m.op === 'load') {
       await load(m.voice);
-      post({ ev: 'loaded', voice: m.voice.id, req: m.req });
+      post({ ev: 'loaded', voice: m.voice.id, req: m.req, ready: [...loaded.keys()] });
     } else if (m.op === 'synth') {
       if (cancelled.delete(m.req)) { post({ ev: 'cancelled', req: m.req }); return; }
       const v = await load(m.voice);

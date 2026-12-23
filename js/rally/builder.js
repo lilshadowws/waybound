@@ -1,6 +1,7 @@
 // Drawing a custom route on the map: tap to add points in order, drag a point to move it. The route
 // is calculated through the points by the car router as you go, so it follows real roads.
 
+import { tr } from '../i18n.js';
 import { thin, encodePolyline, MAX_POINTS } from './routes.js';
 
 export function createBuilder({ map, planVia, openSheet, closeSheet, toast, setOverlay, fmtDistance, imperial, escapeHtml, onSave, onDrive }) {
@@ -29,11 +30,11 @@ export function createBuilder({ map, planVia, openSheet, closeSheet, toast, setO
     const el = document.getElementById('cr-info');
     if (!el || !st) return;
     const n = st.points.length;
-    let t = `${n} point${n === 1 ? '' : 's'}`;
-    if (st.loading) t += ' · calculating…';
+    let t = n === 1 ? tr('1 point') : tr('{n} points', { n });
+    if (st.loading) t += ' · ' + tr('calculating…');
     else if (st.error) t += ` · ${st.error}`;
     else if (st.route) t += ` · ${fmtDistance(st.route.distance, imperial())}`;
-    else if (n < 2) t += ' · tap the map to add the next point';
+    else if (n < 2) t += ' · ' + tr('tap the map to add the next point');
     el.textContent = t;
     const save = document.getElementById('cr-save'), drive = document.getElementById('cr-drive');
     if (save) save.disabled = !st.route || st.loading;
@@ -61,7 +62,7 @@ export function createBuilder({ map, planVia, openSheet, closeSheet, toast, setO
         st.route = r; st.loading = false;
       } catch (e) {
         if (!st || st.ctrl !== ctrl || e.name === 'AbortError') return;
-        st.loading = false; st.error = e.message || 'No route';
+        st.loading = false; st.error = e.message || tr('No route');
       }
       draw(); info();
     }, 250);
@@ -69,7 +70,7 @@ export function createBuilder({ map, planVia, openSheet, closeSheet, toast, setO
 
   function add(p) {
     if (!st) return;
-    if (st.points.length >= MAX_POINTS) { toast(`A custom route can have up to ${MAX_POINTS} points`); return; }
+    if (st.points.length >= MAX_POINTS) { toast(tr('A custom route can have up to {n} points', { n: MAX_POINTS })); return; }
     st.points.push(p);
     st.markers.push(marker(p, st.points.length - 1));
     recalc();
@@ -81,19 +82,19 @@ export function createBuilder({ map, planVia, openSheet, closeSheet, toast, setO
   function render() {
     const editing = !!st.id;
     openSheet('builder', `
-      <h2>${editing ? 'Edit custom route' : 'New custom route'}</h2>
-      <div class="setting"><input id="cr-name" class="text-in" type="text" maxlength="60" placeholder="Name, for example Sunday loop" value="${escapeHtml(st.name || '')}"></div>
-      <p class="note">Tap the map to add points in the order you want to drive them. Drag a point to move it. The route follows the roads through your points, and rally pace notes are made for all of it.</p>
+      <h2>${tr(editing ? 'Edit custom route' : 'New custom route')}</h2>
+      <div class="setting"><input id="cr-name" class="text-in" type="text" maxlength="60" placeholder="${tr('Name, for example Sunday loop')}" value="${escapeHtml(st.name || '')}"></div>
+      <p class="note">${tr('Tap the map to add points in the order you want to drive them. Drag a point to move it. The route follows the roads through your points, and rally pace notes are made for all of it.')}</p>
       <div id="cr-info" class="sub"></div>
       <div class="row">
-        <button class="btn small" id="cr-undo">Undo</button>
-        <button class="btn small" id="cr-loop">Back to start</button>
-        <button class="btn small" id="cr-clear">Clear</button>
+        <button class="btn small" id="cr-undo">${tr('Undo')}</button>
+        <button class="btn small" id="cr-loop">${tr('Back to start')}</button>
+        <button class="btn small" id="cr-clear">${tr('Clear')}</button>
       </div>
       <div class="row">
-        <button class="btn primary" id="cr-save">Save</button>
-        <button class="btn" id="cr-drive">Save and drive</button>
-        <button class="btn" id="cr-cancel">Cancel</button>
+        <button class="btn primary" id="cr-save">${tr('Save')}</button>
+        <button class="btn" id="cr-drive">${tr('Save and drive')}</button>
+        <button class="btn" id="cr-cancel">${tr('Cancel')}</button>
       </div>`);
     const name = document.getElementById('cr-name');
     name.oninput = () => { st.name = name.value; };
@@ -109,13 +110,13 @@ export function createBuilder({ map, planVia, openSheet, closeSheet, toast, setO
   function save(drive) {
     if (!st || !st.route) return;
     const rec = {
-      id: st.id || undefined, created: st.created, name: (st.name || '').trim() || `Route ${new Date().toLocaleDateString()}`,
+      id: st.id || undefined, created: st.created, name: (st.name || '').trim() || tr('Route {date}', { date: new Date().toLocaleDateString() }),
       points: st.points.map((p) => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))]),
       distance: Math.round(st.route.distance), geometry: encodePolyline(st.route.geometry),
     };
     const saved = onSave(rec);
     cancel(false);
-    if (drive) onDrive(saved); else toast(`Saved "${saved.name}"`);
+    if (drive) onDrive(saved); else toast(tr('Saved "{name}"', { name: saved.name }));
   }
 
   // Start drawing: a new route, a stored one to edit, or the points of an imported GPX track.

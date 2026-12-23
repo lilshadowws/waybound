@@ -9,6 +9,7 @@
 //   locations/{uid}           { lat, lon, heading, speed, accuracy, t }
 //   memberOf/{uid}            party code
 //   parties/{code}            { name, owner, created, dest: { name, lat, lon }, members: { uid: true } }
+import { tr } from './i18n.js';
 import { CONFIG } from './config.js';
 
 const listeners = new Set();
@@ -223,23 +224,23 @@ export async function emailSignIn(email, password, create) {
 
 function friendly(err) {
   const map = {
-    'auth/unauthorized-domain': 'This website is not yet allowed in Firebase. Add it under Authentication > Settings > Authorized domains.',
-    'auth/operation-not-allowed': 'This sign-in method is not turned on in Firebase yet.',
-    'auth/invalid-credential': 'Wrong email or password.',
-    'auth/email-already-in-use': 'That email already has an account. Sign in instead.',
-    'auth/weak-password': 'Use at least 6 characters for the password.',
-    'PERMISSION_DENIED': 'Not allowed. Check that the database rules from the README are published.',
+    'auth/unauthorized-domain': tr('This website is not yet allowed in Firebase. Add it under Authentication > Settings > Authorized domains.'),
+    'auth/operation-not-allowed': tr('This sign-in method is not turned on in Firebase yet.'),
+    'auth/invalid-credential': tr('Wrong email or password.'),
+    'auth/email-already-in-use': tr('That email already has an account. Sign in instead.'),
+    'auth/weak-password': tr('Use at least 6 characters for the password.'),
+    'PERMISSION_DENIED': tr('Not allowed. Check that the database rules from the README are published.'),
   };
   return new Error(map[err.code] || err.message.replace(/^Firebase: /, ''));
 }
 
 export async function chooseUsername(name) {
   name = name.trim();
-  if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) throw new Error('Username: 3 to 20 letters, numbers or _');
+  if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) throw new Error(tr('Username: 3 to 20 letters, numbers or _'));
   const me = state.user.id;
   const lower = name.toLowerCase();
   const taken = await fb.D.get(r(`usernames/${lower}`));
-  if (taken.exists() && taken.val() !== me) throw new Error('That username is taken');
+  if (taken.exists() && taken.val() !== me) throw new Error(tr('That username is taken'));
   const colors = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899'];
   try {
     await fb.D.update(r('/'), {
@@ -247,7 +248,7 @@ export async function chooseUsername(name) {
       [`users/${me}`]: { username: name, color: colors[Math.floor(Math.random() * colors.length)] },
     });
   } catch (err) {
-    throw err.message.includes('PERMISSION') ? new Error('That username is taken') : err;
+    throw err.message.includes('PERMISSION') ? new Error(tr('That username is taken')) : err;
   }
 }
 
@@ -261,8 +262,8 @@ export async function signOut() {
 export async function addFriend(username) {
   const me = state.user.id;
   const uid = (await fb.D.get(r(`usernames/${username.trim().toLowerCase()}`))).val();
-  if (!uid) throw new Error(`No user called ${username}`);
-  if (uid === me) throw new Error('That is you');
+  if (!uid) throw new Error(tr('No user called {name}', { name: username }));
+  if (uid === me) throw new Error(tr('That is you'));
   if (friendIds.has(uid)) return 'already';
   // They already asked me: accept instead.
   if (state.incoming.some((p) => p.id === uid)) { await respond(uid, true); return 'accepted'; }
@@ -339,9 +340,9 @@ export async function createParty(name, dest) {
 export async function joinParty(code) {
   const me = state.user.id;
   code = code.trim().toUpperCase();
-  if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Party codes have 6 letters or numbers');
+  if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error(tr('Party codes have 6 letters or numbers'));
   const snap = await fb.D.get(r(`parties/${code}`));
-  if (!snap.exists()) throw new Error(`No party with code ${code}`);
+  if (!snap.exists()) throw new Error(tr('No party with code {code}', { code }));
   if (state.party && state.party.code !== code) await leaveParty();
   await fb.D.set(r(`parties/${code}/members/${me}`), true);
   await fb.D.set(r(`memberOf/${me}`), code);
