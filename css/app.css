@@ -500,26 +500,46 @@ body.night .maplibregl-ctrl-attrib a { color: #ddd; }
   right: calc(10px + var(--safe-right)); bottom: calc(var(--dock) + 68px + var(--safe-bottom));
 }
 .report .fab-icon { color: #f59e0b; }
+/* Along the bottom row: behind the speed circle on the left, over the buttons on the right. */
 .hz-banner {
-  position: absolute; z-index: 7; display: flex; align-items: center; gap: 12px;
-  left: calc(10px + var(--safe-left)); right: calc(80px + var(--safe-right)); bottom: calc(150px + var(--safe-bottom));
-  max-width: 480px; padding: 10px 14px;
-  border-left: 8px solid #dc2626; font-size: 16px;
+  position: absolute; z-index: 7; display: flex; align-items: center; gap: 10px;
+  left: calc(4px + var(--safe-left)); right: calc(4px + var(--safe-right)); bottom: calc(var(--dock) - 6px + var(--safe-bottom));
+  height: 88px; padding: 0 10px 0 calc(var(--hz-lb, 0px) + 92px);
 }
-.hz-banner b { font-size: 17px; }
-.hz-banner.hz-police { border-left-color: #2563eb; }
-.hz-banner.hz-mobile { border-left-color: #f59e0b; }
-.hz-icon { font-size: 30px; display: flex; }
+#hz-banner { border: 3px solid #dc2626; }
+#hz-banner.hz-police { border-color: #2563eb; }
+#hz-banner.hz-mobile { border-color: #f59e0b; }
+body.has-limit .hz-banner { --hz-lb: calc(var(--lb-w, 22px) + 8px); }
+body.navigating .hz-banner { height: 104px; padding-left: calc(var(--hz-lb, 0px) + 108px); }
+body.hz-on .speed, body.hz-on .limit { z-index: 8; }
+body.hz-on .report, body.hz-on .locate { visibility: hidden; } /* the banner lies over them */
+body.navigating.hz-on .limit-src { display: none; } /* it would stand over the trip panel */
+.hz-icon { display: flex; flex: none; }
 .hz-img { display: block; width: 34px; height: 34px; image-rendering: auto; }
 body.block .hz-img { image-rendering: pixelated; }
 .report-btn .hz-img { width: 32px; height: 32px; }
-body.navigating .hz-banner { bottom: calc(166px + var(--safe-bottom)); }
-body.hz-on .toast { bottom: calc(230px + var(--safe-bottom)); }
-@media (max-width: 520px) {
-  body.navigating .hz-banner { bottom: calc(196px + var(--safe-bottom)); }
-  body.navigating.hz-on .toast { bottom: calc(270px + var(--safe-bottom)); }
+.hz-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hz-text b { font-size: 24px; line-height: 1.05; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hz-text b.ask { font-size: 17px; white-space: normal; }
+.hz-text span { font-size: 14px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; hyphens: auto; }
+.hz-banner .btn { flex: none; min-height: 44px; }
+.hz-x { flex: none; width: 56px; height: 56px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.hz-x svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; }
+.hz-x .track { opacity: 0.18; }
+/* The ring runs empty, slower and slower towards the end. */
+.hz-x .ring {
+  stroke: #dc2626; stroke-dasharray: 100 100; transform: rotate(-90deg); transform-origin: center;
+  animation: hz-ring var(--hz-time, 12s) cubic-bezier(0.25, 0.5, 0.5, 1) forwards;
 }
-body.block .hz-banner { border-left-width: 8px; }
+.hz-police .hz-x .ring { stroke: #2563eb; }
+.hz-mobile .hz-x .ring { stroke: #f59e0b; }
+@keyframes hz-ring { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
+@media (max-width: 520px) {
+  .hz-banner { gap: 8px; padding-right: 6px; }
+  .hz-banner .btn span { display: none; }
+  .hz-text b { font-size: 22px; }
+  .hz-text span { font-size: 13px; }
+}
 .report-grid { display: grid; gap: 10px; margin-top: 14px; }
 .report-btn { display: flex; align-items: center; gap: 14px; min-height: 64px; font-size: 18px; text-align: left; }
 .report-btn span { font-size: 32px; }

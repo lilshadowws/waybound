@@ -134,8 +134,12 @@ export function callText(call, lang) {
   return text.charAt(0).toLocaleUpperCase() + text.slice(1) + '.';
 }
 
+// The words of the compact form that is not simply taken from the table above.
+const SHORT = { de: { hairpin: 'Haarnadel', square: 'rechtwinklig', kink: 'Knick', chicane: 'Schikane', keep: 'Halten', exit: 'Ausfahrt' } };
+
 // Compact form for the screen: "L4 tightens 2", "R hairpin", "Crest".
-export function noteShort(note) {
+export function noteShort(note, lang = 'en') {
+  if (SHORT[lang]) return noteShortIn(note, table(lang), SHORT[lang]);
   const d = note.dir || '';
   const m = note.mods || {};
   let s;
@@ -160,6 +164,24 @@ export function noteShort(note) {
   if (m.overCrest) s += ' over crest';
   if (m.junction) s += ' (junction)';
   return s;
+}
+
+function noteShortIn(note, t, w) {
+  const d = note.dir || '', m = note.mods || {};
+  const s = {
+    corner: `${d}${note.grade}`, hairpin: `${d} ${w.hairpin}`, square: `${d} ${w.square}`, kink: `${d} ${w.kink}`,
+    chicane: `${w.chicane} ${d}${note.dir2 || ''}`, keep: `${d} ${w.keep}`, exit: `${w.exit} ${d}`,
+    roundabout: note.exit ? `${t.roundabout} ${note.exit}` : t.roundabout,
+    crest: m.big ? t.bigCrest : t.crest, dip: m.big ? t.bigDip : t.dip, tjunction: t.tjunction,
+  }[note.kind] || note.kind;
+  const out = [s + (m.maybe ? '?' : '')];
+  if (m.tightens) out.push(t.tightens + (typeof m.tightens === 'number' ? ` ${m.tightens}` : ''));
+  if (m.opens) out.push(t.opens + (typeof m.opens === 'number' ? ` ${m.opens}` : ''));
+  if (m.veryLong) out.push(t.veryLong); else if (m.long) out.push(t.long);
+  if (m.overCrest) out.push(t.overCrest);
+  if (m.junction) out.push(`(${t.junction})`);
+  const text = out.join(' ');
+  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
 }
 
 // A big glyph for the banner arrow: "L4", "R⮌", "⟳".

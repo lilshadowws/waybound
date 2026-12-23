@@ -159,6 +159,7 @@ export function createSpeaker({
       id: spec.id || `text:${spec.lang || ''}:${spec.text}`,
       text: String(spec.text || '').trim(),
       lang: spec.lang,
+      loud: !!spec.loud, // has to be heard over the road (pace notes, warnings): the engine makes it louder if it can
       priority: PRIORITY[spec.priority] ?? 0,
       topic: spec.topic || null,
       group: spec.group || null,

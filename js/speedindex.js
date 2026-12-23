@@ -6,6 +6,7 @@
 // Austrian limits, and is kept on the phone for a saved offline area.
 // Tiles are read cache first: the saved offline area, then tiles fetched before, then the network.
 
+import { tr } from './i18n.js';
 import { CONFIG } from './config.js';
 import { Z, tileX, tileY, tileBounds, decodeTile, toWay, SRC_GIP } from './speedtiles.js';
 
@@ -97,10 +98,10 @@ const regionListUrl = (id) => `${baseUrl()}regions/${encodeURIComponent(id)}.jso
 // Downloads every tile of a state into REGION_CACHE. onProgress(done, total). Resolves with the
 // saved entry. Also updates a state saved before.
 export async function saveRegion(id, onProgress = () => {}, signal) {
-  if (!hasCaches()) throw new Error('Saving is not supported in this browser');
+  if (!hasCaches()) throw new Error(tr('Saving is not supported in this browser'));
   await loadManifest();
   const reg = manifest?.regions?.find((r) => r.id === id);
-  if (!reg) throw new Error('This area is not in the speed index');
+  if (!reg) throw new Error(tr('This area is not in the speed index'));
   navigator.storage?.persist?.().catch(() => {});
   const cache = await caches.open(REGION_CACHE);
   const listRes = await fetch(regionListUrl(id), { cache: 'no-cache', signal });
@@ -122,7 +123,7 @@ export async function saveRegion(id, onProgress = () => {}, signal) {
   };
   await Promise.all(Array.from({ length: 6 }, worker));
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  if (failed > total * 0.02) throw new Error(`${failed} of ${total} pieces could not be downloaded; try again`);
+  if (failed > total * 0.02) throw new Error(tr('{n} of {total} pieces could not be downloaded; try again', { n: failed, total }));
   await cache.put(regionListUrl(id), new Response(JSON.stringify(list)));
   await cache.put(`${baseUrl()}index.json`, new Response(JSON.stringify(manifest)));
   // Fresh tiles replace any decoded from an older copy.

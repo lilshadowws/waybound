@@ -1,5 +1,5 @@
 // Sound mixes with other apps' music: the page's audio session is never an exclusive one, nothing plays
-// before a tap, no <audio> element is used, sounds never overlap, and the speed trap chime is clearly audible but low and soft-edged.
+// before a tap, no <audio> element is used, sounds never overlap, and the speed trap chime is clearly audible but soft-edged.
 import assert from 'node:assert/strict';
 import { createMixer, chimeSamples, SESSION } from '../js/audiomix.js';
 import { createNeural, wavOf } from '../js/neural/engine.js';
@@ -103,14 +103,14 @@ function fakeWin() {
   for (let i = 1; i < s.length; i++) assert.ok(s[i].at >= s[i - 1].at + s[i - 1].dur - 1e-9, 'sound ' + i + ' starts after the one before ended');
 }
 
-// The chime: loud enough to hear on the road (about as loud as the voice), but lower pitched and far less
+// The chime: loud enough to hear on the road (as loud as the voice), but lower pitched and far less
 // harsh than the old 1 kHz square beeps
 {
   const rate = 44100;
   const c = chimeSamples(rate);
   const peak = c.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
-  assert.ok(peak > 0.6 && peak <= 0.8, 'loud, with headroom: ' + peak);
-  assert.ok(c.length / rate < 1, 'short');
+  assert.ok(peak > 0.9 && peak <= 0.96, 'close to full scale, never clipped: ' + peak);
+  assert.ok(c.length / rate < 1.8, 'short');
   assert.ok(Math.abs(c[0]) < 1e-3 && Math.abs(c[c.length - 1]) < 1e-3, 'starts and ends in silence, no clicks');
   // the old sound: two 1 kHz square bursts at 0.5
   const old = new Float32Array(Math.round(0.46 * rate));
@@ -118,12 +118,54 @@ function fakeWin() {
   const rms = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
   // brightness: share of energy above 1.5 kHz (a crude first-difference measure, enough to compare)
   const bright = (x) => { let d = 0; for (let i = 1; i < x.length; i++) d += (x[i] - x[i - 1]) ** 2; return Math.sqrt(d / x.length) / rms(x); };
-  assert.ok(rms(c) >= 0.15, 'about as loud as the spoken warning (RMS 0.18): ' + rms(c));
-  assert.ok(rms(c) < rms(old), 'still not louder than the old square beeps');
-  assert.ok(bright(c) < bright(old) / 3, 'much less bright (lower and without square-wave harmonics)');
+  assert.ok(rms(c.slice(0, rate)) >= 0.3, 'at least as loud as the spoken warning (RMS 0.3): ' + rms(c));
+  assert.ok(bright(c) < bright(old) / 2, 'much less bright (lower and without square-wave harmonics)');
   // zero crossings give the pitch: every note under the old 1 kHz
   let zc = 0; for (let i = 1; i < 0.2 * rate; i++) if ((c[i - 1] < 0) !== (c[i] < 0)) zc++;
   const f = zc / 2 / 0.2;
   assert.ok(f > 600 && f < 900, 'first note around G5: ' + f);
+}
+
+// iPhone: Safari ignores speech without a word until the page has spoken from a tap. The empty sentence of
+// unlock() opens it; a sentence that is ignored is given up soon, so it does not hold up the next one.
+{
+  let allowed = false, inTap = false;
+  const spoken = [];
+  Object.defineProperty(globalThis, 'navigator', { value: { vendor: 'Apple Computer, Inc.', language: 'de-AT' }, configurable: true });
+  globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  globalThis.speechSynthesis = {
+    speaking: false, pending: false, paused: false, getVoices: () => [], cancel() {}, resume() {},
+    speak(u) { if (inTap) allowed = true; if (!allowed) return; spoken.push(u.text); setTimeout(() => { u.onstart?.(); u.onend?.(); }, 1); },
+  };
+  const { createSystemVoice } = await import('../js/systemvoice.js');
+  let blocked = 0;
+  const voice = createSystemVoice({ onBlocked: () => blocked++ });
+  const ends = [];
+  const speaker = createSpeaker({ engine: null, fallback: voice, gap: 0, onEvent: (e) => { if (e.type === 'end') ends.push(e.how); } });
+  const t0 = Date.now();
+  speaker.say({ id: 'pn:1', text: 'Left 4.', lang: 'en-GB' });
+  while (!ends.length) await tick(20);
+  assert.ok(Date.now() - t0 < 2000, 'an ignored sentence is given up within 2 seconds');
+  assert.deepEqual([ends[0], blocked, spoken.length], ['error', 1, 0]);
+  voice.unlock(); await tick(5);
+  assert.equal(voice.unlocked, false, 'not a tap: still locked, so the next tap tries again');
+  inTap = true; voice.unlock(); inTap = false; await tick(5);
+  assert.equal(voice.unlocked, true);
+  voice.unlock();
+  assert.deepEqual(spoken, [''], 'one empty sentence, once');
+  speaker.say({ id: 'pn:2', text: 'Right 3.', lang: 'en-GB' }); await tick(250);
+  assert.deepEqual(spoken, ['', 'Right 3.']);
+}
+
+// Pace notes and warnings are louder than directions, without clipping
+{
+  const rate = 22050, p = new Float32Array(rate * 2);
+  // speech-like: syllables of different strength with gaps, a peaky wave
+  for (let i = 0; i < p.length; i++) { const t = i / rate, syl = Math.max(0, Math.sin(2 * Math.PI * 2.5 * t)) * (0.4 + 0.6 * ((Math.floor(t * 2.5) % 3) / 2)); p[i] = 0.3 * syl * Math.sin(2 * Math.PI * 180 * t) ** 5; }
+  const lvl = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
+  const normal = wavOf([p.slice()], rate).pcm, loud = wavOf([p.slice()], rate, { loud: true }).pcm;
+  const db = 20 * Math.log10(lvl(loud) / lvl(normal));
+  assert.ok(db > 3, `at least 3 dB louder: ${db.toFixed(1)}`);
+  assert.ok(loud.reduce((m, x) => Math.max(m, Math.abs(x)), 0) < 1, 'no clipping');
 }
 console.log('audiomix: all passed');

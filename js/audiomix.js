@@ -17,18 +17,18 @@
 
 export const SESSION = { idle: 'ambient', active: 'transient' };
 
-// The speed trap chime: three bell-like notes going down (G5, E5, C5), sine tones with some of their
-// second and third harmonic so they carry on small phone speakers, in the car and over music, with a
-// quick but click-free attack and a ringing decay. It is about as loud as the spoken warning that follows
-// (the old two soft notes at 0.2 of full scale were easy to miss on the road), and still has none of the
-// sharp edges or the 1 kHz square-wave harshness of the very first alert.
+// The speed trap chime: three bell-like notes going down (G5, E5, C5), rung twice. Sine tones with a good
+// part of their second to fourth harmonic, up where small phone speakers and ears are strongest (1.5 to
+// 3 kHz), with a quick but click-free attack. The sum is pressed against full scale (drive, a soft
+// curve without edges), so it is as loud as a phone can play it over road noise and music.
 export const CHIME = {
-  notes: [{ f: 783.99, at: 0 }, { f: 659.25, at: 0.2 }, { f: 523.25, at: 0.4 }],
-  partials: [[1, 1], [2, 0.32], [3, 0.12]], // harmonic, relative level
+  notes: [0, 0.72].flatMap((t) => [{ f: 783.99, at: t }, { f: 659.25, at: t + 0.17 }, { f: 523.25, at: t + 0.34 }]),
+  partials: [[1, 1], [2, 0.6], [3, 0.35], [4, 0.15]], // harmonic, relative level
   attack: 0.008,
-  decay: 0.3,    // time constant of the exponential decay, seconds
+  decay: 0.34,   // time constant of the exponential decay, seconds
   length: 0.55,  // per note, seconds
-  peak: 0.72,    // linear, of full scale
+  drive: 2.2,    // how hard the sum is pressed (1: hardly at all)
+  peak: 0.95,    // linear, of full scale
 };
 
 export function chimeSamples(rate = 44100, c = CHIME) {
@@ -49,7 +49,7 @@ export function chimeSamples(rate = 44100, c = CHIME) {
   // the notes ring into each other: scale the sum, not each note, to the peak
   let pk = 0;
   for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(out[i]));
-  if (pk > 0) for (let i = 0; i < n; i++) out[i] *= c.peak / pk;
+  if (pk > 0) for (let i = 0; i < n; i++) out[i] = c.peak * Math.tanh((c.drive * out[i]) / pk) / Math.tanh(c.drive);
   return out;
 }
 

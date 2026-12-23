@@ -3,6 +3,7 @@
 // the fixed speed cameras, the places (js/poi.js) and the speed index tiles there (js/speedindex.js), so
 // the map still draws, the cameras still warn and the limit still shows with a weak or no connection. Tiles you simply looked at are kept too,
 // by the service worker (sw.js); this saves a whole area on purpose.
+import { tr } from './i18n.js';
 import { CONFIG } from './config.js';
 import * as hazards from './hazards.js';
 import * as speedIndex from './speedindex.js';
@@ -55,7 +56,7 @@ function supportUrls(map) {
 
 // Saves the area. onProgress(done, total). Resolves with { tiles, bytes }.
 export async function saveArea(map, center, radiusKm, onProgress = () => {}, signal) {
-  if (!('caches' in window)) throw new Error('Saving maps is not supported in this browser');
+  if (!('caches' in window)) throw new Error(tr('Saving maps is not supported in this browser'));
   navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear it when space is short
   const template = await tileTemplate();
   const cache = await caches.open(SAVED_CACHE);

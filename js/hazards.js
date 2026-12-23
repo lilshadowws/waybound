@@ -5,6 +5,7 @@
 // cells around it. A report shows for 2 hours after the last "still there"
 // confirmation (fixed cameras reported by users: 30 days) and disappears early
 // when more people say it is gone than confirm it.
+import { tr } from './i18n.js';
 import { CONFIG } from './config.js';
 import { distance, bearing, nearestOnLine } from './geo.js';
 import * as social from './social.js';
@@ -140,8 +141,8 @@ function isLive(r, now = Date.now()) {
 
 export async function report(type, here, course) {
   const f = fb();
-  if (!f || !social.state.profile) throw new Error('Sign in under Friends to report');
-  if (!here) throw new Error('Your location is not known yet');
+  if (!f || !social.state.profile) throw new Error(tr('Sign in under Friends to report'));
+  if (!here) throw new Error(tr('Your location is not known yet'));
   const cell = geohash(here[1], here[0]);
   const ref = f.D.push(f.D.ref(f.db, `reports/${cell}`));
   await f.D.set(ref, {
@@ -239,7 +240,7 @@ export async function loadOsm(here, { force = false, radiusKm = 25 } = {}) {
         lastErr = new Error(`Overpass ${res.status}`);
       } catch (e) { lastErr = e; }
     }
-    if (!json) throw lastErr || new Error('Overpass unavailable');
+    if (!json) throw lastErr || new Error(tr('Overpass unavailable'));
     const seen = new Set();
     const cams = json.elements.filter((e) => e.type === 'node' && !seen.has(e.id) && seen.add(e.id)).map((e) => ({
       id: `osm${e.id}`, source: 'osm', type: 'camera', lat: e.lat, lon: e.lon,

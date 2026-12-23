@@ -1,6 +1,8 @@
 // Routing for every transport mode, compared side by side.
 //  - car, bike, foot: FOSSGIS OSRM servers (turn-by-turn steps)
 //  - transit: Transitous (MOTIS), public transport with walking legs
+import { tr, uiLang } from './i18n.js';
+import { stepSpeech } from './voice.js';
 import { CONFIG } from './config.js';
 import { decodePolyline } from './geo.js';
 
@@ -15,9 +17,9 @@ async function osrm(mode, from, to, signal) {
   const coords = `${from[0]},${from[1]};${to[0]},${to[1]}`;
   const url = `${CONFIG.osrm[mode]}${coords}?overview=full&geometries=geojson&steps=true&alternatives=true`;
   const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`${MODES[mode].label} routing failed (${res.status})`);
+  if (!res.ok) throw new Error(tr('{mode}: routing failed ({code})', { mode: tr(MODES[mode].label), code: res.status }));
   const json = await res.json();
-  if (json.code !== 'Ok' || !json.routes.length) throw new Error(`No ${MODES[mode].label.toLowerCase()} route`);
+  if (json.code !== 'Ok' || !json.routes.length) throw new Error(tr('No route for {mode}', { mode: tr(MODES[mode].label) }));
   return json.routes.map((r, i) => ({
     mode,
     alternative: i,
@@ -30,9 +32,9 @@ async function osrm(mode, from, to, signal) {
 }
 
 function transitLegLabel(leg) {
-  if (leg.mode === 'WALK') return 'Walk';
-  if (leg.mode === 'BIKE') return 'Bike';
-  if (leg.mode === 'CAR') return 'Drive';
+  if (leg.mode === 'WALK') return tr('Walk');
+  if (leg.mode === 'BIKE') return tr('Bike');
+  if (leg.mode === 'CAR') return tr('Car');
   return leg.displayName || leg.routeShortName || leg.tripShortName || leg.mode.toLowerCase();
 }
 
@@ -45,10 +47,10 @@ async function transit(from, to, signal) {
   });
   let res = await fetch(`${CONFIG.transit}v6/plan?${params}`, { signal });
   if (res.status === 404) res = await fetch(`${CONFIG.transit}v5/plan?${params}`, { signal });
-  if (!res.ok) throw new Error(`Transit routing failed (${res.status})`);
+  if (!res.ok) throw new Error(tr('{mode}: routing failed ({code})', { mode: tr('Transit'), code: res.status }));
   const json = await res.json();
   const its = (json.itineraries || []).filter((it) => it.legs.some((l) => !['WALK', 'BIKE', 'CAR'].includes(l.mode)));
-  if (!its.length) throw new Error('No public transport connection found');
+  if (!its.length) throw new Error(tr('No public transport connection found'));
   return its.map((it, i) => {
     const legs = it.legs.map((l) => ({
       mode: l.mode,
@@ -126,13 +128,13 @@ export function planOne(mode, from, to) {
 
 // One route through several points in order (custom routes): car, bike or foot.
 export async function planVia(mode, points, signal) {
-  if (!points || points.length < 2) throw new Error('A route needs at least two points');
+  if (!points || points.length < 2) throw new Error(tr('A route needs at least two points'));
   const coords = points.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(';');
   const url = `${CONFIG.osrm[mode]}${coords}?overview=full&geometries=geojson&steps=true&continue_straight=true`;
   const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`${MODES[mode].label} routing failed (${res.status})`);
+  if (!res.ok) throw new Error(tr('{mode}: routing failed ({code})', { mode: tr(MODES[mode].label), code: res.status }));
   const json = await res.json();
-  if (json.code !== 'Ok' || !json.routes.length) throw new Error(`No ${MODES[mode].label.toLowerCase()} route through these points`);
+  if (json.code !== 'Ok' || !json.routes.length) throw new Error(tr('No route through these points'));
   const r = json.routes[0];
   // The arrive/depart steps between legs are via points, not maneuvers: only the first depart and the
   // last arrive stay; the distance of a dropped depart goes to the step before it.
@@ -170,7 +172,9 @@ export function stepArrow(step) {
 
 const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
 
+// What the banner and the step lists show. Other languages than English use the spoken sentences.
 export function stepText(step) {
+  if (uiLang() === 'de') return stepSpeech(step, 'de-DE');
   const m = step.maneuver;
   const name = step.name || step.ref || '';
   const onto = name ? ` onto ${name}` : '';

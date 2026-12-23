@@ -1,6 +1,7 @@
 // Place and address search with Photon (OpenStreetMap data, no key), plus search by kind of place
 // ("fuel", "Apotheke", "pizza near me", "toilets on route") through the worldwide places in js/poi.js.
 // Without a connection, names are looked up among the places stored on the phone.
+import { tr, uiLang, decimal } from './i18n.js';
 import { CONFIG } from './config.js';
 import * as poi from './poi.js';
 import { matchCategory, category } from './poicats.js';
@@ -13,7 +14,7 @@ function label(props) {
   const parts = [];
   if (props.name) parts.push(props.name);
   if (street && street !== props.name) parts.push(street);
-  const title = parts.shift() || street || place || props.country || 'Unnamed place';
+  const title = parts.shift() || street || place || props.country || tr('Unnamed place');
   const subtitle = [parts.join(', '), place, props.country].filter(Boolean).join(', ');
   return { title, subtitle };
 }
@@ -30,7 +31,7 @@ function kind(props) {
 // A stored place as a search result.
 function fromPoi(p, along) {
   const d = poi.describe(p);
-  const where = along && p.ahead != null ? `on your route, ${p.ahead < 1000 ? `${Math.round(p.ahead / 50) * 50} m` : `${(p.ahead / 1000).toFixed(p.ahead < 10000 ? 1 : 0)} km`} ahead` : '';
+  const where = along && p.ahead != null ? tr('on your route, {d} ahead', { d: p.ahead < 1000 ? `${Math.round(p.ahead / 50) * 50} m` : `${decimal((p.ahead / 1000).toFixed(p.ahead < 10000 ? 1 : 0))} km` }) : '';
   return {
     title: d.title, subtitle: [d.subtitle, where].filter(Boolean).join(' · '), kind: d.kind, icon: d.icon,
     coord: [p.lon, p.lat], extent: null, osm: p.id,
@@ -78,7 +79,7 @@ export async function search(query, near, opts = {}) {
 
 async function photonSearch(query, near, signal) {
   const params = new URLSearchParams({ q: query, limit: '8' });
-  const lang = (navigator.language || 'en').slice(0, 2);
+  const lang = uiLang() === 'de' ? 'de' : (navigator.language || 'en').slice(0, 2);
   if (['en', 'de', 'fr', 'it'].includes(lang)) params.set('lang', lang);
   if (near) {
     params.set('lat', near[1].toFixed(5));
