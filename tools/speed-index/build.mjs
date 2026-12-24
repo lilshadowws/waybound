@@ -4,9 +4,8 @@
 //   --osm AT=austria.geojsonseq.gz   OpenStreetMap roads of one country, as GeoJSON Text Sequences
 //                                    from `osmium export -f geojsonseq` (gzip optional). Repeatable;
 //                                    a way in two extracts (at a border) is kept once.
-//   --gip gip-links.geojsonseq.gz    Austrian GIP links with their car speed limits, from
-//                                    `ogr2ogr -f GeoJSONSeq -t_srs EPSG:4326` of the GIP network's
-//                                    link layer. Optional.
+//   --gip gip.geojsonseq.gz          Austrian speed limits: the Max Speed layer of GIP's reference
+//                                    export, as GeoJSONSeq from gip.sh. Optional.
 //   --regions AT=states.geojsonseq   States (admin_level=4 boundaries with an ISO3166-2 code) from
 //                                    `osmium export` with regions-export.json. Repeatable. Each gets a
 //                                    list of its tiles (regions/<code>.json), so the app can save a
@@ -20,7 +19,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { tagLimit, hasLimitTags } from '../../js/limitrules.js';
-import { Z, VERSION, MARGIN, CLASSES, SRC_OSM, SRC_GIP, tileX, tileY, tileBounds, encodeLine } from '../../js/speedtiles.js';
+import { Z, VERSION, MARGIN, CLASSES, SRC_OSM, SRC_GIP, tileX, tileY, tileBounds, encodeLine, gipLimit } from '../../js/speedtiles.js';
 
 const args = { osm: [], gip: null, regions: [], out: 'speed-index', tolerance: 2 };
 const argv = process.argv.slice(2);
@@ -138,29 +137,66 @@ async function readOsm({ cc, file }) {
   }
 }
 
-// GIP field names changed over the years (MAXSPEED_TOW_CAR in the IDF export, VMAX_CAR_T in the old
-// GIS export, lower case in the GeoPackage); take whichever is there.
-const GIP_TOW = ['maxspeed_tow_car', 'vmax_car_t', 'maxspeedcar_t'];
-const GIP_BKW = ['maxspeed_bkw_car', 'vmax_car_b', 'maxspeedcar_b'];
+// GIP's Max Speed layer: one record per limit, on a part (from/to percent) of an edge, for one group of
+// vehicles. For cars count: 1 = all motor vehicles, 6 = cars, 29 = the general limit in towns. Where
+// several apply (100 for cars out of town, 50 in the town the road runs through), the lowest does.
+// Column names as in the file, then as in GIP's documentation.
+const GIP_VALUE = ['speed_value', 'value'], GIP_DIR = ['use_condition_direction', 'direction'];
+const GIP_CARS = [1, 6, 29];
 function field(props, names) {
   for (const k of Object.keys(props)) if (names.includes(k.toLowerCase())) return props[k];
   return undefined;
 }
-// GIP writes -1 where cars may not drive and small placeholders where no limit is recorded.
-const gipKmh = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 5 && n <= 160 ? Math.round(n) : 0; };
+
+// The part of a line between two fractions of its length.
+function cut(pts, f0, f1) {
+  if (f0 <= 0 && f1 >= 1) return pts;
+  const k = Math.cos((pts[0][1] * Math.PI) / 180);
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot((pts[i][0] - pts[i - 1][0]) * k, pts[i][1] - pts[i - 1][1]));
+  const len = at[at.length - 1], a = f0 * len, b = f1 * len;
+  const point = (d) => {
+    let i = 1;
+    while (i < pts.length - 1 && at[i] < d) i++;
+    const t = at[i] > at[i - 1] ? (d - at[i - 1]) / (at[i] - at[i - 1]) : 0;
+    return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+  };
+  return [point(a), ...pts.filter((_, i) => at[i] > a && at[i] < b), point(b)];
+}
 
 async function readGip(file) {
+  const edges = new Map(); // edge -> [{ kmh, dir, from, to, pts }]
   for await (const line of lines(file)) {
     const f = parseFeature(line);
     if (!f) continue;
     const p = f.properties || {};
-    const fwd = gipKmh(field(p, GIP_TOW)), bwd = gipKmh(field(p, GIP_BKW));
-    if (!fwd && !bwd) { stats.gipSkipped++; continue; }
-    stats.gip++;
-    for (const pts of linesOf(f.geometry)) add(SRC_GIP, 'road', fwd, bwd, pts, 'AT');
+    const kmh = gipLimit(field(p, GIP_VALUE)), pts = linesOf(f.geometry)[0];
+    const from = Number(field(p, ['edge_percentage_from']) ?? 0), to = Number(field(p, ['edge_percentage_to']) ?? 100);
+    if (!kmh || !pts || !(to > from) || !GIP_CARS.includes(Number(field(p, ['default_validity'])))) { stats.gipSkipped++; continue; }
+    const id = field(p, ['edge_id']);
+    if (!edges.has(id)) edges.set(id, []);
+    edges.get(id).push({ kmh, dir: Number(field(p, GIP_DIR) ?? 2), from, to, pts });
+  }
+  for (const recs of edges.values()) {
+    const marks = [...new Set(recs.flatMap((r) => [r.from, r.to]))].sort((a, b) => a - b);
+    let last = null; // neighbouring parts with the same limits are joined
+    const flush = () => { if (last) { stats.gip++; add(SRC_GIP, 'road', last.fwd, last.bwd, last.pts, 'AT'); last = null; } };
+    for (let i = 0; i + 1 < marks.length; i++) {
+      const [a, b] = [marks[i], marks[i + 1]];
+      const here = recs.filter((r) => r.from <= a && r.to >= b);
+      if (!here.length) { flush(); continue; }
+      // direction: 0 = against the edge, 1 = along it, 2 = both
+      const lowest = (dir) => Math.min(...here.filter((r) => r.dir === 2 || r.dir === dir).map((r) => r.kmh));
+      const lim = (v) => (Number.isFinite(v) ? v : 0);
+      const fwd = lim(lowest(1)), bwd = lim(lowest(0)), r = here[0], span = r.to - r.from;
+      const pts = cut(r.pts, (a - r.from) / span, (b - r.from) / span);
+      if (last && last.fwd === fwd && last.bwd === bwd) last.pts = [...last.pts, ...pts.slice(1)];
+      else { flush(); last = { fwd, bwd, pts }; }
+    }
+    flush();
   }
   // Logged as a GitHub Actions warning; the index is still built from OpenStreetMap.
-  if (!stats.gip) console.log('::warning::No GIP link with a car speed limit found: check the layer and its column names (expected one of ' + GIP_TOW.join(', ') + ')');
+  if (!stats.gip) console.log('::warning::No GIP car speed limit found: check the Max Speed layer and its column names (expected ' + GIP_VALUE.join(' or ') + ')');
 }
 
 for (const o of args.osm) { console.log(`Reading OSM ${o.cc} from ${o.file}`); await readOsm(o); }
@@ -246,5 +282,5 @@ const manifest = {
 };
 fs.mkdirSync(args.out, { recursive: true });
 fs.writeFileSync(path.join(args.out, 'index.json'), JSON.stringify(manifest, null, 1));
-console.log(`OSM roads ${stats.osm} (${stats.osmTagged} with a limit), GIP links ${stats.gip} (${stats.gipSkipped} without a car limit skipped)`);
+console.log(`OSM roads ${stats.osm} (${stats.osmTagged} with a limit), GIP limits ${stats.gip} (${stats.gipSkipped} records for other vehicles or without a usable limit skipped)`);
 console.log(`${tiles.size} tiles, ${stats.points} points, ${(bytes / 1e6).toFixed(1)} MB`);

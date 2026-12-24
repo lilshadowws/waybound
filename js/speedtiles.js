@@ -4,25 +4,45 @@
 // The index is cut into web-mercator tiles at zoom 12 (about 10 x 7 km in central Europe), one
 // JSON file each at <base>/12/<x>/<y>.json:
 //
-//   { "v": 1, "c": "AT", "w": [ [src, cls, fwd, bwd, x0, y0, dx1, dy1, dx2, dy2, ...], ... ] }
+//   { "v": 2, "c": "AT", "w": [ [src, cls, fwd, bwd, x0, y0, dx1, dy1, dx2, dy2, ...], ... ] }
 //
 // - c: the country most of the tile's roads are in (for legal defaults when offline).
 // - src: 0 = OpenStreetMap, 1 = GIP (Austrian authorities' road graph).
 // - cls: index into CLASSES (the OSM highway class; GIP links use 'road').
 // - fwd / bwd: limit in km/h along / against the drawn direction; 0 = not tagged, -1 = no limit
-//   (maxspeed=none), -2 = tagged with something that is not a number (signals, variable).
+//   (maxspeed=none), -2 = tagged with something that is not a number (signals, variable), or an
+//   averaged GIP value (see averagedGipLimit).
 // - coordinates in 1e-5 degrees (about 1 m): the first point relative to the tile's west/north
 //   corner, then the difference to the point before. Each line is clipped to the tile plus a
 //   margin, so a position near a tile's edge still finds its road in that one tile.
 
 export const Z = 12;
-export const VERSION = 1;
+export const VERSION = 2; // 2: GIP limits are exact, not averaged along a link (see averagedGipLimit)
 export const Q = 1e5;
 export const MARGIN = 0.0006; // degrees (about 45-65 m) of road kept beyond each tile edge
 
 export const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
   'living_street', 'road', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'];
 export const SRC_OSM = 0, SRC_GIP = 1;
+
+// A GIP limit as recorded in GIP's "Max Speed" layer: 10 to 130 in steps of 5, else 0 (unknown). The
+// layer has a few typos (320, 4), and its 5 (walking pace) is a 30 or 50 street in OpenStreetMap
+// almost every time, so it is not used either.
+export function gipLimit(v) {
+  const n = Number(v);
+  return n >= 10 && n <= 130 && n % 5 === 0 ? n : 0;
+}
+
+// Tiles of version 1 were built from GIP's network layer, which averages the limits along each link: a
+// link that is partly 50 and partly 100 can say 59. Compared with the Max Speed layer, its 60, 70 and
+// 90 are mostly such averages too. Only values that hold up are kept; an average becomes -2 (tagged,
+// but not a limit). Still needed for states saved on a phone before version 2.
+const AVERAGED_OK = [10, 20, 30, 40, 50, 80, 100];
+export function averagedGipLimit(v) {
+  const n = Number(v);
+  if (!(n > 5) && n !== -2) return 0;
+  return AVERAGED_OK.includes(n) ? n : -2;
+}
 
 export const tileX = (lon, z = Z) => Math.floor(((lon + 180) / 360) * 2 ** z);
 export const tileY = (lat, z = Z) => {
@@ -61,7 +81,8 @@ export function decodeTile(json, x, y) {
       qx += a[i]; qy += a[i + 1];
       pts.push([w + qx / Q, n - qy / Q]);
     }
-    if (pts.length > 1) lines.push({ src: a[0], cls: CLASSES[a[1]] || 'road', fwd: a[2], bwd: a[3], pts });
+    const lim = a[0] === SRC_GIP && !(json.v >= 2) ? averagedGipLimit : (v) => v;
+    if (pts.length > 1) lines.push({ src: a[0], cls: CLASSES[a[1]] || 'road', fwd: lim(a[2]), bwd: lim(a[3]), pts });
   }
   return lines;
 }
