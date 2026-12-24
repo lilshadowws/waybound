@@ -1,6 +1,6 @@
 # Publishes the app to GitHub Pages together with the static speed index (speed-index/, see
 # tools/speed-index/README.md). The index is rebuilt once a month from fresh Geofabrik extracts
-# (and the Austrian GIP export when GIP_URL is set) and reused from the Actions cache otherwise,
+# and the Austrian GIP reference export and reused from the Actions cache otherwise,
 # so a normal push deploys in about a minute.
 #
 # Needs Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       gip_url:
-        description: Download link of the GIP.at OGD GeoPackage (zip or gpkg); overrides the GIP_URL variable
+        description: Other download link for the GIP.at reference export (zip or gpkg)
         type: string
         default: ''
 
@@ -33,6 +33,8 @@ concurrency:
 
 env:
   COUNTRIES: 'austria:AT germany:DE'
+  # "C - GIP Referenz": holds the limits as recorded. Not the network export (B), which averages them.
+  GIP_REFERENCE: 'https://open.gip.gv.at/ogd/C_gip_reference_ogd.zip'
 
 jobs:
   build:
@@ -76,7 +78,7 @@ jobs:
         id: build
         if: steps.need.outputs.rebuild == 'true'
         env:
-          GIP_URL: ${{ inputs.gip_url || vars.GIP_URL }}
+          GIP_URL: ${{ inputs.gip_url || env.GIP_REFERENCE }}
           NODE_OPTIONS: --max-old-space-size=12000
         run: |
           set -euo pipefail
@@ -100,12 +102,8 @@ jobs:
             rm "work/$name-roads.osm.pbf"
             args+=(--osm "$cc=work/$name.geojsonseq.gz")
           done
-          if [ -n "${GIP_URL:-}" ]; then
-            tools/speed-index/gip.sh "$GIP_URL" work/gip.geojsonseq.gz || echo "::warning::GIP download or conversion failed; building without GIP."
-            [ -s work/gip.geojsonseq.gz ] && args+=(--gip work/gip.geojsonseq.gz)
-          else
-            echo "::notice::GIP_URL is not set; the index has no Austrian GIP limits (see tools/speed-index/README.md)."
-          fi
+          tools/speed-index/gip.sh "$GIP_URL" work/gip.geojsonseq.gz || echo "::warning::GIP download or conversion failed; building without GIP."
+          if [ -s work/gip.geojsonseq.gz ]; then args+=(--gip work/gip.geojsonseq.gz); fi
           node tools/speed-index/build.mjs --out speed-index "${args[@]}"
           du -sh speed-index
 

@@ -131,7 +131,7 @@ assert.deepEqual(matchGip([lon, lat], 90, [oneway]), { kmh: 100 });
 assert.equal(matchGip([lon, lat], 270, [oneway]), null);
 assert.equal(matchGip([lon, lat], 0, [gipLine]), null);
 assert.equal(matchGip([lon, lat + 20 / 110540], 90, [gipLine]), null); // 20 m away
-// An averaged GIP value (see gipLimit) is not shown, and a side road's limit is not taken instead
+// An averaged GIP value (see averagedGipLimit) is not shown, and a side road's limit is not taken instead
 const averaged = road('g3', { highway: 'road', maxspeed: 'variable' });
 const beside = { ...gipLine, id: 'g4', pts: gipLine.pts.map(([a, b]) => [a, b + 8 / 110540]) };
 assert.equal(matchGip([lon, lat], 90, [averaged, beside]), null);

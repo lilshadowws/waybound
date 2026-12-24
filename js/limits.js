@@ -7,9 +7,8 @@
 //   2. OpenStreetMap, from the static speed index (js/speedindex.js): the same tags as 1., used when
 //      Overpass has not answered (no signal, service down, offline area). Austria and Germany.
 //   3. GIP (Austria only): the speed limits the Austrian authorities keep, from the static speed
-//      index. Matched to your position by geometry only and averaged along each GIP link, so it comes
-//      after a limit mapped on the road itself, and values that are no real limit (59) are not used
-//      (gipLimit in js/speedtiles.js).
+//      index. Matched to your position by geometry only, and often just the general limit in or out
+//      of town, so it comes after a limit mapped on the road itself.
 //   4. Inferred from OpenStreetMap: the legal default for the road's class in your country (an
 //      untagged residential street is 50 km/h in most of Europe) or the limit of a nearby road of
 //      the same class (a town's streets usually share one limit).
@@ -140,7 +139,7 @@ export function match(here, course, ownWays = ways, keep = current) {
 
 // GIP limit at a position: a link within 15 m that runs the way you head (a crossing or parallel
 // link in the other direction does not count) and has a limit for your direction. { kmh } or null,
-// also when the closest such link only has an averaged value: a side road's limit is not taken instead.
+// also when the closest such link only has an averaged value (tiles of version 1): a side road's limit is not taken instead.
 const GIP_DIST = 15;
 export function matchGip(here, course, gipWays) {
   let best = null;

@@ -9,11 +9,12 @@ with the app on GitHub Pages under `speed-index/`.
 | Source | What | Licence | Attribution |
 | --- | --- | --- | --- |
 | [Geofabrik](https://download.geofabrik.de/) extracts of OpenStreetMap (`austria-latest`, `germany-latest`) | `maxspeed` and related tags of every car road | ODbL | © OpenStreetMap contributors |
-| [GIP.at](https://www.gip.gv.at/) OGD export (Austrian authorities' road graph, on [data.gv.at](https://www.data.gv.at/datasets/3fefc838-791d-4dde-975b-a4131a54e7c5)) | `VMAX_CAR_T` / `VMAX_CAR_B` (`MAXSPEED_*_CAR` in the routing export) per link (km/h, along / against the link) | CC BY 4.0 | Datenquelle: gip.gv.at |
+| [GIP.at](https://www.gip.gv.at/) OGD reference export (Austrian authorities' road graph, on [data.gv.at](https://www.data.gv.at/datasets/3fefc838-791d-4dde-975b-a4131a54e7c5)) | `MAX_SPEED` layer: each limit on its exact part of a road | CC BY 4.0 | Datenquelle: gip.gv.at |
 
-GIP averages the limits along each link in this export (a link that is partly 50 and partly 100 can
-say 59), so only values that can be on a sign are used: multiples of 10 up to 130, and 5. The rest are
-marked as unknown (`gipLimit` in `js/speedtiles.js`), and the build log says how many there were.
+Use GIP's **reference** export (C), not the **network** export (B). The network export has one value per
+link, averaged where the limit changes along it: a link that is partly 50 and partly 100 can say 59.
+Index version 1 was built from it, and the app still filters those tiles (`averagedGipLimit` in
+`js/speedtiles.js`) for states saved on a phone.
 
 Both are credited in Settings → Credits.
 
@@ -22,12 +23,9 @@ Both are credited in Settings → Credits.
 1. **Settings → Pages → Build and deployment → Source: GitHub Actions.** The workflow then deploys
    the app (as before) plus `speed-index/`. Until this is switched the deploy step fails and the
    app simply works without the index.
-2. **GIP (optional, Austria):** GIP has no stable download link, so paste the current one: open the
-   dataset on data.gv.at, copy the link of the "GIP Network" GeoPackage (zip or gpkg), and save it as
-   a repository variable `GIP_URL` (Settings → Secrets and variables → Actions → Variables), or
-   give it once as the `gip_url` input of a manual run (Actions → Pages → Run workflow). The script
-   looks for the layer with a `MAXSPEED_TOW_CAR` (or older `VMAX_CAR_T`) column. Without it the
-   index is built from OpenStreetMap only.
+2. **GIP (Austria):** nothing to set up; the link is in the workflow (`GIP_REFERENCE`). If GIP moves the
+   file, change it there, or give another link once as the `gip_url` input of a manual run. If the
+   download fails, the index is built from OpenStreetMap only.
 3. Run the workflow once by hand with "Rebuild" ticked. Later it rebuilds by itself on the 2nd of
    each month; a normal push reuses the cached index.
 
@@ -36,7 +34,7 @@ Both are credited in Settings → Credits.
 ```sh
 osmium tags-filter austria-latest.osm.pbf -o roads.osm.pbf w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link
 osmium export roads.osm.pbf -c tools/speed-index/osmium-export.json -f geojsonseq --geometry-types=linestring -o - | gzip -1 > at.geojsonseq.gz
-tools/speed-index/gip.sh "<GIP GeoPackage link>" gip.geojsonseq.gz   # optional
+tools/speed-index/gip.sh https://open.gip.gv.at/ogd/C_gip_reference_ogd.zip gip.geojsonseq.gz   # optional
 node tools/speed-index/build.mjs --osm AT=at.geojsonseq.gz --gip gip.geojsonseq.gz --out speed-index
 ```
 

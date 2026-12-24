@@ -5,7 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { tileX, tileY, tileBounds, encodeLine, decodeTile, toWay, gipLimit, Z } from '../js/speedtiles.js';
+import { tileX, tileY, tileBounds, encodeLine, decodeTile, toWay, gipLimit, averagedGipLimit, Z } from '../js/speedtiles.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -23,14 +23,14 @@ assert.deepEqual(toWay(dec, 'a').tags, { highway: 'primary', 'maxspeed:forward':
 assert.deepEqual(toWay({ ...dec, fwd: -1, bwd: -1 }, 'a').tags, { highway: 'primary', maxspeed: 'none' });
 assert.deepEqual(toWay({ ...dec, fwd: 0, bwd: 0 }, 'a').tags, { highway: 'primary' });
 
-// GIP averages limits along a link: only values that can be on a sign count
-assert.deepEqual([5, 30, 50, 100, 130].map(gipLimit), [5, 30, 50, 100, 130]);
-assert.deepEqual([59, 75, 87, 53.4, 140, 999, -2].map(gipLimit), Array(7).fill(-2));
-assert.deepEqual([-1, 0, 3, null, undefined, 'x'].map(gipLimit), Array(6).fill(0));
-// ...also in tiles built or saved before this check; OpenStreetMap values are left alone
-const old = decodeTile({ w: [encodeLine(1, 'road', 59, 50, pts, x, y), encodeLine(0, 'primary', 59, 48, pts, x, y)] }, x, y);
-assert.deepEqual(old.map((l) => [l.fwd, l.bwd]), [[-2, 50], [59, 48]]);
-assert.deepEqual(toWay(old[0], 'a').tags, { highway: 'road', 'maxspeed:forward': 'variable', 'maxspeed:backward': '50' });
+// Version 1 tiles hold GIP values averaged along a link: only those that hold up count
+assert.deepEqual([30, 50, 100].map(averagedGipLimit), [30, 50, 100]);
+assert.deepEqual([59, 60, 90, 87, 130, -2].map(averagedGipLimit), Array(6).fill(-2));
+assert.deepEqual([0, -1, 3, 5].map(averagedGipLimit), Array(4).fill(0));
+const v1 = [encodeLine(1, 'road', 59, 50, pts, x, y), encodeLine(0, 'primary', 59, 48, pts, x, y)];
+assert.deepEqual(decodeTile({ v: 1, w: v1 }, x, y).map((l) => [l.fwd, l.bwd]), [[-2, 50], [59, 48]]); // OpenStreetMap values are left alone
+assert.deepEqual(decodeTile({ v: 2, w: [encodeLine(1, 'road', 60, 90, pts, x, y)] }, x, y).map((l) => [l.fwd, l.bwd]), [[60, 90]]);
+assert.deepEqual([10, 60, 130, 5, 4, 320, -1, 59, null].map(gipLimit), [10, 60, 130, 0, 0, 0, 0, 0, 0]);
 
 // The builder, end to end, on a few made-up roads
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-speed-'));
@@ -47,10 +47,15 @@ const at = [
 const de = [feat({ '@id': 'w1', highway: 'primary', maxspeed: '70' }, pts)].join('\n'); // same way again (border overlap)
 fs.writeFileSync(path.join(tmp, 'at.geojsonseq.gz'), zlib.gzipSync(at));
 fs.writeFileSync(path.join(tmp, 'de.geojsonseq'), de);
+const ms = (edge, speed_value, default_validity, from, to, dir, coords) => feat({ edge_id: edge, speed_value, default_validity, edge_percentage_from: from, edge_percentage_to: to, use_condition_direction: dir }, coords);
+const south = (a, b) => [[lon + a, lat - 0.004], [lon + b, lat - 0.004]];
 const gip = [
-  feat({ SHORT_ID: 1, MAXSPEED_TOW_CAR: 70, MAXSPEED_BKW_CAR: -1 }, [[lon, lat + 0.001], [lon + 0.002, lat + 0.001]]),
-  feat({ SHORT_ID: 2, MAXSPEED_TOW_CAR: 3, MAXSPEED_BKW_CAR: -1 }, pts), // no car limit recorded: skipped
-  feat({ SHORT_ID: 3, VMAX_CAR_T: 59, VMAX_CAR_B: 50 }, [[lon, lat - 0.004], [lon + 0.002, lat - 0.004]]), // 59: an average
+  ms('e1', 70, 1, 0, 100, 1, [[lon, lat + 0.001], [lon + 0.002, lat + 0.001]]), // one direction only
+  ms('e2', 30, 9, 0, 100, 2, pts), // lorries: skipped
+  ms('e2', 320, 1, 0, 100, 2, pts), // a typo: skipped
+  // 100 for cars, but 50 on the last quarter, in the town: two parts, never an average
+  ms('e3', 100, 6, 0, 100, 2, south(0, 0.004)),
+  ms('e3', 50, 29, 75, 100, 2, south(0.003, 0.004)),
 ].join('\n');
 fs.writeFileSync(path.join(tmp, 'gip.geojsonseq'), gip);
 const box = (cx, cy, d) => [[cx - d, cy - d], [cx + d, cy - d], [cx + d, cy + d], [cx - d, cy + d], [cx - d, cy - d]];
@@ -83,8 +88,8 @@ assert.equal(osm.find((l) => l.cls === 'motorway').fwd, -1);
 assert.equal(osm.find((l) => l.cls === 'residential').fwd, 0);
 assert.equal(osm.find((l) => l.cls === 'tertiary').fwd, 30);
 assert.ok(!lines.some((l) => l.cls === 'footway'));
-assert.equal(gipLines.length, 2);
-assert.deepEqual([gipLines[1].fwd, gipLines[1].bwd], [-2, 50]);
+assert.deepEqual(gipLines.slice(1).map((l) => [l.fwd, l.bwd]), [[100, 100], [50, 50]]);
+assert.ok(Math.abs(gipLines[1].pts.at(-1)[0] - (lon + 0.003)) < 2e-5 && Math.abs(gipLines[2].pts[0][0] - (lon + 0.003)) < 2e-5, 'the limit changes where it does on the road');
 assert.deepEqual([gipLines[0].fwd, gipLines[0].bwd], [70, 0]);
 const trunk = osm.find((l) => l.cls === 'trunk');
 assert.ok(trunk.pts.length <= 3, `straight road simplified (${trunk.pts.length} points)`);
