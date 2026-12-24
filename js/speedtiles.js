@@ -10,7 +10,8 @@
 // - src: 0 = OpenStreetMap, 1 = GIP (Austrian authorities' road graph).
 // - cls: index into CLASSES (the OSM highway class; GIP links use 'road').
 // - fwd / bwd: limit in km/h along / against the drawn direction; 0 = not tagged, -1 = no limit
-//   (maxspeed=none), -2 = tagged with something that is not a number (signals, variable).
+//   (maxspeed=none), -2 = tagged with something that is not a number (signals, variable), or a GIP
+//   value that is not a signposted limit (see gipLimit).
 // - coordinates in 1e-5 degrees (about 1 m): the first point relative to the tile's west/north
 //   corner, then the difference to the point before. Each line is clipped to the tile plus a
 //   margin, so a position near a tile's edge still finds its road in that one tile.
@@ -23,6 +24,19 @@ export const MARGIN = 0.0006; // degrees (about 45-65 m) of road kept beyond eac
 export const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
   'living_street', 'road', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'];
 export const SRC_OSM = 0, SRC_GIP = 1;
+
+// A GIP value as a limit. GIP's network export averages the limits along each link, so a link that is
+// partly 50 and partly 100 can say 59 (the documentation calls only the separate "Max Speed" layer
+// "ohne Mittelung auf die Links"). Austrian limits are multiples of 10 up to 130 (5 for walking pace);
+// anything else is an average and becomes -2: a road whose limit GIP does not tell.
+// 0 = nothing recorded (GIP writes -1 where cars may not drive, 3 as a placeholder).
+// An average that happens to land on a multiple of 10 cannot be told apart here.
+export function gipLimit(v) {
+  const n = Number(v);
+  if (n === -2) return -2;
+  if (!Number.isFinite(n) || n < 5) return 0;
+  return n === 5 || (n % 10 === 0 && n <= 130) ? n : -2;
+}
 
 export const tileX = (lon, z = Z) => Math.floor(((lon + 180) / 360) * 2 ** z);
 export const tileY = (lat, z = Z) => {
@@ -61,7 +75,9 @@ export function decodeTile(json, x, y) {
       qx += a[i]; qy += a[i + 1];
       pts.push([w + qx / Q, n - qy / Q]);
     }
-    if (pts.length > 1) lines.push({ src: a[0], cls: CLASSES[a[1]] || 'road', fwd: a[2], bwd: a[3], pts });
+    // Checked here too: tiles built or saved on a phone before the builder did it hold averages.
+    const lim = a[0] === SRC_GIP ? gipLimit : (v) => v;
+    if (pts.length > 1) lines.push({ src: a[0], cls: CLASSES[a[1]] || 'road', fwd: lim(a[2]), bwd: lim(a[3]), pts });
   }
   return lines;
 }

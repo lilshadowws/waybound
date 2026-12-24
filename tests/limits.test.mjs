@@ -99,7 +99,7 @@ assert.deepEqual(tagLimit({ maxspeed: '50', 'maxspeed:conditional': '30 @ (Mo-Fr
 assert.deepEqual(tagLimit({ maxspeed: '50', 'maxspeed:conditional': '30 @ (Mo-Fr 07:00-19:00)' }, true, null), { kmh: 50, conditional: false });
 assert.equal(IMPLIED.DE.motorway, undefined); // no general limit on German motorways
 
-// Priority: live OSM tag > GIP > index OSM tag > inferred > advisory
+// Priority: live OSM tag > index OSM tag > GIP > inferred > advisory
 _setCountry('AT');
 const road = (id, tags, pts = east) => ({ id, tags, pts });
 const gipLine = road('g1', { highway: 'road', maxspeed: '70' });
@@ -109,8 +109,8 @@ assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'primary', m
 assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'residential' })], gip: [gipLine] }), { id: 1, kmh: 70, implied: false, source: 'gip' });
 // 3. without live data, the index's OSM tag
 assert.deepEqual(lookup([lon, lat], 90, { live: [], index: [road('i1', { highway: 'primary', maxspeed: '80' })] }), { id: 'i1', kmh: 80, implied: false, source: 'osm-saved' });
-// ...but GIP still comes first there
-assert.equal(lookup([lon, lat], 90, { live: [], index: [road('i1', { highway: 'primary', maxspeed: '80' })], gip: [gipLine] }).source, 'gip');
+// ...before GIP, like a live tag
+assert.equal(lookup([lon, lat], 90, { live: [], index: [road('i1', { highway: 'primary', maxspeed: '80' })], gip: [gipLine] }).source, 'osm-saved');
 // 4. inferred: legal default, then a nearby road
 assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'residential' })] }), { id: 1, kmh: 50, implied: true, source: 'default' });
 assert.equal(lookup([lon + 0.0005, lat], 90, { live: town }).source, 'nearby');
@@ -131,6 +131,12 @@ assert.deepEqual(matchGip([lon, lat], 90, [oneway]), { kmh: 100 });
 assert.equal(matchGip([lon, lat], 270, [oneway]), null);
 assert.equal(matchGip([lon, lat], 0, [gipLine]), null);
 assert.equal(matchGip([lon, lat + 20 / 110540], 90, [gipLine]), null); // 20 m away
+// An averaged GIP value (see gipLimit) is not shown, and a side road's limit is not taken instead
+const averaged = road('g3', { highway: 'road', maxspeed: 'variable' });
+const beside = { ...gipLine, id: 'g4', pts: gipLine.pts.map(([a, b]) => [a, b + 8 / 110540]) };
+assert.equal(matchGip([lon, lat], 90, [averaged, beside]), null);
+assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'residential' })], gip: [averaged], indexCountry: 'AT' }).source, 'default');
+assert.equal(lookup([lon, lat], 90, { live: [road(1, { highway: 'primary' })], gip: [averaged] }).kmh, null);
 assert.equal(sourceLabel('gip'), 'GIP');
 assert.equal(sourceLabel(null), '');
 console.log('limits ok');

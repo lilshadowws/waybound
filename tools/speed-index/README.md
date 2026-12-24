@@ -9,7 +9,11 @@ with the app on GitHub Pages under `speed-index/`.
 | Source | What | Licence | Attribution |
 | --- | --- | --- | --- |
 | [Geofabrik](https://download.geofabrik.de/) extracts of OpenStreetMap (`austria-latest`, `germany-latest`) | `maxspeed` and related tags of every car road | ODbL | © OpenStreetMap contributors |
-| [GIP.at](https://www.gip.gv.at/) OGD export (Austrian authorities' road graph, on [data.gv.at](https://www.data.gv.at/datasets/3fefc838-791d-4dde-975b-a4131a54e7c5)) | `MAXSPEED_TOW_CAR` / `MAXSPEED_BKW_CAR` per link (km/h, along / against the link) | CC BY 4.0 | Datenquelle: gip.gv.at |
+| [GIP.at](https://www.gip.gv.at/) OGD export (Austrian authorities' road graph, on [data.gv.at](https://www.data.gv.at/datasets/3fefc838-791d-4dde-975b-a4131a54e7c5)) | `VMAX_CAR_T` / `VMAX_CAR_B` (`MAXSPEED_*_CAR` in the routing export) per link (km/h, along / against the link) | CC BY 4.0 | Datenquelle: gip.gv.at |
+
+GIP averages the limits along each link in this export (a link that is partly 50 and partly 100 can
+say 59), so only values that can be on a sign are used: multiples of 10 up to 130, and 5. The rest are
+marked as unknown (`gipLimit` in `js/speedtiles.js`), and the build log says how many there were.
 
 Both are credited in Settings → Credits.
 

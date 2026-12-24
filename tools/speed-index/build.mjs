@@ -20,7 +20,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { tagLimit, hasLimitTags } from '../../js/limitrules.js';
-import { Z, VERSION, MARGIN, CLASSES, SRC_OSM, SRC_GIP, tileX, tileY, tileBounds, encodeLine } from '../../js/speedtiles.js';
+import { Z, VERSION, MARGIN, CLASSES, SRC_OSM, SRC_GIP, tileX, tileY, tileBounds, encodeLine, gipLimit } from '../../js/speedtiles.js';
 
 const args = { osm: [], gip: null, regions: [], out: 'speed-index', tolerance: 2 };
 const argv = process.argv.slice(2);
@@ -37,7 +37,7 @@ for (let i = 0; i < argv.length; i++) {
 const tiles = new Map(); // "x/y" -> { lines: [], countries: { AT: n } }
 const tileBytes = new Map(); // "x/y" -> bytes of the written tile
 const seen = new Set();  // OSM way ids already taken
-const stats = { osm: 0, osmTagged: 0, gip: 0, gipSkipped: 0, points: 0 };
+const stats = { osm: 0, osmTagged: 0, gip: 0, gipSkipped: 0, gipAveraged: 0, points: 0 };
 
 function lines(file) {
   let stream = fs.createReadStream(file);
@@ -146,17 +146,15 @@ function field(props, names) {
   for (const k of Object.keys(props)) if (names.includes(k.toLowerCase())) return props[k];
   return undefined;
 }
-// GIP writes -1 where cars may not drive and small placeholders where no limit is recorded.
-const gipKmh = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 5 && n <= 160 ? Math.round(n) : 0; };
 
 async function readGip(file) {
   for await (const line of lines(file)) {
     const f = parseFeature(line);
     if (!f) continue;
     const p = f.properties || {};
-    const fwd = gipKmh(field(p, GIP_TOW)), bwd = gipKmh(field(p, GIP_BKW));
+    const fwd = gipLimit(field(p, GIP_TOW)), bwd = gipLimit(field(p, GIP_BKW)); // -2: an average, not a limit
     if (!fwd && !bwd) { stats.gipSkipped++; continue; }
-    stats.gip++;
+    stats.gip++; if (fwd === -2 || bwd === -2) stats.gipAveraged++;
     for (const pts of linesOf(f.geometry)) add(SRC_GIP, 'road', fwd, bwd, pts, 'AT');
   }
   // Logged as a GitHub Actions warning; the index is still built from OpenStreetMap.
@@ -246,5 +244,5 @@ const manifest = {
 };
 fs.mkdirSync(args.out, { recursive: true });
 fs.writeFileSync(path.join(args.out, 'index.json'), JSON.stringify(manifest, null, 1));
-console.log(`OSM roads ${stats.osm} (${stats.osmTagged} with a limit), GIP links ${stats.gip} (${stats.gipSkipped} without a car limit skipped)`);
+console.log(`OSM roads ${stats.osm} (${stats.osmTagged} with a limit), GIP links ${stats.gip} (${stats.gipSkipped} without a car limit skipped, ${stats.gipAveraged} with an averaged value not used)`);
 console.log(`${tiles.size} tiles, ${stats.points} points, ${(bytes / 1e6).toFixed(1)} MB`);

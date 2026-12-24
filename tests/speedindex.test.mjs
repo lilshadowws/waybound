@@ -5,7 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { tileX, tileY, tileBounds, encodeLine, decodeTile, toWay, Z } from '../js/speedtiles.js';
+import { tileX, tileY, tileBounds, encodeLine, decodeTile, toWay, gipLimit, Z } from '../js/speedtiles.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -22,6 +22,15 @@ dec.pts.forEach((p, i) => { assert.ok(Math.abs(p[0] - pts[i][0]) < 1e-5 && Math.
 assert.deepEqual(toWay(dec, 'a').tags, { highway: 'primary', 'maxspeed:forward': '50', 'maxspeed:backward': '30' });
 assert.deepEqual(toWay({ ...dec, fwd: -1, bwd: -1 }, 'a').tags, { highway: 'primary', maxspeed: 'none' });
 assert.deepEqual(toWay({ ...dec, fwd: 0, bwd: 0 }, 'a').tags, { highway: 'primary' });
+
+// GIP averages limits along a link: only values that can be on a sign count
+assert.deepEqual([5, 30, 50, 100, 130].map(gipLimit), [5, 30, 50, 100, 130]);
+assert.deepEqual([59, 75, 87, 53.4, 140, 999, -2].map(gipLimit), Array(7).fill(-2));
+assert.deepEqual([-1, 0, 3, null, undefined, 'x'].map(gipLimit), Array(6).fill(0));
+// ...also in tiles built or saved before this check; OpenStreetMap values are left alone
+const old = decodeTile({ w: [encodeLine(1, 'road', 59, 50, pts, x, y), encodeLine(0, 'primary', 59, 48, pts, x, y)] }, x, y);
+assert.deepEqual(old.map((l) => [l.fwd, l.bwd]), [[-2, 50], [59, 48]]);
+assert.deepEqual(toWay(old[0], 'a').tags, { highway: 'road', 'maxspeed:forward': 'variable', 'maxspeed:backward': '50' });
 
 // The builder, end to end, on a few made-up roads
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-speed-'));
@@ -41,6 +50,7 @@ fs.writeFileSync(path.join(tmp, 'de.geojsonseq'), de);
 const gip = [
   feat({ SHORT_ID: 1, MAXSPEED_TOW_CAR: 70, MAXSPEED_BKW_CAR: -1 }, [[lon, lat + 0.001], [lon + 0.002, lat + 0.001]]),
   feat({ SHORT_ID: 2, MAXSPEED_TOW_CAR: 3, MAXSPEED_BKW_CAR: -1 }, pts), // no car limit recorded: skipped
+  feat({ SHORT_ID: 3, VMAX_CAR_T: 59, VMAX_CAR_B: 50 }, [[lon, lat - 0.004], [lon + 0.002, lat - 0.004]]), // 59: an average
 ].join('\n');
 fs.writeFileSync(path.join(tmp, 'gip.geojsonseq'), gip);
 const box = (cx, cy, d) => [[cx - d, cy - d], [cx + d, cy - d], [cx + d, cy + d], [cx - d, cy + d], [cx - d, cy - d]];
@@ -73,7 +83,8 @@ assert.equal(osm.find((l) => l.cls === 'motorway').fwd, -1);
 assert.equal(osm.find((l) => l.cls === 'residential').fwd, 0);
 assert.equal(osm.find((l) => l.cls === 'tertiary').fwd, 30);
 assert.ok(!lines.some((l) => l.cls === 'footway'));
-assert.equal(gipLines.length, 1);
+assert.equal(gipLines.length, 2);
+assert.deepEqual([gipLines[1].fwd, gipLines[1].bwd], [-2, 50]);
 assert.deepEqual([gipLines[0].fwd, gipLines[0].bwd], [70, 0]);
 const trunk = osm.find((l) => l.cls === 'trunk');
 assert.ok(trunk.pts.length <= 3, `straight road simplified (${trunk.pts.length} points)`);
