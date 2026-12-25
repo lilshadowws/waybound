@@ -219,7 +219,8 @@ export function toRecords(def, feature, stats) {
 }
 
 // For a source put together from many authorities (US states): each part has to agree with OpenStreetMap by
-// itself, and one that does not, or that cannot be compared, is left out.
+// itself, and one that does not, or that cannot be compared, is left out. Takes an hour and varies a little
+// from run to run, so it only runs with --by-group, to choose the parts named in sources.mjs.
 // When the servers were too busy for some, those get another try at the end, for as long as `minutes` allows.
 async function keepGood(id, records, minutes) {
   const parts = Map.groupBy(records, (r) => r.group), good = [], until = Date.now() + minutes * 60e3;
@@ -283,8 +284,8 @@ async function main() {
   }
   const before = records.length;
   records = join(combine(records));
-  if (def.group) {
-    records = await keepGood(id, records, def.minutes || 60);
+  if (def.group && has('by-group')) {
+    records = await keepGood(id, records, 60);
     if (!records.length) throw new Error(`${id} refused: no part agrees with OpenStreetMap`);
   }
   const check = await crosscheck(records);

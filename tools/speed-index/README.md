@@ -37,6 +37,8 @@ at most 1 GB.
 
 All sources are credited in Settings → Credits.
 
+The US states used are a fixed list in `sources.mjs`, chosen with `official.mjs --source us --by-group`.
+
 ## Setting it up
 
 1. **Settings → Pages → Build and deployment → Source: GitHub Actions.** The workflow then deploys

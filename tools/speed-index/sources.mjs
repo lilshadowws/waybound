@@ -45,6 +45,11 @@ export function compassDir(name, geometry) {
 
 const FYLKER = [3, 11, 15, 18, 31, 32, 33, 34, 39, 40, 42, 46, 50, 55, 56]; // Norway's counties
 
+// The survey of 2022 was sent in by each state, and some mixed up trucks, directions or old limits. These (FIPS
+// codes) agreed with OpenStreetMap at 75% or more of the spots of two runs of `official.mjs --by-group`.
+// Never compared, as the servers were busy: 18 and 47.
+const US_STATES = [1, 2, 4, 5, 12, 16, 21, 24, 26, 28, 29, 30, 33, 34, 38, 40, 41, 44, 46, 50, 51].join();
+
 export const DOWNLOADS = {
   no: {
     get: FYLKER.map((fylke) => ({ kind: 'nvdb', url: 'https://nvdbapiles.atlas.vegvesen.no/vegobjekter/api/v4', type: 105, filter: { fylke: String(fylke) } })),
@@ -100,12 +105,11 @@ export const DOWNLOADS = {
     min: 200000,
   },
   us: {
-    get: { kind: 'arcgis', url: 'https://geo.dot.gov/server/rest/services/Hosted/FHWA__2022_Speed_Limit_Study_Results__All_States/FeatureServer/0', where: 'speed_limit > 0', fields: ['speed_limit', 'state_code'], page: 2000 },
-    group: (p) => p.state_code, // sent in by each state: some mixed up directions, trucks or old limits
-    minutes: 60, // for the comparison
+    get: { kind: 'arcgis', url: 'https://geo.dot.gov/server/rest/services/Hosted/FHWA__2022_Speed_Limit_Study_Results__All_States/FeatureServer/0', where: `speed_limit > 0 AND state_code IN (${US_STATES})`, fields: ['speed_limit', 'state_code'], page: 2000 },
+    group: (p) => p.state_code,
     unit: 'mph',
     read: (p) => ({ value: p.speed_limit }),
-    min: 50000,
+    min: 10000,
   },
   'de-be': { get: { kind: 'wfs', url: 'https://gdi.berlin.de/services/wfs/tempolimits', type: /tempo/i }, read: (p) => (p.zeit_t || p.dann_t ? null : { value: p.wert_ves }), min: 15000 },
   'ch-zh': { get: { kind: 'wfs', url: 'https://maps.zh.ch/wfs/TBAGeschZHWFS', type: /./, format: 'application/json; subtype=geojson' }, read: (p) => ({ value: p.geschw }), min: 1000 },
