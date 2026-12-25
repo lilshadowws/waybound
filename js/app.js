@@ -185,9 +185,9 @@ const map = new maplibregl.Map({
   // barely visible difference; 2x keeps panning smooth.
   pixelRatio: Math.min(2, window.devicePixelRatio || 1),
 });
-createBlocks(map, () => S.look);
+const blocks = createBlocks(map, () => S.look);
 loadSprite(CONFIG.sprite, map);
-if (new URLSearchParams(location.search).has('debug')) window.wbMap = map; // for testing in a browser console
+if (new URLSearchParams(location.search).has('debug')) { window.wbMap = map; window.wbScenery = blocks.scenery; } // for testing in a browser console
 map.addControl(new maplibregl.ScaleControl({ unit: S.imperial ? 'imperial' : 'metric' }), 'bottom-right');
 
 map.on('styleimagemissing', (e) => {
