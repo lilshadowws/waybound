@@ -6,7 +6,7 @@ export const ROUTE = {
   normal: { day: { line: '#2563eb', casing: '#0f2a6b', alt: '#8a94a6' }, night: { line: '#8cc2ff', casing: '#06133a', alt: '#7b8498' } },
   satellite: { day: { line: '#00b8ff', casing: '#ffffff', alt: '#d7dde6' }, night: { line: '#00b8ff', casing: '#ffffff', alt: '#d7dde6' } },
   block: { day: { line: '#2fd6ff', casing: '#000000', alt: '#c8c8c8' }, night: { line: '#4fe0ff', casing: '#000000', alt: '#9a9a9a' } },
-  la: { day: { line: '#d4006a', casing: '#3b0030', alt: '#8c7f9a' }, night: { line: '#ff2d95', casing: '#12000d', alt: '#8a7a99' } },
+  la: { day: { line: '#d4006a', casing: '#ffffff', alt: '#8c7f9a' }, night: { line: '#ff2d95', casing: '#12000d', alt: '#8a7a99' } },
   souls: { day: { line: '#7fd7ff', casing: '#0b1a26', alt: '#8a8f99' }, night: { line: '#8fe0ff', casing: '#040a10', alt: '#6c7480' } },
   cyber: { day: { line: '#ffffff', casing: '#05030c', alt: '#9d8cff', glow: '#ffffff' }, night: { line: '#ffffff', casing: '#05030c', alt: '#9d8cff', glow: '#ffffff' } },
   west: { day: { line: '#b3261e', casing: '#3b1d0a', alt: '#8a7557' }, night: { line: '#ff8a70', casing: '#12070a', alt: '#7a6a52' } },

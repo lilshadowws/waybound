@@ -77,11 +77,11 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
 
   // Fill helper: plain colour in normal look, pixel texture in block look.
   const fill = (id, sourceLayer, filter, key, extra = {}) => {
-    const tn = groundTex(key);
+    const tn = groundTex(key), paved = /^g(cobble|pave|panel|conc|clay|stripe)$/.test(tn || '');
     return {
       id, type: 'fill', source: 'omt', 'source-layer': sourceLayer, filter,
       paint: tn
-        ? { 'fill-pattern': textureId(tn, p[key]), ...extra }
+        ? { 'fill-pattern': paved ? ['step', ['zoom'], textureId('gplain', p[key]), 15, textureId(tn, p[key])] : textureId(tn, p[key]), ...extra }
         : { 'fill-color': p[key], 'fill-antialias': true, ...extra },
     };
   };

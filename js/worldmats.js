@@ -24,11 +24,11 @@ const LOOK = {
     sun: [235, 48], shadow: 0.34, night: { lamp: 1, house: 0.35, houseCol: ['#ffb45a'] },
   },
   normal: {
-    mats: { roof: ['#c98468', 'tiles'], roofb: ['#96a0ac', 'slate'], flat: ['#d6d2ca'], flatb: ['#c0c4c8'], trim: ['#e9e4da'], wall: ['#e8decf'], wallb: ['#c79a80'], leaf: ['#9cc98a', 'leaf'], leafb: ['#aed69a', 'leaf'], leafc: ['#bfe0a8', 'leaf'], metal: ['#aab0b6'] },
+    mats: { roof: ['#dcb09c', 'tiles'], roofb: ['#bcc3ca', 'slate'], flat: ['#dad6ce'], flatb: ['#cfd2d4'], trim: ['#e9e4da'], wall: ['#e8decf'], wallb: ['#c79a80'], leaf: ['#9cc98a', 'leaf'], leafb: ['#aed69a', 'leaf'], leafc: ['#bfe0a8', 'leaf'], metal: ['#aab0b6'] },
     sun: [225, 50], shadow: 0.16, night: { lamp: 0.6, house: 0.16, houseCol: ['#ffcf8a'] },
   },
   la: {
-    mats: { roof: ['#c1603c', 'tiles'], roofb: ['#9c8f82', 'shingle'], flat: ['#c0b7a4', 'gravel'], flatb: ['#aeb0ae', 'seam'], trim: ['#e9dfca'], trimb: ['#c98f6c'], wall: ['#ead9bd'], wallb: ['#d6c3a4'], leaf: ['#5f8a3e', 'leaf'], leafb: ['#79a34a', 'leaf'], leafc: ['#93a850', 'leaf'], trunk: ['#8f7355', 'shingle'], metal: ['#a7acae'], lamp: ['#ffd18a', 'light'], glow: ['#ff5a8a', 'light'], glowc: ['#4ae0ff', 'light'], bloom: ['#e0457f'], sign: ['#f5efe2', 'sign'] },
+    mats: { roof: ['#c1603c', 'tiles'], roofb: ['#9c8f82', 'shingle'], flat: ['#c0b7a4', 'gravel'], flatb: ['#aeb0ae', 'seam'], trim: ['#e9dfca'], trimb: ['#c98f6c'], wall: ['#ead9bd'], wallb: ['#c9ae88', 'gravel'], leaf: ['#5f8a3e', 'leaf'], leafb: ['#79a34a', 'leaf'], leafc: ['#93a850', 'leaf'], trunk: ['#8f7355', 'shingle'], metal: ['#a7acae'], lamp: ['#ffd18a', 'light'], glow: ['#ff5a8a', 'light'], glowc: ['#4ae0ff', 'light'], bloom: ['#e0457f'], sign: ['#f5efe2', 'sign'] },
     sun: [232, 42], shadow: 0.3, night: { lamp: 1.1, house: 0.3, houseCol: ['#ffb066', '#ff6a9a', '#ffcf8a', '#58d6ff'] },
   },
   souls: {
@@ -47,8 +47,8 @@ const LOOK = {
     mats: { roof: ['#ec3b2c', 'plain'], roofb: ['#2f78f0', 'plain'], roofc: ['#2fb84a', 'plain'], roofd: ['#ffb21e', 'plain'], flat: ['#efd9a6', 'gravel'], flatb: ['#ffcf5a'], trim: ['#ffffff'], trimb: ['#ffd23a'], wall: ['#f7ecd0', 'block'], wallb: ['#f2b88a', 'bricks'], stone: ['#d9cfe6', 'block'], metal: ['#b8bdd0'], dark: ['#2a2a38'], glass: ['#ffd84a', 'plain'], leaf: ['#34b233', 'spots'], leafb: ['#63cf45', 'plain'], leafc: ['#8fdc4a'], trunk: ['#a56a3a', 'shingle'], bloom: ['#ff5a9a'], bloomb: ['#ffe14a'], glow: ['#ffffff', 'light'], glowc: ['#7fe9ff', 'light'], glowb: ['#ff9ad0', 'light'], lamp: ['#fff2b0', 'light'], sign: ['#ffffff', 'check'], red: ['#ec3b2c'], blue: ['#2f78f0'], yellow: ['#ffd23a'], green: ['#23b04a'] },
     sun: [225, 55], shadow: 0.26, night: { lamp: 1.2, house: 0.5, houseCol: ['#ffd24a', '#ff7ab0', '#6fdcff'] },
   },
-  lego: {
-    mats: { leaf: ['#237841', 'plain'], leafb: ['#2f9a50', 'plain'], trunk: ['#7a4a2a', 'plain'], dark: ['#3b3f45'], lamp: ['#fff0a8', 'light'], red: ['#c91a09'], blue: ['#0055bf'], yellow: ['#f2cd37'], green: ['#237841'], white: ['#f4f4f0'], stone: ['#9ba19d', 'plain'], metal: ['#a0a5a9'] },
+  lego: { // roofs: studded plates in the classic colours
+    mats: { roof: ['#c91a09', 'stud'], roofb: ['#0a63c4', 'stud'], roofc: ['#2b8a4a', 'stud'], roofd: ['#f2cd37', 'stud'], flat: ['#a0a5a9', 'stud'], flatb: ['#f4f4ee', 'stud'], wall: ['#d9bb7b', 'stud'], leaf: ['#237841', 'plain'], leafb: ['#2f9a50', 'plain'], trunk: ['#7a4a2a', 'plain'], dark: ['#3b3f45'], lamp: ['#fff0a8', 'light'], red: ['#c91a09'], blue: ['#0055bf'], yellow: ['#f2cd37'], green: ['#237841'], white: ['#f4f4f0'], stone: ['#9ba19d', 'plain'], metal: ['#a0a5a9'] },
     sun: [228, 50], shadow: 0.3, night: { lamp: 1, house: 0.4, houseCol: ['#ffd27a'] },
   },
   stellar: {
@@ -62,7 +62,7 @@ const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 export function worldOf(look, theme) {
   const L = LOOK[look];
   if (!L) return null;
-  const night = theme === 'night', dark = night ? 0.4 : 1, tint = [0.62, 0.72, 1];
+  const night = theme === 'night', dark = night ? 0.4 : 1, tint = [0.74, 0.8, 1];
   const mats = new Float32Array(MAT_KEYS.length * 4);
   MAT_KEYS.forEach((k, i) => {
     const [hex, surf = 'plain'] = L.mats[k] || BASE[k], c = rgb(hex), s = SURF[surf];
@@ -77,4 +77,6 @@ export function worldOf(look, theme) {
     glow: night ? 1 : L.dusk || 0, lamp: L.night.lamp, house: L.night.house, houseCol: L.night.houseCol.map(rgb), matKeys: MAT_KEYS,
   };
 }
+// Two roof colours and the trim, for the little menu pictures.
+export const roofHex = (look) => ['roof', 'roofb', 'trim'].map((k) => ((LOOK[look] || LOOK.normal).mats[k] || BASE[k])[0]);
 export const WORLD_LOOKS = Object.keys(LOOK);

@@ -778,6 +778,8 @@ const PAINT_CSS = 4;
 // Painted fronts whose 16 texels are one 4 m storey.
 const STOREY_KINDS = new Set(['wstore', 'wfront', 'wbarn', 'wadobe', 'wsaloon', 'whotel', 'wgeneral', 'wbank', 'wjail', 'wcourt', 'wlog', 'wclap', 'wbrick', 'kcot', 'kcotb', 'kitem', 'kgarage', 'kcastle', 'kstand', 'kglass', 'lwall', 'lshop']);
 
+export const hasTexture = (name) => !!(FACADES[name] || VOXEL[name] || TEXTURE_KINDS[name]);
+
 // level 0: a texel is 2 CSS px on screen, drawn 1:1 (ground patterns).
 // level 19: the fixed ground size above, painted PAINT_CSS per texel.
 export function makeTexture(name, baseHex, level = 0) {
@@ -789,7 +791,8 @@ export function makeTexture(name, baseHex, level = 0) {
   }
   // Facades: 64 texels are 16 m of wall, one texel is 2 CSS px at zoom 19.
   if (FACADES[name] || VOXEL[name]) {
-    const W = 256 * DPR(), H = (isGroundFloor(name) || VOXEL[name]?.g ? 64 : 128) * DPR();
+    // 20 pixels a metre whatever the screen: finer only costs samples when the map filters it far away.
+    const W = VOXEL[name] ? 256 : 320, H = W / (isGroundFloor(name) || VOXEL[name]?.g ? 4 : 2);
     const data = VOXEL[name] ? voxelFacade(name, W, H, seeded, isNight) : paintFacade(name, base, W, H, seeded, isNight);
     return { image: { width: W, height: H, data }, pixelRatio: W / 128 };
   }
@@ -798,7 +801,7 @@ export function makeTexture(name, baseHex, level = 0) {
   const dpr = DPR();
   const baseCss = GRID_KINDS.has(kind) || STOREY_KINDS.has(kind) ? 2 : 1;
   const shownCss = level ? baseCss : 2; // how big a texel is drawn on screen (at zoom 19 for level 19)
-  const texelCss = level ? PAINT_CSS : 2; // how finely it is painted
+  const texelCss = level ? (STOREY_KINDS.has(kind) ? 5 : PAINT_CSS * dpr) / dpr : 2; // how finely it is painted
   const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
   const W = Math.max(1, Math.round(NW * texelCss * dpr));
   const H = Math.max(1, Math.round(NH * texelCss * dpr));

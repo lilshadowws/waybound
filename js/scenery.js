@@ -15,7 +15,7 @@ import { roadMetres } from './roads.js';
 import earcut from '../vendor/earcut.js';
 
 const EARTH = 40075016.686;
-const MIN_ZOOM = 14.4, PROP_ZOOM = 15.4;
+const MIN_ZOOM = 14.4, PROP_ZOOM = 15.4, ROOF_ZOOM = 15.3;
 const MAX_PROPS = 1100;
 // Buildings are kept in cells of CELL metres. The cells nearest the view get full roofs, shadows and
 // light, up to NEAR_MAX buildings; all others a plain roof in the right colour, which costs little.
@@ -55,6 +55,7 @@ void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing&&n.z<-0.2) n=-n; int s=int
  else if(s==11){ vec2 g=u/1.5; vec2 q=fract(g)-0.5; float r=length(q-0.22*(vec2(h(floor(g)),h(floor(g)+7.0))-0.5)); k=mix(1.0,1.18,(1.0-smoothstep(0.2,0.24,r))*(1.0-smoothstep(0.2,0.7,px))); }
  else if(s==12){ vec2 g=abs(fract(u/1.4)-0.5); float e=smoothstep(0.5-0.05-px/1.4,0.5,max(g.x,g.y)); c=mix(c,c*1.9+0.06,e*(1.0-smoothstep(0.3,1.4,px)*0.7)); L=mix(L,vec3(1.0),0.5); }
  else if(s==13){ float f=1.0-smoothstep(0.05,0.2,px); float r=floor(u.y/0.2); float q=u.x/0.45+0.5*mod(r,2.0); k=mix(1.0,(fract(u.y/0.2)<0.14||fract(q)<0.08?1.22:1.0)*(0.86+0.24*h(vec2(floor(q),r))),f); }
+ else if(s==14){ float f=1.0-smoothstep(0.25,0.8,px); vec2 q=fract(u/1.6)-0.5; float r=length(q); k=mix(1.0,r<0.31?1.13:(length(q-vec2(0.07,-0.09))<0.34?0.72:1.0),f); }
  o=vec4(c*k*L*uFade,uFade); }`;
 // Ground pass. aV: x y (metres), height or kind, colour index; three programs in one by uMode.
 const GVS = `#version 300 es
@@ -193,7 +194,7 @@ export function createScenery(map, getLook) {
     return g;
   }
   // Decides which cells are near and builds what is missing, a few milliseconds at a time.
-  let refining = 0;
+  let refining = 0, spent = 0;
   function refine() {
     if (!R || !O || !world || map.getZoom() < MIN_ZOOM - 0.4) return;
     const c = map.getCenter(), b = (map.getBearing() * Math.PI) / 180, ahead = Math.min(500, (40000 / 2 ** (map.getZoom() - 8)) * (map.getPitch() / 60));
@@ -204,7 +205,7 @@ export function createScenery(map, getLook) {
     for (const [d, q] of all) {
       n += q.items.length;
       const near = d < 1500 && (n <= NEAR_MAX || d < CELL);
-      if (near && !q.near) { if (performance.now() - t0 > 9) { more = true; continue; } q.near = buildNear(R.gl, q); changed = true; }
+      if (near && !q.near) { if (performance.now() - t0 > 9) { more = true; continue; } const t = performance.now(); q.near = buildNear(R.gl, q); spent += performance.now() - t; changed = true; }
       else if (!near && q.near && n > NEAR_MAX * 1.35) { free(q.near); q.near = null; changed = true; }
     }
     if (changed) { roofProps(); map.triggerRepaint(); }
@@ -280,13 +281,14 @@ export function createScenery(map, getLook) {
       gl.uniform1f(P.uFade, Math.min(1, Math.max(0, (z - 14.4) / 0.6)));
       const m = matrix(M, O), see = viewOf(m); gl.uniformMatrix4fv(P.uM, false, m); gl.uniform1f(P.uInst, 0);
       drawn = 0;
+      const full = z >= (getLook() === 'lego' ? 16.7 : ROOF_ZOOM); // further out plain roofs read better and cost less
       const tri = (n) => { gl.drawArrays(gl.TRIANGLES, 0, n); drawn += n / 3; };
       for (const c of chunks.values()) {
         const g = capsGpu(gl, c); let from = -1, to = 0;
         const flush = () => { if (from >= 0 && to > from) { gl.bindVertexArray(g.caps); gl.drawArrays(gl.TRIANGLES, from, to - from); drawn += (to - from) / 3; } from = -1; };
-        for (const q of c.cells) { if (!q.near && q.capN && see(q)) { if (from < 0) from = q.cap0; to = q.cap0 + q.capN; } else flush(); }
+        for (const q of c.cells) { if (!(q.near && full) && q.capN && see(q)) { if (from < 0) from = q.cap0; to = q.cap0 + q.capN; } else flush(); }
         flush();
-        for (const q of c.cells) if (q.near && q.near.n && see(q)) { gl.bindVertexArray(q.near.solid); tri(q.near.n); }
+        for (const q of c.cells) if (full && q.near && q.near.n && see(q)) { gl.bindVertexArray(q.near.solid); tri(q.near.n); }
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
       if (z < PROP_ZOOM) { gl.bindVertexArray(null); return; }
@@ -324,7 +326,7 @@ export function createScenery(map, getLook) {
       const sx = (X(lo + 0.001) - x) / 0.001 / (111320 * Math.cos((la * Math.PI) / 180)), sy = (Y(la + 0.001) - y) / 0.001 / 110540;
       const rings = poly.map((r, i) => { const q = r.slice(0, -1).map(([a, b]) => [X(a), Y(b)]); let s = 0; for (let j = 0, k = q.length - 1; j < q.length; k = j++) s += q[k][0] * q[j][1] - q[j][0] * q[k][1]; return (s > 0) === (i === 0) ? q : q.reverse(); });
       const flat = [], holes = []; rings.forEach((r, i) => { if (i) holes.push(flat.length / 2); for (const p of r) flat.push(p[0], p[1]); });
-      const tris = earcut(flat, holes), mat = made.roof ? matIndex(plainRoof(getLook(), kind, top, h1, h2)) : -1;
+      const tris = earcut(flat, holes), mat = made.roof || getLook() === 'lego' ? matIndex(plainRoof(getLook(), kind, top, h1, h2)) : -1;
       const ck = Math.floor(x / CELL) + ',' + Math.floor(y / CELL); let q = cells.get(ck);
       if (!q) cells.set(ck, (q = { x: (Math.floor(x / CELL) + 0.5) * CELL, y: (Math.floor(y / CELL) + 0.5) * CELL, r: CELL * 0.71, items: [], capN: 0, near: null }));
       for (const r of rings) for (const p of r) q.r = Math.max(q.r, Math.hypot(p[0] - q.x, p[1] - q.y));
@@ -450,6 +452,6 @@ export function createScenery(map, getLook) {
   map.on('style.load', () => { worldKey = ''; refreshWorld(); placed = ''; if (!world) { props = null; } try { attach(); } catch (e) { console.warn('No 3D scenery on this device:', e); } });
   let tick = 0;
   map.on('move', () => { const n = Date.now(); if (n - tick > 700) { tick = n; populate(); } }); // while driving the map never settles
-  const stats = () => { let near = 0, all = 0; for (const c of chunks.values()) for (const q of c.cells) { all += q.items.length; if (q.near) near += q.items.length; } return { chunks: chunks.size, buildings: all, near, tris: Math.round(drawn), props: props ? props.n : 0, busy: !!refining }; };
+  const stats = () => { let near = 0, all = 0; for (const c of chunks.values()) for (const q of c.cells) { all += q.items.length; if (q.near) near += q.items.length; } return { chunks: chunks.size, buildings: all, near, tris: Math.round(drawn), props: props ? props.n : 0, ms: Math.round(spent), busy: !!refining }; };
   return { chunk, drop, populate, stats };
 }

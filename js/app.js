@@ -20,6 +20,7 @@ import * as speedIndex from './speedindex.js';
 import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
+import { loadMapFonts } from './mapfonts.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
 import { LANGS, chooseLang, instruction, instructionThen, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
@@ -163,6 +164,10 @@ new ResizeObserver(() => {
   if (!document.body.classList.contains('searching')) document.documentElement.style.setProperty('--top-h', `${Math.round($('top-stack').getBoundingClientRect().bottom)}px`);
 }).observe($('top-stack'));
 
+// The look's own lettering has to be there before the map draws its first names; without a connection it goes on without.
+const fontsReady = (look) => Promise.race([loadMapFonts(look), new Promise((r) => setTimeout(r, 900))]).catch(() => {});
+await fontsReady(S.look);
+
 const lastView = store.get('view', null);
 const map = new maplibregl.Map({
   container: 'map',
@@ -247,7 +252,8 @@ function applyStyle() {
   setBodyClasses();
   applyHomeIcon();
   placeEl.innerHTML = destinationHtml(S.look); // the destination marker belongs to the look
-  map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false });
+  const wanted = S.look;
+  fontsReady(wanted).then(() => { if (S.look === wanted) map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false }); });
   updateFabs();
   renderLimit(true);
   const bg = S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg;
@@ -1436,7 +1442,7 @@ function startNav(resume = null) {
   const first = () => { if (resume) { warmVoice(); return; } if (route.mode !== 'transit') { warmVoice(); speakStep(nav, route.steps[0], null, 'start'); } };
   if (S.voiceLang === 'auto' && !knownCountry() && S.here) {
     nav.holdVoice = true;
-    Promise.race([countryAt(S.here), new Promise((r) => setTimeout(r, 1500))]).then(() => { nav.holdVoice = false; if (S.nav === nav) first(); });
+    Promise.race([countryAt(S.here), new Promise((r) => setTimeout(r, 900))]).then(() => { nav.holdVoice = false; if (S.nav === nav) first(); });
   } else { refreshVoiceLang(); first(); }
   if (route.mode !== 'transit') offerNaturalVoice();
   if (S.here) navUpdate();

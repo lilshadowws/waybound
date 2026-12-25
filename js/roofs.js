@@ -171,7 +171,7 @@ const CROWN = {
       return;
     }
     cornice(b, top - 0.35, top + 0.05, 0.18, 'trim');
-    parapet(b, top, 0.75, 0.35, h1 < 0.3 ? 'trimb' : 'trim', kind === 'hall' ? 'flatb' : 'flat');
+    parapet(b, top, 0.75, 0.35, h1 < 0.3 ? 'trimb' : 'trim', laFlat(kind, h1));
     if (area > 60) furnish(b, top + 0.12, h2 < 0.35 ? ['solar', 'solar', 'ac'] : ['ac', 'ac', 'vent', 'dish'], Math.min(kind === 'hall' ? 10 : 6, 1 + area / 90));
     if (h2 > 0.82 && area > 160 && top > 9 && b.c && b.inside(b.c)) b.prop('tank', b.c[0], b.c[1], top + 0.12, h1 * 6, 1);
     else if (h2 > 0.68 && area > 200 && b.long.len > 9 && top < 26) { const [x, y] = onEdge(b.long, b.long.len / 2, 1.2); b.prop('roofAd', x, y, top + 0.12, edgeAngle(b.long), 1); }
@@ -264,13 +264,15 @@ function blade(b, e, s, ztop, h, mat) { if (h < 2) return; const [x, y] = onEdge
 export function plainRoof(look, kind, top, h1, h2) {
   switch (look) {
     case 'normal': return top <= 30 && kind !== 'hall' ? (top > 15 ? 'roofb' : 'roof') : 'flat';
-    case 'la': return top <= 9 && kind !== 'hall' && h1 < 0.72 ? (h2 < 0.7 ? 'roof' : 'roofb') : kind === 'hall' ? 'flatb' : 'flat';
+    case 'la': return top <= 9 && kind !== 'hall' && h1 < 0.72 ? (h2 < 0.7 ? 'roof' : 'roofb') : laFlat(kind, h1);
     case 'souls': return top <= 26 && kind !== 'hall' ? (h1 < 0.55 ? 'roof' : h1 < 0.85 ? 'roofb' : 'roofc') : 'flat';
     case 'west': return kind === 'tower' ? 'flat' : h1 < 0.5 ? 'roof' : 'roofb';
     case 'kart': return kind === 'hall' || kind === 'tower' || kind === 'glass' ? 'flat' : ['roof', 'roofb', 'roofc', 'roofd'][Math.floor(h2 * 3.99)];
+    case 'lego': return ['roof', 'roofb', 'roofc', 'roofd', 'flat', 'flatb', 'wall'][Math.floor(h2 * 6.99)];
     default: return 'flat';
   }
 }
+const laFlat = (kind, h1) => (kind === 'hall' ? 'flatb' : h1 < 0.45 ? 'flat' : h1 < 0.75 ? 'flatb' : 'wallb');
 
 export const CROWN_LOOKS = Object.keys(CROWN);
 export function crown(look, b) { CROWN[look](b); }

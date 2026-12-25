@@ -17,8 +17,8 @@ const P = {
   // Race-track lawn: broad mown chequers.
   gstripe(t) { t.sq(0, 0, 64, 1.07); t.sq(64, 64, 64, 1.07); t.sq(64, 0, 64, 0.955); t.sq(0, 64, 64, 0.955); t.blades(240, 4, 0.08); },
   // A forest seen from above: overlapping round crowns, lit from the upper left.
-  gcanopy(t) { t.crowns(46, 9, 17, false); },
-  gpines(t) { t.crowns(70, 6, 11, true); },
+  gcanopy(t) { t.crowns(190, 3.6, 7.5, false); },
+  gpines(t) { t.crowns(210, 2.8, 5.5, true); },
   gsand(t) { t.speck(700, 0.1); t.ripples(9, 0.07, 3.2); },
   gdirt(t) { t.patches(12, 30, 0.08); t.speck(900, 0.14); t.pebbles(34, 0.8, 2, 0.8); },
   gmud(t) { t.patches(14, 26, 0.13); t.speck(700, 0.16); t.pebbles(30, 1, 2.6, 0.75); t.blades(120, 5, 0.2, '#5f6a3a'); },
@@ -28,6 +28,8 @@ const P = {
   gwet(t) { t.speck(700, 0.16); t.grid(64, 0.3, 1); t.patches(8, 26, 0.16, '#7a5cff'); t.patches(5, 20, 0.12, '#00c8e8'); },
   gpanel(t) { t.speck(260, 0.08); t.grid(32, 0.28, 1); t.grid(128, 0.4, 2); },
   gfield(t) { for (let y = 0; y < N; y += 8) { t.bar(0, y, N, 3.4, 0.9); t.bar(0, y + 3.4, N, 1.4, 1.08); } t.speck(500, 0.1); },
+  // Paved ground seen from far away, where single stones would look like boulders.
+  gplain(t) { t.speck(420, 0.05); t.patches(8, 30, 0.04); },
   gclay(t) { t.speck(500, 0.06); t.grid(64, 0.06, 2); },
   // Old map paper: fibres, stains, fine speckle.
   gpaper(t) { t.patches(9, 40, 0.05, '#8a6a3a'); t.speck(520, 0.07); t.fibres(60, 0.08); },
