@@ -19,6 +19,27 @@ It opens in a **block look** inspired by blocky voxel games (grass, water and pl
 | Rally pace notes | ✅ A rally co-driver for ordinary roads (Settings → Rally pace notes, the 🏁 switch on the route list, or the 🏁 button / ▲ panel while navigating). See [Rally pace notes](#rally-pace-notes) below. |
 | 8. Friends by username, see where they are, parties with a shared destination | ✅ Sign in with Google (Apple optional, email as backup), pick a username, add friends by username, see them live on the map with their trails, start a party at a destination, invite by code or link, and route everyone there. Needs a one-time Firebase setup (below). |
 
+## Navigation on phones
+
+The logic lives in `js/nav/` (no DOM, tested in `tests/nav.test.mjs`); `js/app.js` ties it to the screen.
+
+| Part | What it does |
+|---|---|
+| `gps.js` | Drops repeated, old, coarse and impossible fixes, blends the rest with the expected movement, and carries you along the route for up to 2 minutes or 4 km when GPS drops at speed (tunnels). A chip on the left says when the position is weak or estimated. An estimate never triggers arrival or a new route. |
+| `match.js` | Finds your place on the route by distance, direction of travel and where you just were. Leaving the route, or driving against it, asks for a new route that starts the way you are heading; without a connection it retries with growing pauses and at once when the connection returns. |
+| `guide.js` | Announces turns by time, not fixed distance (at 130 km/h about 2 km, 550 m and 160 m ahead), joins two quick turns ("turn right, then turn left") and skips plain street name changes. Remaining time comes from the router's time per step. |
+| `trip.js` | Keeps the running trip on the phone. After a refresh or crash it carries on by itself when it ran within the last 20 minutes, and asks up to 12 hours later. |
+| `power.js` | Screen lock, the healing GPS watch, frugal GPS after 3 minutes at rest, and the battery saver (Settings, Battery and background). |
+| `alerts.js` | Over-limit warning (off, flash, sound, voice; from +0, +5 or +10 km/h) and average speed in section control (from OpenStreetMap enforcement relations). |
+
+**Background.** iPhone, Android and Firefox stop GPS and scripts of a web page that is not on screen or when the phone is locked. No web app can navigate or share a location from there; that needs a native app. Waybound keeps the trip, can post a "Navigation is paused" notification, is right again with the first fix after you return, and can hand the destination to Google Maps or Apple Maps. Home-screen apps can keep the screen on from iOS 18.4; before that, set Auto-Lock to Never while driving.
+
+**Sound.** 🔊 all, 🔔 alerts only, 🔇 muted. Friends in voice chat get quieter while a direction or warning is spoken (`js/audiomix.js`).
+
+**Cameras.** The OpenStreetMap `direction` tag is the way a camera looks, not the way you drive, so it only rules out cameras across your road. Where an enforcement relation gives the direction of travel, the opposite direction stays quiet.
+
+**Tests.** `for f in tests/*.test.mjs; do node $f; done`, and `node tests/browser/nav.mjs` drives the real app in Chromium (Playwright) through a tunnel, a wrong turn without a connection, a refresh, the background, bad GPS and a phone without wake lock.
+
 ## Stack
 
 - **Web app (PWA)**: plain HTML, CSS and JavaScript modules, no build step. Hosted on GitHub Pages and installable on iPhone via Share → Add to Home Screen.
@@ -50,7 +71,11 @@ js/smoothart.js       smooth painted textures for Brick Town, Wild West and Kart
 js/brickgrid.js       Brick Town's shared stud grid and brick mosaic (texture and 3D studs line up)
 js/locmark.js         the 3D "you are here" marker, one design per look, with a heading glow
 js/themes.js          the game-inspired looks: palettes, walls, labels, menu groups (Game worlds, then Classic)
-js/previews.js        the little scene drawn on each menu tile
+js/previews.js        a drawn picture of each look, for when its still is not there (offline)
+js/stills.js          real pictures of each look at a place in your part of the world (stills/), and which one you see
+js/icons.js           the app's own icons, turn arrows (roundabouts with the real exit) and lane arrows
+js/saved.js           home, work, starred and recent places, on this phone only
+js/sheetdrag.js       dragging the bottom panel by its handle
 js/limits.js          speed limit of the road you are on: merges the sources below
 js/limitrules.js      reading OSM maxspeed tags (zones, country defaults, conditional limits)
 js/speedindex.js      static speed index (official limits, and OSM for Austria and Germany), offline too

@@ -9,7 +9,7 @@ on:
   workflow_call:
   workflow_dispatch:
   push:
-    branches-ignore: [main]
+    branches: ['claude/project-thread-18zsf2']
     paths: ['tools/speed-index/**', 'js/limitsources.js', '.github/workflows/limits.yml']
 
 permissions:

@@ -4,7 +4,11 @@ import { buildStyle, imageFromId, imageIds, palette } from './style.js';
 import { search, reverse } from './search.js';
 import * as poi from './poi.js';
 import { category as poiCategory } from './poicats.js';
-import { MODES, planAll, planOne, planVia, stepArrow, stepText, legIcon } from './routing.js';
+import { MODES, planAll, planOne, planVia, stepText } from './routing.js';
+import { icon, kindIcon, modeIcon, vehicleIcon, turnIcon, lanesHtml } from './icons.js';
+import { createSaved } from './saved.js';
+import { makeDraggable } from './sheetdrag.js';
+import { placeFor, stillUrl } from './stills.js';
 import {
   distance, bearing, nearestOnLine, cumulative, fmtDistance, fmtDuration, fmtClock, fmtAgo, sunAltitude, escapeHtml,
 } from './geo.js';
@@ -19,13 +23,19 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
-import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
+import { LANGS, chooseLang, instruction, instructionThen, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
 import { createSpeaker } from './speaker.js';
 import { createNeural } from './neural/engine.js';
-import { createMixer } from './audiomix.js';
+import { createMixer, chimeSamples, CHIME } from './audiomix.js';
 import { voicesOf, familyOf, TAG_OF } from './neural/catalog.js';
 import { createSystemVoice } from './systemvoice.js';
 import { createProgress, advance, stepAt } from './progress.js';
+import { GpsFilter, Coaster, signalState } from './nav/gps.js';
+import { nearestBetween, indexAt, pointAt, matchRoute, OffRoute, Backoff } from './nav/match.js';
+import { realSteps, stepStarts, marksFor, dueMark, secondsLeft } from './nav/guide.js';
+import { createTripStore } from './nav/trip.js';
+import { createScreenLock, createSaver, createWatcher, frameGap } from './nav/power.js';
+import { OverSpeed, SectionControl } from './nav/alerts.js';
 import { countryAt, knownCountry } from './region.js';
 import { Glide, CameraEase } from './glide.js';
 import { routeColours } from './routecolors.js';
@@ -45,7 +55,7 @@ import { tr, uiLang, setUiLang, UI_LANGS, collectPage, translatePage, decimal } 
 const $ = (id) => document.getElementById(id);
 const store = {
   get: (k, d) => { try { const v = localStorage.getItem('wb.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set: (k, v) => localStorage.setItem('wb.' + k, JSON.stringify(v)),
+  set: (k, v) => { try { localStorage.setItem('wb.' + k, JSON.stringify(v)); } catch { /* storage full or blocked: the setting lasts until you close the app */ } },
 };
 
 // ---------------------------------------------------------------------------
@@ -57,7 +67,19 @@ const S = {
   theme: 'day',                              // effective theme
   buildings3d: store.get('buildings3d', true),
   imperial: store.get('imperial', false),
-  voice: store.get('voice', true),
+  sound: store.get('sound', store.get('voice', true) ? 'all' : 'alerts'), // 'all', 'alerts' (warnings only) or 'mute'
+  voice: true,        // anything may be spoken at all (follows `sound`)
+  brief: store.get('brief', false),       // fewer directions: no early announcement
+  loudVoice: store.get('loudVoice', true), // directions made to carry over music and voice chat
+  alertSound: store.get('alertSound', store.get('voice', true) ? 'both' : 'chime'), // 'both', 'chime' or 'none'
+  alertLead: store.get('alertLead', 'normal'), // how early traps are announced: 'early', 'normal' or 'late'
+  alertTypes: { police: true, mobile: true, camera: true, ...store.get('alertTypes', {}) },
+  shareAlerts: store.get('shareAlerts', true), // exchange reported traps with your party
+  overSpeed: store.get('overSpeed', 'flash'),  // over the limit: 'off', 'flash', 'chime' or 'voice'
+  overBy: store.get('overBy', 5),              // ... from this many km/h above it (chime and voice)
+  sectionOn: store.get('sectionOn', true),     // average speed in section control
+  saver: store.get('saver', 'auto'),           // battery saver: 'auto', 'on' or 'off'
+  bgNotify: store.get('bgNotify', false),      // notification when the browser pauses navigation
   voiceLang: store.get('voiceLang', 'auto'), // 'auto' (by country) or a language id from voice.js
   uiLang: store.get('uiLang', 'en'),         // the app's own text: 'en', 'de' or 'auto' (the phone's language), see i18n.js
   autoStart: store.get('autoStart', true), // start the fastest route by itself after 15 s while driving
@@ -89,9 +111,12 @@ const S = {
   panel: null,        // which sheet is open
 };
 
+S.voice = S.sound !== 'mute';
 setUiLang(S.uiLang);
+document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon, el.id === 'nav-more' ? 26 : 24); });
 collectPage();
 translatePage();
+const saved = createSaved();
 
 // ---------------------------------------------------------------------------
 // Map
@@ -133,6 +158,11 @@ fitScreen();
 ['resize', 'orientationchange', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => { fitScreen(); setTimeout(fitScreen, 300); }));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) fitScreen(); });
 paintPage();
+
+// The round buttons start below whatever stands at the top (search bar, turn banner, party bar).
+new ResizeObserver(() => {
+  if (!document.body.classList.contains('searching')) document.documentElement.style.setProperty('--top-h', `${Math.round($('top-stack').getBoundingClientRect().bottom)}px`);
+}).observe($('top-stack'));
 
 const lastView = store.get('view', null);
 const map = new maplibregl.Map({
@@ -234,67 +264,63 @@ setInterval(refreshTheme, 60000);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme);
 
 function updateFabs() {
-  const look = $('btn-look');
-  look.querySelector('.fab-label').textContent = LOOKS[S.look].short;
-  look.querySelector('.fab-icon').textContent = LOOKS[S.look].icon;
-  document.querySelectorAll('#look-menu [data-look]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.look === S.look)));
-  const th = $('btn-theme');
-  th.querySelector('.fab-icon').textContent = S.themeMode === 'auto' ? '◐' : S.themeMode === 'day' ? '☀' : '☾';
-  th.querySelector('.fab-label').textContent = tr(S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night');
+  $('btn-look').querySelector('.fab-label').textContent = LOOKS[S.look].name;
+  paintLookThumb();
+  const th = $('btn-theme'), name = tr(S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night');
+  th.querySelector('.fab-icon').innerHTML = icon(S.themeMode === 'auto' ? 'auto' : S.themeMode === 'day' ? 'sun' : 'moon');
+  th.setAttribute('aria-label', `${tr('Day or night theme')}: ${name}`);
   $('speed-unit').textContent = S.imperial ? 'mph' : 'km/h';
 }
+// A picture of a look: the still from your part of the world; where there is none (offline, or a new look) a drawn one.
+const herePlace = () => placeFor({ country: knownCountry(), pos: S.here, language: navigator.language });
+function drawnPreview(look) {
+  const c = document.createElement('canvas');
+  drawPreview(c, look, S.theme);
+  return c.toDataURL();
+}
+function paintStill(img, look) {
+  const url = stillUrl(herePlace(), look, S.theme);
+  if (img.dataset.still === url) return;
+  img.dataset.still = url;
+  img.onerror = () => { img.onerror = null; img.src = drawnPreview(look); };
+  img.src = url;
+}
+const paintLookThumb = () => paintStill($('look-thumb'), S.look);
 setBodyClasses();
 updateFabs();
 limits.setup({ enabled: () => S.limitsOn || S.drive }); // drive mode also needs the roads, to centre the cursor
 
-// Map style menu: grouped preview tiles (Game worlds, then Classic). The previews
-// are drawn when the menu opens, in the current day or night colours.
-const lookMenu = $('look-menu');
-const fillLookMenu = () => { lookMenu.innerHTML = LOOK_GROUPS.map((g) => `
-  <div class="lm-title">${tr(g.title)}</div>
-  <div class="lm-grid">${g.looks.map((id) => `
-    <button role="menuitemradio" data-look="${id}" title="${escapeHtml(tr(LOOKS[id].blurb))}" aria-label="${escapeHtml(LOOKS[id].name)}">
-      <canvas></canvas><span>${escapeHtml(LOOKS[id].name)}</span>
-    </button>`).join('')}
-  </div>`).join(''); };
-fillLookMenu();
-let previewKey = '';
-function drawPreviews() {
-  const key = S.theme;
-  if (key === previewKey) return;
-  previewKey = key;
-  lookMenu.querySelectorAll('[data-look]').forEach((b) => drawPreview(b.querySelector('canvas'), b.dataset.look, S.theme));
-}
-function setLookMenu(open) {
-  if (open) drawPreviews();
-  lookMenu.classList.toggle('hidden', !open);
-  $('btn-look').parentElement.classList.toggle('menu-open', open);
-  $('btn-look').setAttribute('aria-expanded', String(open));
-  if (open) lookMenu.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' });
-}
-$('btn-look').onclick = (e) => {
-  e.stopPropagation();
+// Map style gallery: a picture of every look at a place near you, in day or night.
+function openLooks() {
   store.set('lookHintSeen', true);
-  setLookMenu(lookMenu.classList.contains('hidden'));
-};
-lookMenu.onclick = (e) => {
-  e.stopPropagation();
-  const b = e.target.closest('[data-look]');
-  if (!b) return;
-  setLookMenu(false);
-  if (b.dataset.look === S.look) return;
-  S.look = b.dataset.look;
-  store.set('look', S.look);
-  applyStyle();
-};
-document.addEventListener('click', () => setLookMenu(false));
-map.on('movestart', (e) => { if (e.originalEvent) setLookMenu(false); }); // not for the follow camera moving by itself
-updateFabs();
-$('btn-theme').onclick = () => {
-  S.themeMode = { auto: 'day', day: 'night', night: 'auto' }[S.themeMode];
-  store.set('themeMode', S.themeMode);
+  const place = herePlace();
+  openSheet('looks', `<h2>${tr('Map style')}</h2>
+    <div class="look-head"><span class="sub">${escapeHtml(tr(place.name))}</span>
+      <div class="seg" role="radiogroup" aria-label="${tr('Theme')}">${['auto', 'day', 'night'].map((m) => `<button role="radio" aria-checked="${S.themeMode === m}" data-lktheme="${m}" class="${S.themeMode === m ? 'on' : ''}">${tr(m[0].toUpperCase() + m.slice(1))}</button>`).join('')}</div></div>
+    ${LOOK_GROUPS.map((g) => `<div class="lm-title">${tr(g.title)}</div>
+    <div class="lm-grid" role="radiogroup" aria-label="${tr(g.title)}">${g.looks.map((id) => `
+      <button class="look-card" role="radio" aria-checked="${id === S.look}" data-look="${id}" title="${escapeHtml(tr(LOOKS[id].blurb))}"><img alt="" loading="lazy" decoding="async">
+        <span class="lc-text"><b>${escapeHtml(LOOKS[id].name)}</b></span><span class="lc-on">${icon('check', 18)}</span></button>`).join('')}
+    </div>`).join('')}`, true);
+  const cards = document.querySelectorAll('.look-card');
+  cards.forEach((b) => {
+    paintStill(b.querySelector('img'), b.dataset.look);
+    b.onclick = () => {
+      if (b.dataset.look !== S.look) { S.look = b.dataset.look; store.set('look', S.look); applyStyle(); }
+      closeSheet();
+    };
+  });
+  document.querySelectorAll('[data-lktheme]').forEach((b) => { b.onclick = () => { setThemeMode(b.dataset.lktheme); const y = $('sheet').scrollTop; openLooks(); $('sheet').scrollTop = y; }; });
+}
+$('btn-look').onclick = () => (S.panel === 'looks' ? closeSheet() : openLooks());
+function setThemeMode(m) {
+  S.themeMode = m;
+  store.set('themeMode', m);
   S.theme = effectiveTheme();
   applyStyle();
+}
+$('btn-theme').onclick = () => {
+  setThemeMode({ auto: 'day', day: 'night', night: 'auto' }[S.themeMode]);
   toast(S.themeMode === 'auto' ? tr('Auto theme (follows sunset at your location): {theme}', { theme: tr(S.theme) }) : tr(S.themeMode === 'day' ? 'Day theme' : 'Night theme'));
 };
 
@@ -358,7 +384,7 @@ function toast(msg, action, ms = 3200) {
 // Until the look button has been used once, say where it is at each start.
 if (!store.get('lookHintSeen', false)) {
   map.once('load', () => setTimeout(() => {
-    if (!store.get('lookHintSeen', false)) toast(tr('You can change the map\'s appearance with the button at the top right.'), null, 6000);
+    if (!store.get('lookHintSeen', false)) toast(tr('Pick a map style with the picture button on the right.'), { label: tr('Show'), run: () => openLooks() }, 4000);
   }, 3500));
 }
 
@@ -376,11 +402,57 @@ let meAdded = false;
 let prevFix = null;
 let firstFix = true;
 
-function onPosition(pos) {
+// Every fix of the phone comes in here and is cleaned first (nav/gps.js); the rest of the app only sees the result.
+const gps = new GpsFilter();
+const coaster = new Coaster();
+let lastFixAt = 0, lastMoveAt = Date.now(), restAt = null;
+function onFix(raw) {
+  const { pos } = gps.push(raw);
+  if (!pos) return;
+  lastFixAt = Date.now();
+  // The estimate of a tunnel ends with the first real fix, even when it had run ahead of you.
+  if (coaster.active && S.nav) S.nav.progress.at = 0;
+  onPosition(pos, raw);
+  if (S.speed > 1 || !restAt || distance(restAt, S.here) > Math.max(60, pos.coords.accuracy * 1.5)) { lastMoveAt = lastFixAt; restAt = S.here; }
+  const n = S.nav;
+  if (n && n.mode === 'car' && !n.off && n.progress.at) coaster.fix(n.progress.along, S.speed || 0, lastFixAt); else coaster.stop();
+  paintSignal();
+}
+// Once a second: no signal at speed (a tunnel) moves you on along the route at the speed you had.
+function coast(now = Date.now()) {
+  const n = S.nav, along = n && !document.hidden ? coaster.tick(now) : null;
+  if (along === null) return false;
+  if (along > n.total - 60) { coaster.stop(); return false; } // arriving is never guessed
+  const at = pointAt(n.geometry, n.cum, along);
+  S.speed = coaster.from.speed; S.course = at.course; S.here = at.pos;
+  S.pos = { timestamp: now, estimated: true, coords: { longitude: at.pos[0], latitude: at.pos[1], accuracy: 60 + (now - coaster.from.at) / 1000 * 3, speed: S.speed, heading: at.course, altitude: null, altitudeAccuracy: null } };
+  glide.fix(at.pos, S.speed, at.course, performance.now() / 1000);
+  advance(n.progress, along, now, S.speed);
+  renderSpeed();
+  navUpdate(true);
+  hazards.check({ here: S.here, course: S.course, speed: S.speed, nav: S.nav });
+  return true;
+}
+// A small note when the position is not to be trusted. Nothing shows while all is well.
+const chips = document.createElement('div');
+chips.className = 'nav-chips';
+chips.innerHTML = '<div id="gps-chip" class="nav-chip hidden" role="status"></div><div id="sec-chip" class="nav-chip hidden" aria-live="off"></div>';
+document.body.appendChild(chips);
+function paintSignal() {
+  const el = $('gps-chip');
+  const busy = S.nav || S.drive;
+  const state = signalState({ accuracy: S.pos ? S.pos.coords.accuracy : null, sinceFix: Date.now() - lastFixAt, speed: S.speed || 0 });
+  const text = !busy ? '' : S.pos && S.pos.estimated ? tr('No GPS: position estimated')
+    : state === 'none' ? tr('Looking for GPS…') : state === 'lost' ? tr('GPS signal lost') : state === 'weak' ? tr('Weak GPS signal') : '';
+  el.classList.toggle('hidden', !text);
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function onPosition(pos, raw = pos) {
   const { longitude, latitude, speed, heading, accuracy } = pos.coords;
   const here = [longitude, latitude];
   // Speed: filtered and smoothed (see speed.js).
-  S.speed = speedTracker.update(pos);
+  S.speed = speedTracker.update(raw);
   // Direction of travel: device heading when moving, else from real movement
   // (more than the GPS error), never from jitter while standing still.
   if (Number.isFinite(heading) && S.speed > 1.5) S.course = heading;
@@ -390,6 +462,7 @@ function onPosition(pos) {
   const lim = limits.update(here, S.course, S.speed);
   S.limit = S.limitsOn ? lim : null;
   renderSpeed();
+  speedAlerts(lim);
 
   glide.fix(here, S.speed, S.course, performance.now() / 1000);
   if (!meAdded) { meMarker.setLngLat(here); meMarker.addTo(map); meAdded = true; }
@@ -399,6 +472,7 @@ function onPosition(pos) {
 
   if (firstFix) {
     firstFix = false;
+    countryAt(here).then(paintLookThumb); // the pictures of the looks come from your part of the world
     refreshTheme();
     if (!lastView || S.follow) { map.jumpTo({ center: here, zoom: 15 }); }
   }
@@ -418,6 +492,27 @@ function renderSpeed() {
   renderLimit();
 }
 
+// Too fast (Settings, Alerts) and the average speed in section control.
+const overSpeed = new OverSpeed(), section = new SectionControl();
+function speedAlerts(lim) {
+  const now = Date.now(), kmh = (S.speed || 0) * 3.6;
+  if (S.overSpeed === 'chime' || S.overSpeed === 'voice') {
+    const sure = !!lim && !lim.implied && lim.source !== 'advisory' && lim.source !== 'nearby';
+    if (overSpeed.update({ kmh, limit: lim ? lim.kmh : null, tolerance: S.overBy, sure }, now)) {
+      if (S.overSpeed === 'voice') speakAlert('over', `over:${now}`); else beepSoft();
+    }
+  } else overSpeed.reset();
+  const el = $('sec-chip');
+  const z = S.alerts && S.sectionOn ? section.update(hazards.sections(), S.here, S.speed, now) : (section.reset(), null);
+  el.classList.toggle('hidden', !z);
+  if (z) {
+    const u = (x) => Math.round(x * (S.imperial ? 0.621371 : 1));
+    el.textContent = `Ø ${u(z.average)}${z.limit ? ' / ' + u(z.limit) : ''} ${S.imperial ? 'mph' : 'km/h'} · ${fmtDistance(z.left, S.imperial)}`;
+    el.classList.toggle('over', !!z.limit && z.average > z.limit + 1);
+    el.title = tr('Average speed in section control');
+  }
+}
+
 // The limit meter left of the speed circle: fills bottom to top as you approach
 // the limit, and flashes twice (silently) when you go over it.
 let limitKey = '', limitOver = false;
@@ -429,7 +524,7 @@ function renderLimit(force) {
   const show = S.limitsOn && !!S.pos;
   document.body.classList.toggle('has-limit', show);
   box.classList.toggle('hidden', !show);
-  if (!show) { limitOver = false; return; }
+  if (!show) { limitOver = false; document.body.classList.remove('speeding'); return; }
   const kmh = (S.speed || 0) * 3.6;
   const frac = lim ? Math.min(1, (kmh / lim) * LIMIT_MARK) : 0;
   box.classList.toggle('nodata', !lim);
@@ -440,6 +535,7 @@ function renderLimit(force) {
     const { w } = drawMeter(bar, S.look, frac);
     document.documentElement.style.setProperty('--lb-w', w + 'px');
   }
+  document.body.classList.toggle('speeding', !!lim && S.limit.source !== 'advisory' && kmh > lim + 2);
   const num = lim ? String(S.imperial ? Math.round(lim * 0.621371) : Math.round(lim)) : '–';
   if ($('limit-num').textContent !== num) $('limit-num').textContent = num;
   $('limit-num').classList.toggle('implied', !!(lim && S.limit.implied));
@@ -447,7 +543,7 @@ function renderLimit(force) {
   if ($('limit-src').textContent !== src) $('limit-src').textContent = src;
   if (!lim) { limitOver = false; return; }
   if (S.limit.source === 'advisory') { limitOver = false; return; } // a recommendation: no flash
-  if (!limitOver && kmh > lim + 2) { limitOver = true; flashLimit(); }
+  if (!limitOver && kmh > lim + 2) { limitOver = true; if (S.overSpeed !== 'off') flashLimit(); }
   else if (limitOver && kmh <= lim) limitOver = false;
 }
 function flashLimit() {
@@ -465,9 +561,16 @@ new ResizeObserver(() => renderLimit(true)).observe($('limit-bar'));
 const speedTracker = new SpeedTracker();
 // When fixes stop arriving (standing still, tunnel), ease the display to 0.
 setInterval(() => {
-  const before = S.speed;
-  S.speed = speedTracker.tick();
-  if (S.speed !== before) renderSpeed();
+  if (document.hidden) return;
+  if (!coast()) {
+    const before = S.speed;
+    S.speed = speedTracker.tick();
+    if (S.speed !== before) renderSpeed();
+  }
+  watcher.tick(S.speed > 4);
+  screenLock.check();
+  if (S.nav && S.nav.lost) reroute(S.nav);
+  paintSignal();
   driveWatch();
   recenterWatch();
 }, 1000);
@@ -479,17 +582,24 @@ $('speed').onclick = () => {
   if (S.nav) navUpdate();
 };
 
-let watchId = null;
+// Precise GPS while you navigate, drive, follow yourself or move; the frugal mode once you have rested for three
+// minutes. The first sign of movement brings GPS back.
+const watcher = createWatcher({
+  onFix,
+  precise: () => !!S.nav || S.drive || S.follow || !!social.state.party || Date.now() - lastMoveAt < 180000,
+  onError: (err) => {
+    if (err.code === err.PERMISSION_DENIED) toast(tr('Location is blocked. Allow it in your browser settings to see your speed and route from here.'));
+    paintSignal();
+  },
+});
 function startGeolocation() {
   if (!('geolocation' in navigator)) { toast(tr('Location is not available on this device')); return; }
-  if (watchId !== null) return;
-  watchId = navigator.geolocation.watchPosition(onPosition, (err) => {
-    if (err.code === err.PERMISSION_DENIED) {
-      toast(tr('Location is blocked. Allow it in your browser settings to see your speed and route from here.'));
-      watchId = null;
-    }
-  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  watcher.start();
 }
+// Allowed later in the browser's settings: carry on without a reload.
+try {
+  navigator.permissions.query({ name: 'geolocation' }).then((p) => { p.onchange = () => { if (p.state === 'granted') startGeolocation(); }; }).catch(() => {});
+} catch { /* old browser */ }
 
 // Back to the follow camera: navigation or drive mode view again.
 function recenter() {
@@ -540,12 +650,14 @@ function recenterWatch(now = Date.now()) {
 // Smooth movement: every frame the marker and the follow camera glide to where
 // you should be by now, so the picture moves steadily between GPS fixes.
 // ---------------------------------------------------------------------------
-let camGoal = null, camActive = false, lastFrame = 0, locFrame = 0;
+let camGoal = null, camActive = false, lastFrame = 0, locFrame = 0, lively = 0, lastCam = '';
 const snapOff = [0, 0]; // how far the cursor is drawn from the GPS position to sit in the middle of the road
 // The middle of the road at a position: the planned route while navigating, else the road matched from OpenStreetMap.
 function roadCentre(p, course) {
   if (S.nav && S.nav.geometry && !S.nav.off) {
-    const n = nearestOnLine(S.nav.geometry, S.nav.cum, p);
+    // only the stretch around you: the whole of a long route is too much work for every frame
+    const { cum, progress } = S.nav;
+    const n = nearestBetween(S.nav.geometry, cum, p, indexAt(cum, progress.along - 150), indexAt(cum, progress.along + 400) + 1);
     if (n.dist <= 30) {
       const a = S.nav.geometry[n.index], b = S.nav.geometry[n.index + 1];
       return [a[0] + (b[0] - a[0]) * n.t, a[1] + (b[1] - a[1]) * n.t];
@@ -567,6 +679,10 @@ function fingerDown() {
 }
 function followFrame(ts) {
   requestAnimationFrame(followFrame);
+  // Standing still or saving battery: fewer pictures.
+  if (S.speed > 0.5 || map.isMoving()) lively = ts;
+  const pause = frameGap({ moving: ts - lively < 2500, driving: !!S.nav || S.drive, saver: saver.active });
+  if (pause && ts - lastFrame * 1000 < pause - 4) return;
   const t = ts / 1000, dt = lastFrame ? Math.min(t - lastFrame, 0.25) : 0;
   lastFrame = t;
   if (!meAdded || document.hidden) return;
@@ -587,7 +703,7 @@ function followFrame(ts) {
 
   const navCam = S.nav ? !S.nav.free : S.drive && !S.driveFree;
   const driveLike = navCam && camGoal;
-  if (map.isMoving() || fingerDown()) { camActive = false; return; } // someone else (a fly-to, the user) has the camera
+  if (map.isMoving() || fingerDown()) { camActive = false; lastCam = ''; return; } // someone else (a fly-to, the user) has the camera
   if (driveLike) {
     if (!camActive) {
       camEase.seed({ bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), top: map.getPadding().top });
@@ -595,12 +711,23 @@ function followFrame(ts) {
     }
     camEase.setTarget(camGoal);
     const c = camEase.step(dt);
-    map.jumpTo({ center: pos, bearing: c.bearing, pitch: c.pitch, zoom: c.zoom, padding: { top: c.top, bottom: 0, left: 0, right: 0 } });
+    // The map is drawn again only when the view really changed (about 10 cm, a quarter of a pixel when closest).
+    const key = `${pos[0].toFixed(6)},${pos[1].toFixed(6)},${c.bearing.toFixed(1)},${c.pitch.toFixed(1)},${c.zoom.toFixed(3)},${Math.round(c.top)}`;
+    if (key !== lastCam) { lastCam = key; map.jumpTo({ center: pos, bearing: c.bearing, pitch: c.pitch, zoom: c.zoom, padding: { top: c.top, bottom: 0, left: 0, right: 0 } }); }
   } else {
     camActive = false;
-    if (S.follow && !S.nav && !S.drive) map.jumpTo({ center: g.pos });
+    const key = `${g.pos[0].toFixed(6)},${g.pos[1].toFixed(6)}`;
+    if (S.follow && !S.nav && !S.drive && key !== lastCam) { lastCam = key; map.jumpTo({ center: g.pos }); }
   }
 }
+// Battery saver: the map in single resolution and fewer frames (iPhones do not tell a page their battery level,
+// so there it is a switch).
+const PIXELS = Math.min(2, window.devicePixelRatio || 1);
+const saver = createSaver({
+  setting: () => S.saver,
+  onChange: (on) => { try { map.setPixelRatio(on ? 1 : PIXELS); } catch { /* keep the sharper map */ } if (on && S.saver === 'auto') toast(tr('Battery low: battery saver is on')); },
+});
+saver.update();
 requestAnimationFrame(followFrame);
 
 // ---------------------------------------------------------------------------
@@ -721,10 +848,11 @@ document.addEventListener('pointerdown', (e) => {
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
+// Result icons by OpenStreetMap kind; other kinds keep the emoji of the catalogue (js/poicats.js) or get a pin.
 const KIND_ICON = {
-  city: '🏙', town: '🏘', village: '🏡', suburb: '🏘', street: '🛣', address: '🏠', restaurant: '🍽', cafe: '☕',
-  bar: '🍺', pub: '🍺', fast_food: '🍔', supermarket: '🛒', fuel: '⛽', parking: '🅿', hospital: '🏥', pharmacy: '💊',
-  school: '🏫', university: '🎓', park: '🌳', station: '🚉', bus_stop: '🚏', hotel: '🏨', museum: '🏛', cinema: '🎬',
+  house: 'home', address: 'home', street: 'directions', restaurant: 'restaurant', fast_food: 'restaurant', cafe: 'cafe', supermarket: 'supermarket',
+  fuel: 'fuel', charging_station: 'charging', parking: 'parking', hospital: 'pharmacy', pharmacy: 'pharmacy', station: 'transit', bus_stop: 'bus', hotel: 'hotel',
+  atm: 'atm', bank: 'atm', toilets: 'toilets', aerodrome: 'plane',
 };
 let searchTimer = null;
 let lastResults = [];
@@ -733,17 +861,65 @@ const q = $('q');
 // Kinds of places offered as one-tap searches (js/poicats.js has the full list and its words).
 const QUICK_KINDS = ['fuel', 'charging', 'parking', 'supermarket', 'restaurant', 'cafe', 'pharmacy', 'atm', 'toilets', 'hotel'];
 const ROUTE_KINDS = ['fuel', 'charging', 'rest_area', 'parking', 'toilets', 'restaurant', 'cafe', 'supermarket'];
-const kindChips = (ids, attr) => `<div class="poi-chips">${ids.map((id) => { const c = poiCategory(id); return `<button type="button" class="poi-chip" ${attr}="${id}">${c.icon} ${escapeHtml(tr(c.label))}</button>`; }).join('')}</div>`;
+const kindChips = (ids, attr) => `<div class="poi-chips">${ids.map((id) => { const c = poiCategory(id); return `<button type="button" class="poi-chip" ${attr}="${id}">${kindIcon(id, c.icon)} ${escapeHtml(tr(c.label))}</button>`; }).join('')}</div>`;
 
+// Searching has its own state: on a phone the list takes the whole screen, and the magnifier becomes "back".
+function setSearching(on) {
+  document.body.classList.toggle('searching', on);
+  $('q-back').innerHTML = icon(on ? 'back' : 'search');
+  if (!on) { $('results').classList.add('hidden'); q.blur(); }
+}
+function searchKind(id) {
+  q.value = tr(poiCategory(id).label);
+  $('q-clear').classList.remove('hidden');
+  setSearching(true);
+  runSearch();
+}
+const placeRow = (p, ic, title, sub) => {
+  const li = document.createElement('li');
+  const d = p && S.here ? ` · ${fmtDistance(distance(S.here, p.coord), S.imperial)}` : '';
+  li.innerHTML = `<span class="r-icon">${ic}</span><div><div class="r-title">${escapeHtml(title)}</div><div class="r-sub">${escapeHtml(sub)}${d}</div></div>`;
+  return li;
+};
+// The empty search: home and work, starred and recent places, and the kinds of places.
 function showQuickKinds() {
   const ul = $('results');
-  ul.innerHTML = `<li class="r-chips">${kindChips(QUICK_KINDS, 'data-kind')}</li>`;
+  ul.innerHTML = '';
+  const head = (text) => { const li = document.createElement('li'); li.className = 'r-head'; li.innerHTML = `<span>${escapeHtml(text)}</span>`; ul.appendChild(li); return li; };
+  for (const [role, label] of [['home', 'Home'], ['work', 'Work']]) {
+    const p = saved[role];
+    const li = placeRow(p, icon(role, 22), tr(label), p ? p.title : tr('Set address'));
+    li.onclick = () => {
+      if (p) { choosePlace(p); return; }
+      S.assign = role; // the next place picked from the list becomes home or work
+      q.placeholder = tr(role === 'home' ? 'Search your home address' : 'Search your work address');
+      q.focus();
+    };
+    ul.appendChild(li);
+  }
+  head(tr('Places nearby'));
+  ul.insertAdjacentHTML('beforeend', `<li class="r-chips">${kindChips(QUICK_KINDS, 'data-kind')}</li>`);
   ul.querySelectorAll('[data-kind]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault(); // keep the keyboard state while tapping
-    b.onclick = () => { q.value = tr(poiCategory(b.dataset.kind).label); $('q-clear').classList.remove('hidden'); runSearch(); };
+    b.onclick = () => searchKind(b.dataset.kind);
   });
+  const stars = saved.stars(), recent = saved.recent().filter((p) => !saved.roleOf(p));
+  if (stars.length) head(tr('Saved places'));
+  for (const p of stars) { const li = placeRow(p, icon('starred', 20), p.title, p.subtitle); li.onclick = () => choosePlace(p); ul.appendChild(li); }
+  if (recent.length) {
+    const h = head(tr('Recent'));
+    h.insertAdjacentHTML('beforeend', `<button type="button">${tr('Clear')}</button>`);
+    h.querySelector('button').onclick = () => { saved.clearRecent(); showQuickKinds(); };
+  }
+  for (const p of recent) { const li = placeRow(p, icon('clock', 20), p.title, p.subtitle); li.onclick = () => choosePlace(p); ul.appendChild(li); }
   ul.classList.remove('hidden');
 }
+// The same kinds as a row of buttons on the map.
+function paintQuick() {
+  $('quick').innerHTML = QUICK_KINDS.map((id) => `<button type="button" data-kind="${id}">${kindIcon(id, poiCategory(id).icon)}${escapeHtml(tr(poiCategory(id).label))}</button>`).join('');
+  $('quick').querySelectorAll('[data-kind]').forEach((b) => { b.onclick = () => searchKind(b.dataset.kind); });
+}
+paintQuick();
 
 q.addEventListener('input', () => {
   $('q-clear').classList.toggle('hidden', !q.value);
@@ -752,6 +928,7 @@ q.addEventListener('input', () => {
   searchTimer = setTimeout(runSearch, 250);
 });
 q.addEventListener('focus', () => {
+  setSearching(true);
   if (lastResults.length && q.value) $('results').classList.remove('hidden');
   else if (!q.value.trim()) showQuickKinds();
 });
@@ -759,8 +936,16 @@ $('search-form').addEventListener('submit', (e) => {
   e.preventDefault();
   if (lastResults[0]) choosePlace(lastResults[0]); else runSearch();
 });
-$('q-clear').onclick = () => { q.value = ''; $('q-clear').classList.add('hidden'); $('results').classList.add('hidden'); q.focus(); };
-map.on('click', () => { $('results').classList.add('hidden'); q.blur(); });
+$('q-clear').onclick = () => { q.value = ''; lastResults = []; $('q-clear').classList.add('hidden'); q.focus(); showQuickKinds(); };
+const emptySearch = () => { q.value = ''; lastResults = []; $('q-clear').classList.add('hidden'); };
+function leaveSearch() { S.assign = null; q.placeholder = tr('Search places and addresses'); setSearching(false); }
+$('q-back').onclick = () => { if (document.body.classList.contains('searching')) leaveSearch(); else q.focus(); };
+map.on('click', leaveSearch);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (document.body.classList.contains('searching')) leaveSearch();
+  else if (S.panel) $('sheet-close').click();
+});
 
 async function runSearch() {
   const text = q.value.trim();
@@ -787,17 +972,15 @@ async function runSearch() {
 }
 
 function resultIcon(r) {
-  return r.icon || KIND_ICON[r.kind?.replace(/ /g, '_')] || '📍';
+  const own = KIND_ICON[r.kind?.replace(/ /g, '_')];
+  return own ? icon(own, 20) : r.icon ? escapeHtml(r.icon) : icon('pin', 20);
 }
 function renderResults(list, loading = '') {
   const ul = $('results');
   ul.innerHTML = loading ? `<li class="r-empty r-loading">${escapeHtml(loading)}</li>` : list.length ? '' : `<li class="r-empty">${tr('No places found')}</li>`;
   if (!loading && list.some((r) => r.offline)) ul.insertAdjacentHTML('beforeend', `<li class="r-empty r-note">${tr('Offline: places stored on this phone')}</li>`);
   list.forEach((r) => {
-    const li = document.createElement('li');
-    const d = S.here ? ` · ${fmtDistance(distance(S.here, r.coord), S.imperial)}` : '';
-    li.innerHTML = `<span class="r-icon">${resultIcon(r)}</span>
-      <div><div class="r-title">${escapeHtml(r.title)}</div><div class="r-sub">${escapeHtml(r.subtitle)}${d}</div></div>`;
+    const li = placeRow(r, resultIcon(r), r.title, r.subtitle);
     li.onclick = () => choosePlace(r);
     ul.appendChild(li);
   });
@@ -808,7 +991,7 @@ function renderResults(list, loading = '') {
 async function showRouteKind(id) {
   const n = S.nav, c = poiCategory(id);
   if (!n || !c) return;
-  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2><div class="sub">${tr('Looking along the next 80 km…')}</div>`);
+  openSheet('route-poi', `<h2>${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2><div class="sub">${tr('Looking along the next 80 km…')}</div>`);
   let found;
   try {
     found = await poi.alongRoute(id, n, S.here);
@@ -820,10 +1003,10 @@ async function showRouteKind(id) {
   const rows = found.pois.map((p, i) => {
     const d = poi.describe(p);
     const where = p.ahead != null ? tr('{d} ahead', { d: fmtDistance(p.ahead, S.imperial) }) + (p.offRoute > 150 ? `, ${tr('{d} off the route', { d: fmtDistance(p.offRoute, S.imperial) })}` : '') : S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, [p.lon, p.lat]), S.imperial) }) : '';
-    return `<li data-i="${i}"><span class="r-icon">${d.icon || '📍'}</span><div><div class="r-title">${escapeHtml(d.title)}</div><div class="r-sub">${escapeHtml([where, d.subtitle].filter(Boolean).join(' · '))}</div></div></li>`;
+    return `<li data-i="${i}"><span class="r-icon">${kindIcon(id, d.icon)}</span><div><div class="r-title">${escapeHtml(d.title)}</div><div class="r-sub">${escapeHtml([where, d.subtitle].filter(Boolean).join(' · '))}</div></div></li>`;
   }).join('');
   const note = found.nearbyOnly && found.pois.length ? tr('None right on the route; the nearest to you.') : found.offline ? tr('No connection: showing what is stored on this phone.') : '';
-  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2>
+  openSheet('route-poi', `<h2>${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2>
     ${note ? `<div class="sub">${escapeHtml(note)}</div>` : ''}
     ${rows ? `<ul class="results route-poi">${rows}</ul>` : `<div class="sub">${tr(found.offline ? 'Nothing found in the next 80 km (offline).' : 'Nothing found in the next 80 km.')}</div>`}`);
   document.querySelectorAll('.route-poi [data-i]').forEach((li) => {
@@ -843,8 +1026,12 @@ placeEl.innerHTML = destinationHtml(S.look);
 const placeMarker = new maplibregl.Marker({ element: placeEl, anchor: 'bottom' });
 
 function choosePlace(place, { fly = true } = {}) {
-  $('results').classList.add('hidden');
-  q.blur();
+  if (S.assign) {
+    saved.set(S.assign, place);
+    toast(tr(S.assign === 'home' ? 'Saved as home' : 'Saved as work'));
+    q.value = ''; $('q-clear').classList.add('hidden');
+  }
+  leaveSearch();
   S.place = place;
   placeMarker.setLngLat(place.coord).addTo(map);
   if (fly) {
@@ -863,16 +1050,27 @@ function showPlaceSheet() {
   const d = S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, p.coord), S.imperial) }) : '';
   const signedIn = social.state.profile;
   const party = social.state.party;
+  const role = saved.roleOf(p);
   openSheet('place', `
     <h2>${escapeHtml(p.title)}</h2>
     <div class="sub">${escapeHtml([p.kind && tr(p.kind), p.subtitle].filter(Boolean).join(' · '))}</div>
     ${d ? `<div class="sub">${d}</div>` : ''}
-    ${placeInfoHtml(p.info)}
     <div class="row">
-      <button class="btn primary" id="pl-go">${tr('Directions')}</button>
-      ${signedIn ? `<button class="btn" id="pl-party">${tr(party ? 'Set as party destination' : 'Start a party here')}</button>` : ''}
-      <button class="btn" id="pl-share">${tr('Share')}</button>
-    </div>`);
+      <button class="btn primary" id="pl-go">${icon('directions', 20)}${tr('Directions')}</button>
+      ${signedIn ? `<button class="btn" id="pl-party">${icon('flag', 20)}${tr(party ? 'Set as party destination' : 'Start a party here')}</button>` : ''}
+      <button class="btn" id="pl-save" aria-expanded="false">${icon(role ? 'starred' : 'star', 20)}${tr(role ? 'Saved' : 'Save')}</button>
+      <button class="btn" id="pl-share">${icon('share', 20)}${tr('Share')}</button>
+    </div>
+    <div class="row hidden" id="pl-roles">${[['home', 'home', 'Home'], ['work', 'work', 'Work'], ['star', 'star', 'Favourite']].map(([r, ic, l]) => `<button class="btn small${role === r ? ' primary' : ''}" data-role="${r}" aria-pressed="${role === r}">${icon(ic, 18)}${tr(l)}</button>`).join('')}</div>
+    ${placeInfoHtml(p.info)}`);
+  $('pl-save').onclick = () => { const hid = $('pl-roles').classList.toggle('hidden'); $('pl-save').setAttribute('aria-expanded', String(!hid)); };
+  document.querySelectorAll('[data-role]').forEach((b) => {
+    b.onclick = () => {
+      const r = b.dataset.role;
+      if (r === 'star') saved.toggleStar(p); else saved.set(r, role === r ? null : p);
+      showPlaceSheet();
+    };
+  });
   $('pl-go').onclick = () => directions();
   if ($('pl-party')) $('pl-party').onclick = () => partyHere();
   $('pl-share').onclick = () => {
@@ -888,10 +1086,10 @@ function placeInfoHtml(info) {
   const web = /^https?:\/\//i.test(info.web || '') ? info.web : info.web ? `https://${info.web}` : '';
   const phone = (info.phone || '').split(';')[0].trim();
   const bits = [];
-  if (info.hours) bits.push(`<div class="sub">🕒 ${escapeHtml(info.hours.replace(/;\s*/g, '; '))}</div>`);
-  if (phone) bits.push(`<div class="sub">📞 <a href="tel:${escapeHtml(phone.replace(/[^\d+]/g, ''))}">${escapeHtml(phone)}</a></div>`);
-  if (web) bits.push(`<div class="sub">🌐 <a href="${escapeHtml(web)}" target="_blank" rel="noopener">${escapeHtml(web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></div>`);
-  return bits.join('');
+  if (info.hours) bits.push(`<li>${icon('clock', 22)}<span>${escapeHtml(info.hours.replace(/;\s*/g, '; '))}</span></li>`);
+  if (phone) bits.push(`<li>${icon('phone', 22)}<a href="tel:${escapeHtml(phone.replace(/[^\d+]/g, ''))}">${escapeHtml(phone)}</a></li>`);
+  if (web) bits.push(`<li>${icon('globe', 22)}<a href="${escapeHtml(web)}" target="_blank" rel="noopener">${escapeHtml(web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></li>`);
+  return bits.length ? `<ul class="place-info">${bits.join('')}</ul>` : '';
 }
 
 // Tap a labelled place on the map, or long-press anywhere.
@@ -927,21 +1125,28 @@ map.on('touchstart', (e) => {
 // Sheet
 // ---------------------------------------------------------------------------
 function openSheet(kind, html, big = false) {
-  S.panel = kind;
+  const fresh = S.panel !== kind || $('sheet').classList.contains('hidden');
+  if (fresh) $('sheet').classList.remove('tall');
   $('sheet').classList.toggle('big', big);
+  S.panel = kind;
   $('sheet-body').innerHTML = html;
   $('sheet').classList.remove('hidden');
+  if (fresh) $('sheet').scrollTop = 0;
+  document.body.classList.add('sheet-open');
 }
 function closeSheet() {
   S.panel = null;
   $('sheet').classList.add('hidden');
+  document.body.classList.remove('sheet-open');
 }
 $('sheet-close').onclick = () => {
   if (S.panel === 'builder') builder.cancel(false);
   if (S.panel === 'routes' || S.panel === 'place') clearRoute();
-  if (S.panel === 'place' || S.panel === 'routes') placeMarker.remove();
+  if (S.panel === 'place' || S.panel === 'routes') { placeMarker.remove(); emptySearch(); }
   closeSheet();
 };
+
+makeDraggable($('sheet'), $('sheet-grip'), { onClose: () => $('sheet-close').click() });
 
 // ---------------------------------------------------------------------------
 // Directions: every mode at once, fastest first
@@ -951,6 +1156,7 @@ const MODE_ORDER = ['car', 'transit', 'bike', 'foot'];
 function directions(dest = S.place) {
   if (!dest) return;
   S.place = dest;
+  saved.visit(dest);
   warmVoice(); // load the natural voice while the routes are being chosen, so the first sentence is ready
   let from = S.here;
   if (!from) {
@@ -1026,9 +1232,10 @@ function routeSub(r) {
       `<span class="chip" style="${l.color ? `background:${l.color};color:${l.textColor || '#fff'}` : ''}">${escapeHtml(l.label)}</span>`).join('');
     return `${fmtClock(r.start)} → ${fmtClock(r.end)} · ${r.transfers === 1 ? tr('1 change') : tr('{n} changes', { n: r.transfers })}<div class="chips">${chips}</div>`;
   }
-  return `${fmtDistance(r.distance, S.imperial)}${r.summary ? ' · ' + escapeHtml(tr('via {road}', { road: r.summary })) : ''}`;
+  return `${fmtDistance(r.distance, S.imperial)} · ${tr('arrive {time}', { time: fmtClock(new Date(Date.now() + r.duration * 1000)) })}${r.summary ? ' · ' + escapeHtml(tr('via {road}', { road: r.summary })) : ''}`;
 }
 
+const stepsHtml = (steps) => steps.map((st, i) => `<li><span class="s-arrow">${turnIcon(st, steps[i + 1], 28)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('');
 const stopsText = (n) => (n === 1 ? tr('1 stop') : tr('{n} stops', { n }));
 function activeMode() { return (S.selected && S.selected.mode) || S.tabOnly || fastestMode() || 'car'; }
 function tabTime(m) {
@@ -1045,12 +1252,12 @@ function legsHtml(route, activeIndex = -1) {
     const now = activeIndex === i ? ' now' : '';
     if (walk) {
       const steps = l.walk && l.walk.steps && l.walk.steps.length
-        ? `<ol class="walk-steps">${l.walk.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>` : '';
-      return `<li class="leg${now}" style="border-color:${color}"><b>🚶 ${tr('Walk')} ${l.distance ? fmtDistance(l.distance, S.imperial) + ' · ' : ''}${fmtDuration(l.duration)}</b>${tr('to {place}', { place: escapeHtml(l.to) })}${steps}</li>`;
+        ? `<ol class="walk-steps">${stepsHtml(l.walk.steps)}</ol>` : '';
+      return `<li class="leg${now}" style="border-color:${color}"><b>${icon('walk', 20)} ${tr('Walk')} ${l.distance ? fmtDistance(l.distance, S.imperial) + ' · ' : ''}${fmtDuration(l.duration)}</b>${tr('to {place}', { place: escapeHtml(l.to) })}${steps}</li>`;
     }
     const chip = `<span class="chip" style="${l.color ? `background:${l.color};color:${l.textColor || '#fff'}` : ''}">${escapeHtml(l.label)}</span>`;
     return `<li class="leg${now}" style="border-color:${color}">
-      <b>${legIcon(l.mode)} ${chip} ${l.headsign ? '→ ' + escapeHtml(l.headsign) : ''}</b>
+      <b>${vehicleIcon(l.mode, 20)} ${chip} ${l.headsign ? '→ ' + escapeHtml(l.headsign) : ''}</b>
       <div class="leg-row"><span>${fmtClock(l.start)}</span><span>${tr('Board at')} <b class="inl">${escapeHtml(l.from)}</b>${l.fromTrack ? ` · ${tr('platform {n}', { n: escapeHtml(l.fromTrack) })}` : ''}</span></div>
       <div class="leg-row dim"><span></span><span>${l.stops ? stopsText(l.stops) + ' · ' : ''}${fmtDuration(l.duration)}${l.agency ? ' · ' + escapeHtml(l.agency) : ''}</span></div>
       <div class="leg-row"><span>${fmtClock(l.end)}</span><span>${tr('Get off at')} <b class="inl">${escapeHtml(l.to)}</b>${l.toTrack ? ` · ${tr('platform {n}', { n: escapeHtml(l.toTrack) })}` : ''}</span></div></li>`;
@@ -1077,27 +1284,26 @@ function renderRoutes() {
   const fastest = fastestMode();
   const active = activeMode();
   const tabs = MODE_ORDER.map((m) => `<button class="tab ${m === active ? 'on' : ''}" role="tab" aria-selected="${m === active}" data-tab="${m}">
-      <span class="t-icon">${MODES[m].icon}</span><span class="t-time">${tabTime(m)}</span><span class="t-label">${tr(MODES[m].label)}</span></button>`).join('');
+      ${modeIcon(m, 24)}<span class="t-time">${tabTime(m)}</span><span class="t-label">${tr(MODES[m].label)}</span></button>`).join('');
   const res = S.results[active];
-  const icon = MODES[active].icon;
   let items;
-  if (res === 'loading') items = `<div class="route loading"><span class="m-icon">${icon}</span><div><div class="m-time">…</div><div class="m-sub">${tr('{mode}: finding routes', { mode: tr(MODES[active].label) })}</div></div></div>`;
-  else if (!Array.isArray(res)) items = `<div class="route failed"><span class="m-icon">${icon}</span><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || tr('Not available'))}</div></div></div>`;
+  if (res === 'loading') items = `<div class="route loading"><div><div class="m-time">…</div><div class="m-sub">${tr('{mode}: finding routes', { mode: tr(MODES[active].label) })}</div></div></div>`;
+  else if (!Array.isArray(res)) items = `<div class="route failed"><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || tr('Not available'))}</div></div></div>`;
   else items = res.slice(0, active === 'transit' ? 4 : 3).map((r, i) => {
     const sel = S.selected && S.selected.mode === active && S.selected.alternative === i;
     const tag = active === fastest && i === 0 ? `<span class="m-tag">${tr('Fastest')}</span>` : '';
     return `<button class="route ${sel ? 'selected' : ''}" data-mode="${active}" data-alt="${i}">
-      <span class="m-icon">${icon}</span>
-      <div><div class="m-time">${fmtDuration(r.duration)}${i ? ` <small class="sub">${tr('alt.')}</small>` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
-      <div class="m-side">${tag}<span class="m-go" role="button" tabindex="0" data-go>${tr('Start')}</span></div></button>`;
+      
+      <div><div class="m-time">${fmtDuration(r.duration)}${tag ? ` ${tag}` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
+      <div class="m-side"><span class="m-go" role="button" tabindex="0" data-go>${tr('Start')}</span></div></button>`;
   }).join('');
   const sel = selectedRoute();
   let detail = '';
   if (sel && sel.mode === 'transit') detail = `<h3>${tr('Lines to take')}</h3>${legsHtml(sel)}`;
   else if (sel && sel.mode === 'foot' && sel.steps.length) {
-    detail = `<h3>${tr('Walking directions')}</h3><ol class="walk-steps open">${sel.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
+    detail = `<h3>${tr('Walking directions')}</h3><ol class="walk-steps open">${stepsHtml(sel.steps)}</ol>`;
   }
-  const rallyRow = active === 'car' ? `<div class="setting rally-row"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('rtrally', S.rally, tr('Rally pace notes'))}</div>` : '';
+  const rallyRow = active === 'car' ? `<div class="setting rally-row"><span>${icon('rally', 22)}${tr('Rally pace notes')}</span>${switchBtn('rtrally', S.rally, tr('Rally pace notes'))}</div>` : '';
   openSheet('routes', `
     <h2>${escapeHtml(tr('To {place}', { place: S.place.title }))}</h2>
     <div class="tabs" role="tablist">${tabs}</div>
@@ -1178,31 +1384,34 @@ function clearRoute() {
 // ---------------------------------------------------------------------------
 // Navigation (turn by turn for car, bike, walk; guided overview for transit)
 // ---------------------------------------------------------------------------
-let wakeLock = null;
-async function keepAwake(on) {
-  try {
-    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
-    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
-  } catch { /* not allowed, fine */ }
-}
-document.addEventListener('visibilitychange', () => { if (S.nav && document.visibilityState === 'visible') keepAwake(true); });
+const screenLock = createScreenLock({
+  // Said once a week at most, and after the messages of the start.
+  onUnavailable: () => {
+    if (Date.now() - store.get('lockSaid', 0) < 7 * 86400e3) return;
+    store.set('lockSaid', Date.now());
+    setTimeout(() => { if (S.nav && !screenLock.held) toast(tr('This browser cannot keep the screen on. Set Auto-Lock to Never in your phone settings while you navigate.'), null, 7000); }, 12000);
+  },
+});
+const keepAwake = (on) => screenLock.set(on);
 
 let navKey = '';
 
 let routeSeq = 0;
-function prepareNav(route) {
+function prepareNav(original) {
+  const route = { ...original, steps: realSteps(original.steps || []) };
   const geometry = route.geometry;
   const cum = cumulative(geometry);
   const total = cum[cum.length - 1] || 1;
-  const stepSum = route.steps.reduce((s, st) => s + st.distance, 0) || 1;
-  const k = total / stepSum;
-  const starts = [];
-  let acc = 0;
-  route.steps.forEach((st) => { starts.push(acc); acc += st.distance * k; });
-  return { id: 'r' + (++routeSeq), route, geometry, cum, total, starts, announced: new Set(), progress: createProgress(), step: 0, off: 0, rerouting: false, free: false };
+  const starts = stepStarts(geometry, cum, route.steps);
+  return { id: 'r' + (++routeSeq), route, geometry, cum, total, starts, said: new Map(), progress: createProgress(), step: 0, off: 0, offRoute: new OffRoute(), retry: new Backoff(), rerouting: false, lost: false, free: false };
 }
 
-function startNav() {
+const trips = createTripStore({
+  getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k),
+});
+let tripSavedAt = 0;
+// resume: { along } when a trip carries on after a refresh or crash.
+function startNav(resume = null) {
   const route = selectedRoute();
   if (!route) return;
   cancelAutoStart();
@@ -1210,20 +1419,22 @@ function startNav() {
   S.nav = { ...prepareNav(route), mode: route.mode, dest: S.place, custom: S.pendingCustom || null };
   S.pendingCustom = null;
   if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, S.nav.custom.points);
+  if (resume && resume.along > 0) S.nav.progress.along = resume.along;
+  trips.save(S.nav); tripSavedAt = Date.now();
   rally.reset(); // a new trip: nothing has been read yet
   S.follow = true;
   document.body.classList.add('navigating');
   $('nav-banner').classList.remove('hidden');
   $('nav-footer').classList.remove('hidden');
-  $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
+  paintSound();
   paintRallyButton();
   closeSheet(); // pressing Start closes the route menu for every kind of trip
-  S.navOpen = false; navKey = ''; $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
+  S.navOpen = false; navKey = ''; $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open'); document.body.classList.remove('nav-open');
   if (route.mode === 'transit') loadWalkSteps(route);
   keepAwake(true);
   // The first sentence waits briefly for the country lookup (Automatic voice language), then speaks.
   const nav = S.nav;
-  const first = () => { if (route.mode !== 'transit') { warmVoice(); speakStep(nav, route.steps[0], null, 'start'); } };
+  const first = () => { if (resume) { warmVoice(); return; } if (route.mode !== 'transit') { warmVoice(); speakStep(nav, route.steps[0], null, 'start'); } };
   if (S.voiceLang === 'auto' && !knownCountry() && S.here) {
     nav.holdVoice = true;
     Promise.race([countryAt(S.here), new Promise((r) => setTimeout(r, 1500))]).then(() => { nav.holdVoice = false; if (S.nav === nav) first(); });
@@ -1236,24 +1447,34 @@ function startNav() {
 function endNav(msg) {
   if (S.nav) { const id = S.nav.id; speaker.cancel((q) => q.group === id); } // what is still waiting is no use now; the one speaking finishes
   S.nav = null;
+  trips.clear(); coaster.stop(); closeNotice(); paintSignal();
   rally.reset(); renderPaceStrip();
   if (!S.drive) { camGoal = null; camActive = false; }
   document.body.classList.remove('navigating');
   $('nav-banner').classList.add('hidden');
   $('nav-footer').classList.add('hidden');
-  $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
+  $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open'); document.body.classList.remove('nav-open');
   S.navOpen = false; navKey = '';
   keepAwake(false);
   map.easeTo({ pitch: 0, bearing: 0, duration: 800 });
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   if (msg) toast(msg);
 }
-$('nav-end').onclick = () => { speaker.stop(); endNav(); clearRoute(); placeMarker.remove(); closeSheet(); };
-$('nav-voice').onclick = () => {
-  S.voice = !S.voice; store.set('voice', S.voice);
-  $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
-  if (!S.voice) speaker.stop();
-};
+$('nav-end').onclick = () => { speaker.stop(); endNav(); clearRoute(); placeMarker.remove(); emptySearch(); closeSheet(); };
+// All sound, warnings only, or silence.
+const SOUNDS = ['all', 'alerts', 'mute'];
+const SOUND_ICON = { all: 'volume', alerts: 'bell', mute: 'mute' };
+const SOUND_NAME = { all: () => tr('Directions and alerts'), alerts: () => tr('Alerts only'), mute: () => tr('Muted') };
+function paintSound() { const b = $('nav-voice'); b.innerHTML = icon(SOUND_ICON[S.sound]); b.dataset.sound = S.sound; b.title = SOUND_NAME[S.sound](); }
+function setSound(mode) {
+  S.sound = mode; S.voice = mode !== 'mute';
+  store.set('sound', mode); store.set('voice', S.voice);
+  paintSound();
+  if (mode === 'mute') speaker.stop(); else if (mode === 'alerts') speaker.cancel((q) => q.group !== 'alert', { current: true });
+}
+$('nav-voice').onclick = () => { setSound(SOUNDS[(SOUNDS.indexOf(S.sound) + 1) % SOUNDS.length]); toast(SOUND_NAME[S.sound]()); };
+
+paintSound();
 
 // The language the voice speaks: your pick, or by the country you are in.
 const voiceLang = () => chooseLang(S.voiceLang, knownCountry(), navigator.language);
@@ -1295,23 +1516,31 @@ function say(spec, force = false) {
 }
 const navIs = (nav) => () => !!S.nav && S.nav.id === nav.id;
 // A step, with its distance when announced ahead ("In 300 meters, turn right onto …").
-function speakStep(nav, step, dist, key, mark) {
+function speakStep(nav, step, dist, key, mark, after = null) {
+  if (S.sound !== 'all') return;
   const l = voiceLang();
   const idx = nav.route.steps.indexOf(step);
   say({
-    id: `${nav.id}:${key}`, text: sayable(instruction(step, l, dist, S.imperial)), lang: l,
+    id: `${nav.id}:${key}`, text: stepSentence(step, dist, after), lang: l, loud: S.loudVoice,
     topic: `${nav.id}:${idx}`, group: nav.id, priority: mark === 'last' ? 'urgent' : 'normal',
     isValid: () => navIs(nav)() && nav.step < Math.max(1, idx),
   });
 }
+const stepSentence = (step, dist, after) => sayable(after ? instructionThen(step, after, voiceLang(), dist, S.imperial) : instruction(step, voiceLang(), dist, S.imperial));
 function speakPhrase(key, nav, priority = 'normal') {
+  if (S.sound !== 'all') return;
   const l = voiceLang();
-  say({ id: `${nav ? nav.id : 'x'}:${key}`, text: sayable(phrase(key, l)), lang: l, group: key === 'arrive' ? 'arrive' : nav?.id, priority, isValid: key === 'updated' && nav ? navIs(nav) : undefined });
+  say({ id: `${nav ? nav.id : 'x'}:${key}`, text: sayable(phrase(key, l)), lang: l, loud: S.loudVoice, group: key === 'arrive' ? 'arrive' : nav?.id, priority, isValid: key === 'updated' && nav ? navIs(nav) : undefined });
 }
-// Hazard warnings go next in line, but never cut off a sentence that is being spoken.
-function speakHazard(type) {
+// Warnings go next in line, but never cut off a sentence that is being spoken.
+function speakAlert(key, id) {
   const l = voiceLang();
-  say({ id: `hz:${l}:${type}`, ttl: 15000, loud: true, text: sayable(hazardSpeech(type, l)), lang: l, priority: 'high', maxAge: 8000 });
+  say({ id, ttl: 15000, loud: true, group: 'alert', text: sayable(phrase(key, l)), lang: l, priority: 'high', maxAge: 8000 });
+}
+function speakHazard(type) {
+  if (S.alertSound !== 'both') return;
+  const l = voiceLang();
+  say({ id: `hz:${l}:${type}`, ttl: 15000, loud: true, group: 'alert', text: sayable(hazardSpeech(type, l)), lang: l, priority: 'high', maxAge: 8000 });
 }
 // Get the natural voice ready (loads the model), so the first sentence of a trip is not waiting for it.
 function warmVoice() {
@@ -1339,7 +1568,7 @@ const elevation = createElevation({ onTile: () => rally.tileArrived() });
 const rally = createRally({
   elevation, crests: () => S.rallyCrests,
   speak: (call, ctx) => {
-    if (!S.voice) return;
+    if (S.sound !== 'all') return;
     const l = paceLang();
     const pos = call.notes[0].note.pos;
     // Metres from where you are now to the first corner of the call.
@@ -1360,7 +1589,7 @@ const rally = createRally({
   prefetch: (call) => { if (S.voice) speaker.prefetch({ lang: paceLang(), text: callText(call, paceLang()), loud: true }); },
 });
 const rallyOn = (nav) => !!(S.rally && nav && nav.mode === 'car' && nav.route.mode === 'car');
-const freePaceOn = () => S.rally && S.rallyFree && S.drive && S.voice;
+const freePaceOn = () => S.rally && S.rallyFree && S.drive && S.sound === 'all';
 let paceShown = false;
 
 // Driving without a route: follow the road you are on.
@@ -1446,6 +1675,18 @@ $('nav-rally').onclick = () => {
   if (S.nav && S.here) navUpdate();
 };
 
+// Only touches the page when the picture changes: this runs with every GPS fix.
+function setIcon(el, html) { if (el.wbHtml !== html) { el.wbHtml = html; el.innerHTML = html; } }
+// Under the instruction: the lanes to be in (within a kilometre of the turn) and, when the turn after follows closely, that one too.
+function paintAhead(next, toNext = 0, after = null, gap = Infinity, afterNext = null) {
+  const lanes = next && toNext < 1000 ? lanesHtml(next) : '';
+  setIcon($('nav-lanes'), lanes);
+  $('nav-lanes').classList.toggle('hidden', !lanes);
+  const then = next && after && gap < 300 && next.maneuver?.type !== 'arrive' ? `${escapeHtml(tr('Then'))} ${turnIcon(after, afterNext, 26)} <span>${escapeHtml(after.maneuver?.type === 'arrive' ? tr('your destination') : after.name || after.ref || '')}</span>` : '';
+  setIcon($('nav-then'), then);
+  $('nav-then').classList.toggle('hidden', !then);
+}
+
 // Banner while travelling by public transport: the street-by-street walking steps, or the vehicle to take.
 function transitBanner(n) {
   const route = n.route, now = Date.now();
@@ -1455,6 +1696,7 @@ function transitBanner(n) {
   const next = route.legs[idx + 1];
   const arrow = $('nav-arrow'), dist = $('nav-dist'), instr = $('nav-instr');
   dist.classList.add('long');
+  paintAhead(null);
   if (leg.mode === 'WALK') {
     const then = next ? tr(', then {what} at {time}', { what: next.label || tr('your connection'), time: fmtClock(next.start) }) : '';
     const toGo = leg.toPos ? distance(S.here, leg.toPos) : null;
@@ -1466,19 +1708,19 @@ function transitBanner(n) {
       const st = w.route.steps[i + 1] || w.route.steps[i];
       const toNext = Math.max(0, (w.starts[i + 1] ?? w.total) - near.along);
       const last = st.maneuver.type === 'arrive';
-      arrow.textContent = last ? '🚶' : stepArrow(st);
+      setIcon(arrow, last ? icon('walk', 48) : turnIcon(st, w.route.steps[i + 2], 56));
       dist.textContent = last ? tr('Walk to {place}', { place: leg.to }) : fmtDistance(toNext, S.imperial);
       instr.textContent = last ? tr('{d} to go', { d: fmtDistance(Math.max(toNext, 0), S.imperial) }) + then : stepText(st);
       if (S.navOpen) renderNavSteps(idx, i);
     } else {
-      arrow.textContent = '🚶';
+      setIcon(arrow, icon('walk', 48));
       dist.textContent = tr('Walk to {place}', { place: leg.to });
       instr.textContent = `${toGo !== null ? tr('{d} to go', { d: fmtDistance(toGo, S.imperial) }) : tr('Arrive {time}', { time: fmtClock(leg.end) })}${then}`;
       if (S.navOpen) renderNavSteps(idx, -1);
     }
     return;
   }
-  arrow.textContent = legIcon(leg.mode);
+  setIcon(arrow, vehicleIcon(leg.mode, 48));
   dist.textContent = `${leg.label}${leg.headsign ? ' → ' + leg.headsign : ''}`;
   if (now < leg.start.getTime()) {
     instr.textContent = `${tr('Board at')} ${leg.from}${leg.fromTrack ? ', ' + tr('platform {n}', { n: leg.fromTrack }) : ''} · ${fmtClock(leg.start)}`;
@@ -1486,6 +1728,13 @@ function transitBanner(n) {
     instr.textContent = `${leg.stops ? stopsText(leg.stops) + ' · ' : ''}${tr('Get off at')} ${leg.to}${leg.toTrack ? ', ' + tr('platform {n}', { n: leg.toTrack }) : ''} · ${fmtClock(leg.end)}`;
   }
   if (S.navOpen) renderNavSteps(idx, -1);
+}
+
+// A web app cannot guide you with the screen off; these can, so the destination can go to them.
+function handOver(n) {
+  const [lon, lat] = n.dest.coord;
+  const g = { car: 'driving', bike: 'bicycling', foot: 'walking', transit: 'transit' }[n.mode], a = { car: 'd', bike: 'b', foot: 'w', transit: 'r' }[n.mode];
+  return `<h3>${tr('With the screen off')}</h3><p class="note">${tr('Browsers pause Waybound then. Continue in a maps app instead:')}</p><div class="row"><a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${g}">Google Maps</a><a class="btn small" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${a}">Apple Maps</a></div>`;
 }
 
 // The arrow at the side of the bottom banner opens what is still to come.
@@ -1503,9 +1752,11 @@ function renderNavSteps(i = 0, extra = 0) {
     html = `<h3>${tr('Your trip')}</h3>${legsHtml(n.route, i)}`;
   } else {
     const rest = n.route.steps.slice(i + 1);
-    html = `<h3>${tr('On your route')}</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>${tr('Coming up')}</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
+    html = `<h3>${tr('On your route')}</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>${tr('Coming up')}</h3><ol class="walk-steps open">${stepsHtml(rest)}</ol>`;
   }
-  if (n.mode === 'car') html = `<div class="setting rally-row"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('navrally', S.rally, tr('Rally pace notes'))}</div>${html}`;
+  html = `<div class="nav-tools"><button class="btn small" data-navtool="settings">${icon('settings', 18)}${tr('Settings')}</button><button class="btn small" data-navtool="overview">${icon('route-overview', 18)}${tr('Whole route')}</button></div>${html}`;
+  html += handOver(n);
+  if (n.mode === 'car') html = `<div class="setting rally-row"><span>${icon('rally', 22)}${tr('Rally pace notes')}</span>${switchBtn('navrally', S.rally, tr('Rally pace notes'))}</div>${html}`;
   const keep = box.scrollTop;
   box.innerHTML = html;
   box.scrollTop = keep;
@@ -1514,34 +1765,85 @@ function renderNavSteps(i = 0, extra = 0) {
   if (now && n.mode === 'transit') now.scrollIntoView({ block: 'nearest' });
 }
 $('nav-steps').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-routekind]');
+  const b = e.target.closest('[data-routekind]'), t = e.target.closest('[data-navtool]');
   if (b) showRouteKind(b.dataset.routekind);
+  if (!t) return;
+  $('nav-more').onclick(); // close the panel first
+  if (t.dataset.navtool === 'settings') renderSettings('home');
+  else if (S.nav) { // the whole way that is left; the driving view comes back by itself, or with the locate button
+    S.nav.free = true; lastHandCam = Date.now();
+    $('btn-locate').classList.remove('following');
+    const g = S.nav.geometry, box = new maplibregl.LngLatBounds(S.here || g[0], S.here || g[0]);
+    g.slice(Math.max(0, nearestOnLine(g, S.nav.cum, S.here || g[0]).index)).forEach((c) => box.extend(c));
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // the driving view's own padding would be added
+    const h = window.innerHeight;
+    map.fitBounds(box, { padding: { top: h * 0.26, bottom: h * 0.28, left: h < 480 ? window.innerWidth * 0.5 : 60, right: 80 }, pitch: 0, bearing: 0, maxZoom: 16, duration: 900 });
+  }
 });
 $('nav-more').onclick = () => {
   S.navOpen = !S.navOpen;
   $('nav-more').classList.toggle('open', S.navOpen);
+  $('nav-more').setAttribute('aria-expanded', String(S.navOpen));
+  document.body.classList.toggle('nav-open', S.navOpen);
   $('nav-steps').classList.toggle('hidden', !S.navOpen);
   navKey = '';
   if (S.navOpen) navUpdate();
 };
 
-async function navUpdate() {
+// A new route from where you are, the way you are heading. Tried again with growing pauses while there is no
+// connection; the old route stays on the map meanwhile.
+async function reroute(n) {
+  if (S.nav !== n || n.rerouting || !S.here || !n.retry.ready(Date.now())) return;
+  n.rerouting = true;
+  if (!n.lost) $('nav-instr').textContent = tr('Finding a new route…');
+  const along = n.progress.along;
+  try {
+    const heading = S.speed > 3 && S.course !== null && n.mode === 'car' ? S.course : null;
+    const rest = n.custom ? n.custom.points.filter((p, k) => n.custom.along[k] > along + 30) : [];
+    const routes = rest.length ? [await planVia(n.mode, [S.here, ...rest])] : await planOne(n.mode, S.here, n.dest.coord, { heading });
+    if (S.nav !== n || !n.off) return; // ended, or back on the route meanwhile
+    S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest, free: n.free, holdVoice: n.holdVoice, custom: n.custom ? { ...n.custom, points: rest } : null };
+    if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, rest);
+    speaker.cancel((q) => q.group === n.id); // directions of the old route are no use any more
+    setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(S.nav.route) });
+    setOverlay('wb-alt', EMPTY);
+    trips.save(S.nav);
+    speakPhrase('updated', S.nav);
+    navUpdate();
+  } catch {
+    n.retry.fail(Date.now()); n.lost = true;
+    if (S.nav === n) $('nav-instr').textContent = tr('No connection for a new route. Return to the marked route, or wait: it is tried again by itself.');
+  } finally { n.rerouting = false; }
+}
+window.addEventListener('online', () => { if (S.nav && S.nav.lost) { S.nav.retry.reset(); reroute(S.nav); } });
+
+// estimated: the position is a guess along the route (no signal), so it can neither leave the route nor arrive.
+function navUpdate(estimated = false) {
   const n = S.nav;
   if (!n || !S.here) return;
-  const near = nearestOnLine(n.geometry, n.cum, S.here);
+  const now = Date.now(), transitTrip = n.route.mode === 'transit';
+  const accuracy = S.pos?.coords.accuracy || 10;
+  const since = n.progress.at ? Math.min(60, (now - n.progress.at) / 1000) : 3600;
+  const near = matchRoute(n.geometry, n.cum, S.here, {
+    last: n.progress.at || n.progress.along ? n.progress.along : null, room: 150 + Math.max(S.speed || 0, 8) * since * 1.5,
+    course: S.course, speed: S.speed || 0, accuracy,
+  });
+  const where = estimated === true || transitTrip ? 'on' : n.offRoute.update({ dist: near.dist, turn: near.turn, accuracy, speed: S.speed || 0, mode: n.mode });
+  n.off = n.offRoute.score || n.offRoute.wrong;
+  if (where === 'on' && n.lost) { n.lost = false; n.retry.reset(); }
   // How far along you are only ever grows (GPS noise would otherwise flip the step and repeat announcements).
-  const along = advance(n.progress, near.along, Date.now(), S.speed);
+  const along = where === 'on' && estimated !== true ? advance(n.progress, near.along, now, S.speed) : n.progress.along;
+  const i = transitTrip ? 0 : stepAt(n.starts, along);
   const left = Math.max(0, n.total - along);
-  const frac = left / n.total;
-  const durLeft = n.route.mode === 'transit'
-    ? Math.max(0, (n.route.end - Date.now()) / 1000)
-    : n.route.duration * frac;
+  const durLeft = transitTrip ? Math.max(0, (n.route.end - now) / 1000) : secondsLeft(n.route.steps, n.starts, n.total, i, along, n.route.duration);
+  if (now - tripSavedAt > 5000) { tripSavedAt = now; trips.touch(n); }
 
   $('nav-left').textContent = fmtDistance(left, S.imperial);
   $('nav-time').textContent = fmtDuration(durLeft);
-  $('nav-eta').textContent = fmtClock(new Date(Date.now() + durLeft * 1000));
+  $('nav-eta').textContent = fmtClock(new Date(now + durLeft * 1000));
+  n.left = left; n.secondsLeft = durLeft;
 
-  if (left < 25 || (distance(S.here, n.dest.coord) < 20 && (!n.custom || along > n.total * 0.8))) {
+  if (estimated !== true && accuracy < 100 && (left < 25 || (distance(S.here, n.dest.coord) < 20 && along > n.total * 0.8))) {
     speakPhrase('arrive', n, 'high');
     endNav(tr('You have arrived at {place}', { place: n.dest.title }));
     return;
@@ -1550,7 +1852,7 @@ async function navUpdate() {
   // Camera: heading-up, tilted, you near the bottom of the screen.
   if (!n.free) {
     const ahead = Math.min(n.geometry.length - 1, near.index + 1);
-    const routeBearing = bearing(S.here, n.geometry[ahead]);
+    const routeBearing = near.dist < 40 ? pointAt(n.geometry, n.cum, near.along).course : bearing(S.here, n.geometry[ahead]);
     const heading = S.speed > 2 && S.course !== null ? S.course : routeBearing;
     if (n.route.mode === 'car') driveCamera(heading);
     else {
@@ -1558,38 +1860,21 @@ async function navUpdate() {
     }
   }
 
-  if (n.route.mode === 'transit') { transitBanner(n); return; }
+  if (transitTrip) { transitBanner(n); return; }
 
-  // Off route? Ask for a new route after a few bad fixes.
-  const tolerance = Math.max(40, (S.pos?.coords.accuracy || 0) * 1.5);
-  n.off = near.dist > tolerance ? n.off + 1 : 0;
-  if (n.off >= 3 && !n.rerouting) {
-    n.rerouting = true;
-    $('nav-instr').textContent = tr('Finding a new route…');
-    try {
-      const rest = n.custom ? n.custom.points.filter((p, k) => n.custom.along[k] > along + 30) : [];
-      const routes = rest.length ? [await planVia(n.mode, [S.here, ...rest])] : await planOne(n.mode, S.here, n.dest.coord);
-      if (S.nav === n) {
-        S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest, custom: n.custom ? { ...n.custom, points: rest } : null };
-        if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, rest);
-        speaker.cancel((q) => q.group === n.id); // directions of the old route are no use any more
-        setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(routes[0]) });
-        setOverlay('wb-alt', EMPTY);
-        speakPhrase('updated', S.nav);
-        navUpdate();
-      }
-    } catch {
-      n.rerouting = false; n.off = 0;
-    }
-    return;
-  }
+  if (where === 'off') { reroute(n); return; }
+  if (n.lost) return; // off the route without a connection: the banner says so
 
-  // Next maneuver.
-  const i = stepAt(n.starts, along);
+  // Next maneuver, and the one after it.
   n.step = i;
   const next = n.route.steps[i + 1] || n.route.steps[i];
   const toNext = Math.max(0, (n.starts[i + 1] ?? n.total) - along);
-  $('nav-arrow').textContent = stepArrow(next);
+  n.next = next; n.toNext = toNext; n.after = n.route.steps[i + 2] || null; n.afterGap = n.after ? next.distance : null;
+  // The step after a roundabout's entry only says how to leave it: "then" means the turn after that.
+  const st = n.route.steps, leaving = /^exit (roundabout|rotary)$/.test(st[i + 2]?.maneuver?.type || '');
+  const k = i + (leaving ? 3 : 2);
+  setIcon($('nav-arrow'), turnIcon(next, st[i + 2], 56));
+  paintAhead(next, toNext, st[k], (n.starts[k] ?? Infinity) - (n.starts[i + 1] ?? 0), st[k + 1]);
   $('nav-dist').textContent = fmtDistance(toNext, S.imperial);
   // On the last stretch the sign names where you are going; "You have arrived" comes on arrival (endNav).
   $('nav-instr').textContent = next.maneuver?.type === 'arrive' ? tr('Destination: {place}', { place: n.dest.title }) : stepText(next);
@@ -1604,23 +1889,75 @@ async function navUpdate() {
     if (!S.rallyTurns) return;
   } else if (paceShown) renderPaceStrip();
 
-  const marks = n.mode === 'car' ? [800, 250, 40] : [150, 30];
-  const lastMark = marks[marks.length - 1];
-  const textFor = (m) => sayable(instruction(next, voiceLang(), m === lastMark ? null : m, S.imperial));
-  const arriving = next.maneuver?.type === 'arrive'; // "You have arrived" is said once, on arrival, not at every distance
-  for (const m of marks) {
-    const key = `${i + 1}:${m}`;
-    if (!arriving && toNext <= m && !n.announced.has(key) && !n.holdVoice) {
-      marks.filter((x) => x >= m).forEach((x) => n.announced.add(`${i + 1}:${x}`));
-      speakStep(n, next, m === lastMark ? null : toNext, key, m === lastMark ? 'last' : '');
-      break;
-    }
+  if (n.holdVoice || where !== 'on' || next.maneuver?.type === 'arrive') return; // "You have arrived" is said once, on arrival
+  const marks = marksFor(n.mode, S.speed), last = marks.length - 1;
+  const said = n.said.get(i + 1) ?? -1;
+  // Two turns close together are said in one breath, because there is no time for the second one on its own.
+  const quick = n.after && n.after.maneuver?.type !== 'arrive' && !/^exit /.test(n.after.maneuver?.type || '') && n.afterGap < Math.max(80, (S.speed || 0) * 7) ? n.after : null;
+  const due = dueMark(marks, toNext, said);
+  if (due !== null) {
+    n.said.set(i + 1, due);
+    if (due === 0 && last === 2 && S.brief) return;
+    if (due === last && quick) n.said.set(i + 2, last - 1);
+    speakStep(n, next, due === last ? null : toNext, `${i + 1}:${due}`, due === last ? 'last' : '', due === last ? quick : null);
+  } else if (S.sound === 'all') {
+    // Prepare the audio of the last call while it is still ahead, so it starts the moment it is due.
+    if (said < last && toNext > marks[last] && toNext <= marks[last] + 500) speaker.prefetch({ lang: voiceLang(), loud: S.loudVoice, text: stepSentence(next, null, quick) });
   }
-  // Prepare the audio of the next announcement while it is still ahead, so it starts the moment it is due.
-  if (S.voice && !n.holdVoice && !arriving) {
-    const upcoming = marks.find((m) => !n.announced.has(`${i + 1}:${m}`) && toNext > m && toNext <= m + 500);
-    if (upcoming) speaker.prefetch({ lang: voiceLang(), text: textFor(upcoming) });
-  }
+}
+
+// ---- Background --------------------------------------------------------------------------------
+// Browsers stop GPS and scripts of a page that is not on screen (iPhone, Android and Firefox alike), so a web
+// app cannot navigate from the background. What it can do: keep the trip, say so in a notification, and be right
+// again within a moment of coming back.
+let hiddenAt = 0;
+async function showNotice() {
+  try {
+    if (!S.bgNotify || !S.nav || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker.ready;
+    if (!document.hidden || !S.nav) return;
+    const n = S.nav;
+    await reg.showNotification(tr('Navigation is paused'), {
+      tag: 'wb-nav', icon: 'icons/icon-192.png',
+      body: tr('Tap to go back to the directions to {place}.', { place: n.dest.title }) + (n.next ? ` ${stepText(n.next)}.` : ''),
+    });
+  } catch { /* no notifications here */ }
+}
+async function closeNotice() {
+  try { const reg = await navigator.serviceWorker.getRegistration(); for (const x of await reg.getNotifications({ tag: 'wb-nav' })) x.close(); } catch { /* none */ }
+}
+function leaving() { if (S.nav) trips.touch(S.nav); }
+window.addEventListener('pagehide', leaving);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); leaving(); showNotice(); return; }
+  closeNotice();
+  if (!hiddenAt || Date.now() - hiddenAt < 5000) return;
+  // You may be kilometres further: take the next fix as it comes, wherever it is on the route.
+  gps.reset(); coaster.stop(); pointersDown.clear();
+  if (S.nav) { S.nav.progress.at = 0; S.nav.offRoute.reset(); S.nav.off = 0; S.nav.retry.reset(); $('nav-dist').textContent = ''; $('nav-instr').textContent = tr('Finding your location…'); }
+});
+
+// The trip that was running when the page went away.
+function resumeTrip(trip) {
+  if (S.nav) return;
+  S.place = trip.dest;
+  placeMarker.setLngLat(trip.dest.coord).addTo(map);
+  S.results = { [trip.mode]: [trip.route] };
+  S.selected = { mode: trip.mode, alternative: 0 };
+  S.pendingCustom = trip.custom;
+  drawSelected(false);
+  startNav({ along: trip.along });
+}
+function offerTrip() {
+  const trip = trips.load();
+  if (!trip) return;
+  if (trip.auto) { resumeTrip(trip); toast(tr('Trip to {place} restored. Tap the screen once for sound.', { place: trip.dest.title }), null, 6000); return; }
+  const box = document.createElement('div');
+  box.className = 'resume panel'; box.setAttribute('role', 'dialog');
+  box.innerHTML = `<b>${escapeHtml(tr('Continue to {place}?', { place: trip.dest.title }))}</b><div class="row"><button class="btn primary" data-go>${tr('Continue')}</button><button class="btn" data-no>${tr('End trip')}</button></div>`;
+  box.querySelector('[data-go]').onclick = () => { box.remove(); resumeTrip(trip); };
+  box.querySelector('[data-no]').onclick = () => { box.remove(); trips.clear(); };
+  document.body.appendChild(box);
 }
 
 // ---------------------------------------------------------------------------
@@ -1920,19 +2257,22 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 // ---------------------------------------------------------------------------
 // An iOS-style switch. `value` is the data attribute value the click should set (the opposite of now).
 const switchBtn = (attr, on, label, value = on ? '0' : '1') => `<button class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${escapeHtml(label)}" data-${attr}="${escapeHtml(String(value))}"><i></i></button>`;
+// A row of choices, one of them on.
+const seg = (attr, now, items) => `<div class="seg">${items.map(([v, label]) => `<button data-${attr}="${v}" class="${v === now ? 'on' : ''}" aria-pressed="${v === now}">${escapeHtml(label)}</button>`).join('')}</div>`;
 // Settings are a list of sections; each opens its own page.
 const onOff = (on) => tr(on ? 'on' : 'off');
 const langName = (id) => LANGS.find((l) => l.id === id).name;
 const SETTINGS_PAGES = [
-  { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `${tr('Drive mode')} ${onOff(S.drive)} · ${tr('auto drive')} ${onOff(S.autoDrive)} · ${tr('auto start')} ${onOff(S.autoStart)} · ${tr('pace notes')} ${onOff(S.rally)}` },
-  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${tr(S.voice ? 'On' : 'Off')} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
-  { id: 'language', icon: '🌐', title: 'App language', sub: () => (S.uiLang === 'auto' ? tr('Automatic') + ', ' : '') + UI_LANGS.find((l) => l.id === uiLang()).name },
-  { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${tr(S.themeMode)} · ${S.imperial ? 'mph' : 'km/h'}` },
-  { id: 'rally', icon: '🏁', title: 'Rally pace notes', sub: () => `${tr(S.rally ? 'On' : 'Off')} · ${langName(paceLang())} · ${customRoutes.listRoutes().length === 1 ? tr('1 custom route') : tr('{n} custom routes', { n: customRoutes.listRoutes().length })}` },
-  { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `${tr('Speed limit bar')} ${onOff(S.limitsOn)} · ${tr('trap alerts')} ${onOff(S.alerts)}` },
-  { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? tr('Saved: {km} km', { km: s.radiusKm }) : tr('Nothing saved'); } },
-  { id: 'homescreen', icon: '📱', title: 'Home screen app', sub: () => `${tr('Solid status bar')} ${onOff(S.solidBar)} · ${tr('icon')} ${S.homeIcon === 'match' ? tr('follows the map style') : S.homeIcon === 'default' ? tr('default') : LOOKS[S.homeIcon]?.name}` },
-  { id: 'about', icon: 'ℹ', title: 'About and credits', sub: () => tr('Tips, screen info, credits') },
+  { id: 'driving', icon: 'car', title: 'Driving', sub: () => `${tr('Drive mode')} ${onOff(S.drive)} · ${tr('auto drive')} ${onOff(S.autoDrive)} · ${tr('auto start')} ${onOff(S.autoStart)} · ${tr('pace notes')} ${onOff(S.rally)}` },
+  { id: 'voice', icon: 'volume', title: 'Voice and language', sub: () => `${SOUND_NAME[S.sound]()} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
+  { id: 'language', icon: 'globe', title: 'App language', sub: () => (S.uiLang === 'auto' ? tr('Automatic') + ', ' : '') + UI_LANGS.find((l) => l.id === uiLang()).name },
+  { id: 'map', icon: 'map', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${tr(S.themeMode)} · ${S.imperial ? 'mph' : 'km/h'}` },
+  { id: 'rally', icon: 'rally', title: 'Rally pace notes', sub: () => `${tr(S.rally ? 'On' : 'Off')} · ${langName(paceLang())} · ${customRoutes.listRoutes().length === 1 ? tr('1 custom route') : tr('{n} custom routes', { n: customRoutes.listRoutes().length })}` },
+  { id: 'alerts', icon: 'report', title: 'Alerts and speed limits', sub: () => `${tr('Speed limit bar')} ${onOff(S.limitsOn)} · ${tr('trap alerts')} ${onOff(S.alerts)}` },
+  { id: 'battery', icon: 'battery', title: 'Battery and background', sub: () => `${tr('Battery saver')} ${S.saver === 'auto' ? tr('automatic') : onOff(S.saver === 'on')}` },
+  { id: 'offline', icon: 'download', title: 'Offline map', sub: () => { const s = offline.info(); return s ? tr('Saved: {km} km', { km: s.radiusKm }) : tr('Nothing saved'); } },
+  { id: 'homescreen', icon: 'device', title: 'Home screen app', sub: () => `${tr('Solid status bar')} ${onOff(S.solidBar)} · ${tr('icon')} ${S.homeIcon === 'match' ? tr('follows the map style') : S.homeIcon === 'default' ? tr('default') : LOOKS[S.homeIcon]?.name}` },
+  { id: 'about', icon: 'info', title: 'About and credits', sub: () => tr('Tips, screen info, credits') },
 ];
 
 // One line of a language list. `now` is the current choice.
@@ -1947,10 +2287,14 @@ function settingsPageHtml(page) {
     <p class="note">${tr('When on, drive mode starts by itself once you hold about 15 km/h. When off, it only starts when you switch it on above.')}</p>
     <div class="setting"><span>${tr('Start the fastest route by itself')}</span>${switchBtn('autostart', S.autoStart, tr('Start the fastest route by itself'))}</div>
     <p class="note">${tr('When you ask for directions while driving (drive mode on, or faster than about 15 km/h), the fastest car route starts after 15 seconds. Pick another route, tap Back or close the routes to cancel.')}</p>
-    <div class="setting"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
+    <div class="setting"><span>${icon('rally', 22)}${tr('Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
     <p class="note">${tr('A rally co-driver reads the corners ahead ("left 4 tightens 2, 150") instead of the normal turn directions. The same switch as on the Rally pace notes page, which has more options and your custom routes.')}</p>`;
     case 'voice': return `
-    <div class="setting"><span>${tr('Voice guidance')}</span>${switchBtn('voice', S.voice, tr('Voice guidance'))}</div>
+    <div class="setting"><span>${tr('Sound')}</span>${seg('sound', S.sound, [['all', tr('All')], ['alerts', tr('Alerts only')], ['mute', tr('Muted')]])}</div>
+    <div class="setting"><span>${tr('Fewer directions')}</span>${switchBtn('brief', S.brief, tr('Fewer directions'))}</div>
+    <p class="note">${tr('Leaves out the first, early announcement of each turn.')}</p>
+    <div class="setting"><span>${tr('Louder directions')}</span>${switchBtn('loudvoice', S.loudVoice, tr('Louder directions'))}</div>
+    <p class="note">${tr('Makes downloaded natural voices carry over music and voice chat. Friends in voice chat always get quieter while a direction or warning is spoken.')}</p>
     <h3>${tr('Natural voice')}</h3>
     <div class="setting"><span>${tr('Use natural voices')}</span>${switchBtn('natural', neural.mode === 'natural', tr('Use natural voices'))}</div>
     <p class="note">${tr('Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. In every language the best voice wins: if your phone has a premium, enhanced, Siri or network voice for it, that one speaks; otherwise a downloaded natural voice; until one is downloaded, or if it fails, the phone\'s own voice. You can override this per language below.')}</p>
@@ -1969,7 +2313,7 @@ function settingsPageHtml(page) {
     </div>
     <p class="note">${tr('The menus, settings and the text on the map screen. The spoken directions and the pace notes have their own languages: see "Voice and language" and "Rally pace notes".')}</p>`;
     case 'map': return `
-    <div class="setting"><span>${tr('Map style')}</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
+    <div class="setting"><span>${tr('Map style')}</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)}</button></div>
     <div class="setting"><span>${tr('Theme')}</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${tr(m[0].toUpperCase() + m.slice(1))}</button>`).join('')}</div></div>
     <div class="setting"><span>${tr('3D buildings')}</span>${switchBtn('3d', S.buildings3d, tr('3D buildings'))}</div>
     <div class="setting"><span>${tr('Units')}</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>`;
@@ -1997,11 +2341,26 @@ function settingsPageHtml(page) {
     <p class="note">${tr('Draw your own route by tapping points on the map, or import a GPX track. Driving it calculates the roads through your points again and gives it the same pace notes as any route. Stored on this phone.')}</p>`;
     case 'alerts': return `
     <div class="setting"><span>${tr('Speed limit bar')}</span>${switchBtn('limits', S.limitsOn, tr('Speed limit bar'))}</div>
+    <div class="setting"><span>${tr('When you are too fast')}</span>${seg('overspeed', S.overSpeed, [['off', tr('Off')], ['flash', tr('Flash')], ['chime', tr('Sound')], ['voice', tr('Voice')]])}</div>
+    <div class="setting"><span>${tr('Sound or voice from')}</span>${seg('overby', String(S.overBy), [['0', '+0'], ['5', S.imperial ? '+3' : '+5'], ['10', S.imperial ? '+6' : '+10']])}</div>
+    <p class="note">${tr('Only for limits that are known for certain, after two seconds above them. Guessed limits stay silent.')}</p>
     <div class="setting"><span>${tr('Speed trap alerts')}</span>${switchBtn('alerts', S.alerts, tr('Speed trap alerts'))}</div>
+    ${Object.entries(hazards.TYPES).map(([k, t]) => `<div class="setting"><span>${escapeHtml(tr(t.label))}</span>${switchBtn('alerttype', S.alertTypes[k], tr(t.label), `${k}:${S.alertTypes[k] ? 0 : 1}`)}</div>`).join('')}
+    <div class="setting"><span>${tr('Warn me')}</span>${seg('lead', S.alertLead, [['early', tr('Early')], ['normal', tr('Normal')], ['late', tr('Late')]])}</div>
+    <div class="setting"><span>${tr('Trap alert sound')}</span>${seg('alertsound', S.alertSound, [['both', tr('Chime and voice')], ['chime', tr('Chime')], ['none', tr('None')]])}</div>
+    <div class="setting"><span>${tr('Share reports with my party')}</span>${switchBtn('sharealerts', S.shareAlerts, tr('Share reports with my party'))}</div>
+    <div class="setting"><span>${tr('Average speed in section control')}</span>${switchBtn('section', S.sectionOn, tr('Average speed in section control'))}</div>
     <div class="setting"><span>${tr('Fixed cameras from OpenStreetMap')}</span>${switchBtn('osm', S.osmCams, tr('Fixed cameras from OpenStreetMap'))}</div>
     <p class="note">${tr('The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and from the official speed limits that authorities publish in several countries, which are served with the app and can be saved for offline use. The small label above the number says where it came from: OSM, the name of the official source (such as GIP in Austria), "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.')}</p>
     <p class="note">${tr('Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.')}</p>
 `;
+    case 'battery': return `
+    <div class="setting"><span>${tr('Battery saver')}</span>${seg('saver', S.saver, [['auto', tr('Auto')], ['on', tr('On')], ['off', tr('Off')]])}</div>
+    <p class="note">${tr('Draws the map less sharp and with fewer pictures per second. Directions, alerts and GPS stay the same.')} ${saver.knowsBattery ? tr('Automatic switches it on below 20 % battery.') : tr('This browser does not tell the app your battery level, so Automatic stays off here. Use On when you need it.')}</p>
+    <h3>${tr('In the background')}</h3>
+    <p class="note">${tr('Phone browsers stop GPS, directions and location sharing while Waybound is not on screen or the phone is locked. No web app can get around that. Your trip is kept, and carries on as soon as you come back.')}</p>
+    ${'Notification' in window && 'serviceWorker' in navigator ? `<div class="setting"><span>${tr('Notify me when navigation pauses')}</span>${switchBtn('bgnotify', S.bgNotify && Notification.permission === 'granted', tr('Notify me when navigation pauses'))}</div>` : ''}
+    <p class="note">${tr('For directions with the screen off, open the list of next steps while navigating: it can hand your destination to Google Maps or Apple Maps.')}</p>`;
     case 'offline': return `
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
@@ -2044,7 +2403,7 @@ function changeUiLang(choice) {
   S.uiLang = choice; store.set('uiLang', choice);
   setUiLang(choice);
   translatePage();
-  fillLookMenu(); previewKey = '';
+  paintQuick();
   updateFabs(); renderSpeed(); renderLimit(true);
   navKey = '';
   if (S.nav && S.here) navUpdate();
@@ -2057,17 +2416,17 @@ function renderSettings(page = S.setPage || 'home') {
   const info = SETTINGS_PAGES.find((x) => x.id === page);
   let html;
   if (!info) {
-    html = `<h2>${tr('Settings')}</h2><ul class="set-list">${SETTINGS_PAGES.map((x) => `<li><button class="set-row" data-page="${x.id}"><span class="set-icon">${x.icon}</span><span class="set-text"><b>${tr(x.title)}</b><small>${escapeHtml(x.sub())}</small></span><span class="set-chev">›</span></button></li>`).join('')}</ul>`;
+    html = `<h2>${tr('Settings')}</h2><ul class="set-list">${SETTINGS_PAGES.map((x) => `<li><button class="set-row" data-page="${x.id}"><span class="set-icon">${icon(x.icon, 22)}</span><span class="set-text"><b>${tr(x.title)}</b><small>${escapeHtml(x.sub())}</small></span><span class="set-chev">${icon('next', 20)}</span></button></li>`).join('')}</ul>`;
   } else {
-    html = `<div class="set-head"><button class="btn small" id="set-back" aria-label="${tr('Back to Settings')}">${tr('‹ Settings')}</button></div><h2>${tr(info.title)}</h2>${settingsPageHtml(page)}`;
+    html = `<div class="set-head"><button class="btn small" id="set-back" aria-label="${tr('Back to Settings')}">${icon('back', 20)}${tr('Settings')}</button></div><h2>${tr(info.title)}</h2>${settingsPageHtml(page)}`;
   }
   openSheet('settings', html, true);
   $('sheet').scrollTop = 0;
   document.querySelectorAll('[data-page]').forEach((b) => { b.onclick = () => renderSettings(b.dataset.page); });
   if ($('set-back')) $('set-back').onclick = () => renderSettings('home');
   if (!info) return;
-  if ($('open-looks')) $('open-looks').onclick = (e) => { e.stopPropagation(); setLookMenu(true); };
-  document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
+  if ($('open-looks')) $('open-looks').onclick = () => openLooks();
+  document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { setThemeMode(b.dataset.theme); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });
   document.querySelectorAll('[data-alerts]').forEach((b) => { b.onclick = () => { S.alerts = b.dataset.alerts === '1'; store.set('alerts', S.alerts); if (!S.alerts) hzClear(); renderSettings(); }; });
@@ -2085,7 +2444,24 @@ function renderSettings(page = S.setPage || 'home') {
   document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast(tr('Close and reopen the app to apply.')); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-natural]').forEach((b) => { b.onclick = () => { neural.mode = b.dataset.natural === '1' ? 'natural' : 'system'; renderSettings(); }; });
-  document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
+  // One line per setting: what a tap on it does with the value; the page is drawn again where you were.
+  const pick = (attr, fn) => $('sheet').querySelectorAll(`[data-${attr}]`).forEach((b) => { b.onclick = async () => { await fn(b.dataset[attr]); const y = $('sheet').scrollTop; renderSettings(); $('sheet').scrollTop = y; }; });
+  const keep = (key, value) => { S[key] = value; store.set(key, value); };
+  pick('sound', (v) => setSound(v));
+  pick('brief', (v) => keep('brief', v === '1'));
+  pick('loudvoice', (v) => keep('loudVoice', v === '1'));
+  pick('overspeed', (v) => { keep('overSpeed', v); overSpeed.reset(); });
+  pick('overby', (v) => keep('overBy', Number(v)));
+  pick('alerttype', (v) => { const [k, on] = v.split(':'); keep('alertTypes', { ...S.alertTypes, [k]: on === '1' }); hazards.refresh(); });
+  pick('lead', (v) => keep('alertLead', v));
+  pick('alertsound', (v) => keep('alertSound', v));
+  pick('sharealerts', (v) => { keep('shareAlerts', v === '1'); if (!S.shareAlerts) hazards.forgetShared(); });
+  pick('section', (v) => keep('sectionOn', v === '1'));
+  pick('saver', (v) => { keep('saver', v); saver.update(); });
+  pick('bgnotify', async (v) => {
+    if (v === '1' && await Notification.requestPermission() !== 'granted') { toast(tr('Notifications are blocked for Waybound. Allow them in your phone settings.')); return; }
+    keep('bgNotify', v === '1');
+  });
   if ($('cache-clear')) $('cache-clear').onclick = async () => {
     $('cache-clear').disabled = true; $('cache-clear').textContent = tr('Clearing…');
     try {
@@ -2275,6 +2651,8 @@ $('btn-settings').onclick = () => (S.panel === 'settings' ? closeSheet() : rende
 // ---------------------------------------------------------------------------
 applyHomeIcon();
 startGeolocation();
+// Sources for the route line exist once the style is loaded; setOverlay keeps the data until then.
+setTimeout(offerTrip, 0);
 social.init().catch((err) => { console.warn('Friends unavailable:', err); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -2288,7 +2666,14 @@ window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, sp
 // Speed trap alerts and reports
 // ---------------------------------------------------------------------------
 // A bell chime (audiomix.js), as loud as the phone can play it and mixed over music; the spoken warning follows it, never overlaps it.
-const beep = () => mixer.chime();
+const beep = () => { if (S.alertSound !== 'none' && S.sound !== 'mute') mixer.chime(); };
+// Two short low notes for "too fast", not to be mistaken for a trap.
+let softBeep = null;
+function beepSoft() {
+  if (S.sound === 'mute') return;
+  softBeep = softBeep || chimeSamples(44100, { ...CHIME, notes: [{ f: 440, at: 0 }, { f: 440, at: 0.22 }], length: 0.2, decay: 0.09 });
+  mixer.play(softBeep, 44100);
+}
 
 // The banner lies along the bottom row, over the buttons on the right, with the speed circle on top of it,
 // so the cursor and the road ahead stay free. It closes by itself: the ring around the × runs empty over
@@ -2370,6 +2755,7 @@ function openReport() {
     b.onclick = async () => {
       try {
         await hazards.report(b.dataset.report, S.here, S.speed > 2 ? S.course : null);
+        if (S.shareAlerts && social.sendAlert) social.sendAlert({ type: b.dataset.report, lat: S.here[1], lon: S.here[0], dir: S.speed > 2 ? S.course : null });
         toast(tr('{what} reported. Thanks!', { what: tr(hazards.TYPES[b.dataset.report].label) }));
         closeSheet();
       } catch (e) { toast(e.message); }
@@ -2383,4 +2769,8 @@ hazards.setup(map, {
   look: () => S.look,
   enabled: () => S.alerts,
   osmEnabled: () => S.osmCams && S.alerts,
+  typeEnabled: (type) => S.alertTypes[type] !== false,
+  lead: () => S.alertLead,
 });
+// Reports travel to the people in your party at once, and theirs to you (js/social.js carries them).
+if (social.onAlert) social.onAlert((alert, member) => { if (S.shareAlerts) hazards.receive(alert, member && (member.username || member.name)); });

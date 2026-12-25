@@ -153,6 +153,17 @@ PT.hz = { police: 'Polícia à frente', mobile: 'Radar móvel à frente', camera
 PL.hz = { police: 'Policja z przodu', mobile: 'Mobilny fotoradar z przodu', camera: 'Stały fotoradar z przodu' };
 CS.hz = { police: 'Policie před vámi', mobile: 'Mobilní radar před vámi', camera: 'Stacionární radar před vámi' };
 
+// Joins two turns that come right after each other, and the warning for driving too fast.
+EN.then = 'then'; EN.over = 'You are over the speed limit';
+DE.then = 'dann'; DE.over = 'Sie fahren zu schnell';
+FR.then = 'puis'; FR.over = 'Vous dépassez la limite de vitesse';
+ES.then = 'luego'; ES.over = 'Supera el límite de velocidad';
+IT.then = 'poi'; IT.over = 'Stai superando il limite di velocità';
+NL.then = 'daarna'; NL.over = 'U rijdt te hard';
+PT.then = 'depois'; PT.over = 'Está a exceder o limite de velocidade';
+PL.then = 'następnie'; PL.over = 'Przekraczasz dozwoloną prędkość';
+CS.then = 'poté'; CS.over = 'Překračujete povolenou rychlost';
+
 // id, name shown in the list, BCP 47 tag for the speech engine, and the text table
 export const LANGS = [
   { id: 'en-US', name: 'English (US)', speech: 'en-US', t: EN },
@@ -253,6 +264,12 @@ export function instruction(step, lang, dist, imperial) {
   const t = (byId(lang) || LANGS[0]).t;
   const text = stepSpeech(step, lang);
   return dist == null ? text : fill(t.in, { d: distanceWords(dist, imperial, lang), t: lcfirst(text) });
+}
+
+// "Turn right onto …, then turn left".
+export function instructionThen(step, after, lang, dist, imperial) {
+  const t = (byId(lang) || LANGS[0]).t;
+  return `${instruction(step, lang, dist, imperial)}, ${t.then} ${lcfirst(stepSpeech(after, lang))}`;
 }
 
 // Sentence-final punctuation gives the voice its falling tone and a clean stop.
