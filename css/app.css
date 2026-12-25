@@ -176,6 +176,9 @@ body.block .results .r-icon { border-radius: 0; }
 body.night .report, body.t-souls .report, body.t-cyber .report, body.t-stellar .report { color: #fbbf24; }
 .locate.following { color: var(--accent); }
 .locate.following .ic path { fill: currentColor; }
+/* On the road everything you tap is bigger. */
+body.navigating .corner .fab, body.driving .corner .fab { width: 64px; height: 64px; border-radius: min(var(--radius-btn), 32px); }
+body.navigating .fabs .fab, body.driving .fabs .fab { width: 54px; height: 54px; border-radius: min(var(--radius-btn), 27px); }
 #nav-voice { display: none; }
 body.navigating #nav-voice { display: grid; }
 body.navigating #btn-theme { display: none; }
@@ -449,10 +452,10 @@ body.has-limit .nav-steps { left: calc(128px + var(--lb-w, 22px) + 8px + var(--s
   .fabs .fab { width: 44px; height: 44px; }
   body.navigating #btn-friends { display: none; }
   .corner { gap: 8px; }
-  .corner .fab { width: 50px; height: 50px; }
+  .corner .fab, body.navigating .corner .fab, body.driving .corner .fab { width: 54px; height: 54px; }
 }
 
-@media (max-height: 620px) { body.navigating #btn-look { display: none; } }
+@media (max-height: 620px) { body.navigating #btn-look, body.navigating #btn-friends { display: none; } }
 
 /* ---------- Markers ---------- */
 .me-marker { width: 26px; height: 26px; position: relative; pointer-events: none; --glow: 37, 99, 235; }

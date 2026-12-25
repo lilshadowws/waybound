@@ -164,6 +164,7 @@ new ResizeObserver(() => {
   if (!document.body.classList.contains('searching')) document.documentElement.style.setProperty('--top-h', `${Math.round($('top-stack').getBoundingClientRect().bottom)}px`);
 }).observe($('top-stack'));
 
+const topH = () => Math.round($('top-stack').getBoundingClientRect().bottom);
 const lastView = store.get('view', null);
 const map = new maplibregl.Map({
   container: 'map',
@@ -877,8 +878,8 @@ function searchKind(id) {
 }
 const placeRow = (p, ic, title, sub) => {
   const li = document.createElement('li');
-  const d = p && S.here ? ` · ${fmtDistance(distance(S.here, p.coord), S.imperial)}` : '';
-  li.innerHTML = `<span class="r-icon">${ic}</span><div><div class="r-title">${escapeHtml(title)}</div><div class="r-sub">${escapeHtml(sub)}${d}</div></div>`;
+  const d = p && S.here ? fmtDistance(distance(S.here, p.coord), S.imperial) : '';
+  li.innerHTML = `<span class="r-icon">${ic}</span><div><div class="r-title">${escapeHtml(title)}</div><div class="r-sub">${escapeHtml([sub, d].filter(Boolean).join(' · '))}</div></div>`;
   return li;
 };
 // The empty search: home and work, starred and recent places, and the kinds of places.
@@ -925,6 +926,7 @@ q.addEventListener('input', () => {
   $('q-clear').classList.toggle('hidden', !q.value);
   clearTimeout(searchTimer);
   if (q.value.trim().length < 2) { searchSeq++; if (!q.value.trim()) showQuickKinds(); else $('results').classList.add('hidden'); return; }
+  if ($('results').querySelector('.r-head')) $('results').innerHTML = `<li class="r-empty">${tr('Searching…')}</li>`; // the start list makes way
   searchTimer = setTimeout(runSearch, 250);
 });
 q.addEventListener('focus', () => {
@@ -1050,7 +1052,7 @@ function showPlaceSheet() {
   const d = S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, p.coord), S.imperial) }) : '';
   const signedIn = social.state.profile;
   const party = social.state.party;
-  const role = saved.roleOf(p);
+  const role = saved.roleOf(p), isParking = /^parking$/i.test(p.kind || '');
   openSheet('place', `
     <h2>${escapeHtml(p.title)}</h2>
     <div class="sub">${escapeHtml([p.kind && tr(p.kind), p.subtitle].filter(Boolean).join(' · '))}</div>
@@ -1059,10 +1061,12 @@ function showPlaceSheet() {
       <button class="btn primary" id="pl-go">${icon('directions', 20)}${tr('Directions')}</button>
       ${signedIn ? `<button class="btn" id="pl-party">${icon('flag', 20)}${tr(party ? 'Set as party destination' : 'Start a party here')}</button>` : ''}
       <button class="btn" id="pl-save" aria-expanded="false">${icon(role ? 'starred' : 'star', 20)}${tr(role ? 'Saved' : 'Save')}</button>
+      ${isParking ? '' : `<button class="btn" id="pl-park">${icon('parking', 20)}${tr('Parking')}</button>`}
       <button class="btn" id="pl-share">${icon('share', 20)}${tr('Share')}</button>
     </div>
     <div class="row hidden" id="pl-roles">${[['home', 'home', 'Home'], ['work', 'work', 'Work'], ['star', 'star', 'Favourite']].map(([r, ic, l]) => `<button class="btn small${role === r ? ' primary' : ''}" data-role="${r}" aria-pressed="${role === r}">${icon(ic, 18)}${tr(l)}</button>`).join('')}</div>
     ${placeInfoHtml(p.info)}`);
+  if ($('pl-park')) $('pl-park').onclick = () => showParking(p, showPlaceSheet);
   $('pl-save').onclick = () => { const hid = $('pl-roles').classList.toggle('hidden'); $('pl-save').setAttribute('aria-expanded', String(!hid)); };
   document.querySelectorAll('[data-role]').forEach((b) => {
     b.onclick = () => {
@@ -1078,6 +1082,26 @@ function showPlaceSheet() {
     if (navigator.share) navigator.share({ title: p.title, text: p.title, url }).catch(() => {});
     else navigator.clipboard?.writeText(url).then(() => toast(tr('Link copied')));
   };
+}
+
+// Car parks around a place, nearest to it first (also offered in the trip panel while driving there).
+async function showParking(place, back = null) {
+  const title = `<h2>${escapeHtml(tr('Parking near {place}', { place: place.title }))}</h2>`;
+  openSheet('parking', `${title}<p class="sub">${tr('Loading…')}</p>`);
+  let found;
+  try { found = await poi.nearby('parking', place.coord); } catch { found = { pois: [], offline: true }; }
+  if (S.panel !== 'parking') return;
+  const pois = found.pois.filter((p) => distance(place.coord, [p.lon, p.lat]) < 3000);
+  openSheet('parking', `${title}${found.offline ? `<p class="sub">${tr('No connection: showing what is stored on this phone.')}</p>` : ''}
+    ${pois.length ? '<ul class="results route-poi" id="pk-list"></ul>' : `<p class="sub">${tr('No places found')}</p>`}
+    ${back ? `<div class="row"><button class="btn" id="pk-back">${tr('Back')}</button></div>` : ''}`);
+  if (back) $('pk-back').onclick = back;
+  for (const p of pois) {
+    const d = poi.describe(p), li = document.createElement('li');
+    li.innerHTML = `<span class="r-icon">${icon('parking', 20)}</span><div><div class="r-title">${escapeHtml(d.title)}</div><div class="r-sub">${escapeHtml(tr('{d} from there', { d: fmtDistance(distance(place.coord, [p.lon, p.lat]), S.imperial) }))}</div></div>`;
+    li.onclick = () => choosePlace({ title: d.title, subtitle: d.subtitle, kind: d.kind, icon: d.icon, coord: [p.lon, p.lat], osm: p.id, info: { hours: p.hours || '', phone: p.phone || '', web: p.web || '' } });
+    $('pk-list').appendChild(li);
+  }
 }
 
 // Opening hours, phone and website of a place from OpenStreetMap, when it has them.
@@ -1294,7 +1318,7 @@ function renderRoutes() {
     const tag = active === fastest && i === 0 ? `<span class="m-tag">${tr('Fastest')}</span>` : '';
     return `<button class="route ${sel ? 'selected' : ''}" data-mode="${active}" data-alt="${i}">
       
-      <div><div class="m-time">${fmtDuration(r.duration)}${tag ? ` ${tag}` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
+      <div><div class="m-time">${fmtDuration(r.duration)}${tag ? ` ${tag}` : i && r.duration - res[0].duration >= 60 ? ` <small class="sub">${tr('+{n} min', { n: Math.round((r.duration - res[0].duration) / 60) })}</small>` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
       <div class="m-side"><span class="m-go" role="button" tabindex="0" data-go>${tr('Start')}</span></div></button>`;
   }).join('');
   const sel = selectedRoute();
@@ -1369,8 +1393,8 @@ function drawSelected(fit) {
     S.drawnOnce = true;
     const b = new maplibregl.LngLatBounds(r.geometry[0], r.geometry[0]);
     all.forEach((x) => x.geometry.forEach((c) => b.extend(c))); // zoomed out to take in every option
-    const mobile = window.innerWidth < 760;
-    map.fitBounds(b, { padding: mobile ? { top: 80, bottom: window.innerHeight * 0.5, left: 40, right: 90 } : { top: 80, bottom: 60, left: 460, right: 90 }, maxZoom: 17, duration: 900 });
+    const mobile = window.innerWidth < 760 && window.innerHeight > 480;
+    map.fitBounds(b, { padding: mobile ? { top: topH() + 55, bottom: Math.min(window.innerHeight * 0.62, $('sheet').offsetHeight + 24), left: 40, right: 80 } : { top: 80, bottom: 60, left: Math.min(460, window.innerWidth * 0.55), right: 90 }, maxZoom: 17, duration: 900 });
   }
 }
 
@@ -1754,7 +1778,7 @@ function renderNavSteps(i = 0, extra = 0) {
     const rest = n.route.steps.slice(i + 1);
     html = `<h3>${tr('On your route')}</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>${tr('Coming up')}</h3><ol class="walk-steps open">${stepsHtml(rest)}</ol>`;
   }
-  html = `<div class="nav-tools"><button class="btn small" data-navtool="settings">${icon('settings', 18)}${tr('Settings')}</button><button class="btn small" data-navtool="overview">${icon('route-overview', 18)}${tr('Whole route')}</button></div>${html}`;
+  html = `<div class="nav-tools"><button class="btn small" data-navtool="settings">${icon('settings', 18)}${tr('Settings')}</button><button class="btn small" data-navtool="overview">${icon('route-overview', 18)}${tr('Whole route')}</button></div>${n.mode === 'car' ? `<div class="nav-tools"><button class="btn small" data-navtool="parking">${icon('parking', 18)}${tr('Parking at the destination')}</button></div>` : ''}${html}`;
   html += handOver(n);
   if (n.mode === 'car') html = `<div class="setting rally-row"><span>${icon('rally', 22)}${tr('Rally pace notes')}</span>${switchBtn('navrally', S.rally, tr('Rally pace notes'))}</div>${html}`;
   const keep = box.scrollTop;
@@ -1770,6 +1794,7 @@ $('nav-steps').addEventListener('click', (e) => {
   if (!t) return;
   $('nav-more').onclick(); // close the panel first
   if (t.dataset.navtool === 'settings') renderSettings('home');
+  else if (t.dataset.navtool === 'parking') { if (S.nav) showParking(S.nav.dest); }
   else if (S.nav) { // the whole way that is left; the driving view comes back by itself, or with the locate button
     S.nav.free = true; lastHandCam = Date.now();
     $('btn-locate').classList.remove('following');
