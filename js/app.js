@@ -4,7 +4,11 @@ import { buildStyle, imageFromId, imageIds, palette } from './style.js';
 import { search, reverse } from './search.js';
 import * as poi from './poi.js';
 import { category as poiCategory } from './poicats.js';
-import { MODES, planAll, planOne, planVia, stepArrow, stepText, legIcon } from './routing.js';
+import { MODES, planAll, planOne, planVia, stepText } from './routing.js';
+import { icon, kindIcon, modeIcon, vehicleIcon, turnIcon, lanesHtml } from './icons.js';
+import { createSaved } from './saved.js';
+import { makeDraggable } from './sheetdrag.js';
+import { placeFor, stillUrl } from './stills.js';
 import {
   distance, bearing, nearestOnLine, cumulative, fmtDistance, fmtDuration, fmtClock, fmtAgo, sunAltitude, escapeHtml,
 } from './geo.js';
@@ -108,8 +112,10 @@ const S = {
 
 S.voice = S.sound !== 'mute';
 setUiLang(S.uiLang);
+document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon, el.id === 'nav-more' ? 26 : 24); });
 collectPage();
 translatePage();
+const saved = createSaved();
 
 // ---------------------------------------------------------------------------
 // Map
@@ -151,6 +157,11 @@ fitScreen();
 ['resize', 'orientationchange', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => { fitScreen(); setTimeout(fitScreen, 300); }));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) fitScreen(); });
 paintPage();
+
+// The round buttons start below whatever stands at the top (search bar, turn banner, party bar).
+new ResizeObserver(() => {
+  if (!document.body.classList.contains('searching')) document.documentElement.style.setProperty('--top-h', `${Math.round($('top-stack').getBoundingClientRect().bottom)}px`);
+}).observe($('top-stack'));
 
 const lastView = store.get('view', null);
 const map = new maplibregl.Map({
@@ -252,67 +263,63 @@ setInterval(refreshTheme, 60000);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme);
 
 function updateFabs() {
-  const look = $('btn-look');
-  look.querySelector('.fab-label').textContent = LOOKS[S.look].short;
-  look.querySelector('.fab-icon').textContent = LOOKS[S.look].icon;
-  document.querySelectorAll('#look-menu [data-look]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.look === S.look)));
-  const th = $('btn-theme');
-  th.querySelector('.fab-icon').textContent = S.themeMode === 'auto' ? '◐' : S.themeMode === 'day' ? '☀' : '☾';
-  th.querySelector('.fab-label').textContent = tr(S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night');
+  $('btn-look').querySelector('.fab-label').textContent = LOOKS[S.look].name;
+  paintLookThumb();
+  const th = $('btn-theme'), name = tr(S.themeMode === 'auto' ? 'Auto' : S.themeMode === 'day' ? 'Day' : 'Night');
+  th.querySelector('.fab-icon').innerHTML = icon(S.themeMode === 'auto' ? 'auto' : S.themeMode === 'day' ? 'sun' : 'moon');
+  th.setAttribute('aria-label', `${tr('Day or night theme')}: ${name}`);
   $('speed-unit').textContent = S.imperial ? 'mph' : 'km/h';
 }
+// A picture of a look: the still from your part of the world; where there is none (offline, or a new look) a drawn one.
+const herePlace = () => placeFor({ country: knownCountry(), pos: S.here, language: navigator.language });
+function drawnPreview(look) {
+  const c = document.createElement('canvas');
+  drawPreview(c, look, S.theme);
+  return c.toDataURL();
+}
+function paintStill(img, look) {
+  const url = stillUrl(herePlace(), look, S.theme);
+  if (img.dataset.still === url) return;
+  img.dataset.still = url;
+  img.onerror = () => { img.onerror = null; img.src = drawnPreview(look); };
+  img.src = url;
+}
+const paintLookThumb = () => paintStill($('look-thumb'), S.look);
 setBodyClasses();
 updateFabs();
 limits.setup({ enabled: () => S.limitsOn || S.drive }); // drive mode also needs the roads, to centre the cursor
 
-// Map style menu: grouped preview tiles (Game worlds, then Classic). The previews
-// are drawn when the menu opens, in the current day or night colours.
-const lookMenu = $('look-menu');
-const fillLookMenu = () => { lookMenu.innerHTML = LOOK_GROUPS.map((g) => `
-  <div class="lm-title">${tr(g.title)}</div>
-  <div class="lm-grid">${g.looks.map((id) => `
-    <button role="menuitemradio" data-look="${id}" title="${escapeHtml(tr(LOOKS[id].blurb))}" aria-label="${escapeHtml(LOOKS[id].name)}">
-      <canvas></canvas><span>${escapeHtml(LOOKS[id].name)}</span>
-    </button>`).join('')}
-  </div>`).join(''); };
-fillLookMenu();
-let previewKey = '';
-function drawPreviews() {
-  const key = S.theme;
-  if (key === previewKey) return;
-  previewKey = key;
-  lookMenu.querySelectorAll('[data-look]').forEach((b) => drawPreview(b.querySelector('canvas'), b.dataset.look, S.theme));
-}
-function setLookMenu(open) {
-  if (open) drawPreviews();
-  lookMenu.classList.toggle('hidden', !open);
-  $('btn-look').parentElement.classList.toggle('menu-open', open);
-  $('btn-look').setAttribute('aria-expanded', String(open));
-  if (open) lookMenu.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' });
-}
-$('btn-look').onclick = (e) => {
-  e.stopPropagation();
+// Map style gallery: a picture of every look at a place near you, in day or night.
+function openLooks() {
   store.set('lookHintSeen', true);
-  setLookMenu(lookMenu.classList.contains('hidden'));
-};
-lookMenu.onclick = (e) => {
-  e.stopPropagation();
-  const b = e.target.closest('[data-look]');
-  if (!b) return;
-  setLookMenu(false);
-  if (b.dataset.look === S.look) return;
-  S.look = b.dataset.look;
-  store.set('look', S.look);
-  applyStyle();
-};
-document.addEventListener('click', () => setLookMenu(false));
-map.on('movestart', (e) => { if (e.originalEvent) setLookMenu(false); }); // not for the follow camera moving by itself
-updateFabs();
-$('btn-theme').onclick = () => {
-  S.themeMode = { auto: 'day', day: 'night', night: 'auto' }[S.themeMode];
-  store.set('themeMode', S.themeMode);
+  const place = herePlace();
+  openSheet('looks', `<h2>${tr('Map style')}</h2>
+    <div class="look-head"><span class="sub">${escapeHtml(tr(place.name))}</span>
+      <div class="seg" role="radiogroup" aria-label="${tr('Theme')}">${['auto', 'day', 'night'].map((m) => `<button role="radio" aria-checked="${S.themeMode === m}" data-lktheme="${m}" class="${S.themeMode === m ? 'on' : ''}">${tr(m[0].toUpperCase() + m.slice(1))}</button>`).join('')}</div></div>
+    ${LOOK_GROUPS.map((g) => `<div class="lm-title">${tr(g.title)}</div>
+    <div class="lm-grid" role="radiogroup" aria-label="${tr(g.title)}">${g.looks.map((id) => `
+      <button class="look-card" role="radio" aria-checked="${id === S.look}" data-look="${id}" title="${escapeHtml(tr(LOOKS[id].blurb))}"><img alt="" loading="lazy" decoding="async">
+        <span class="lc-text"><b>${escapeHtml(LOOKS[id].name)}</b></span><span class="lc-on">${icon('check', 18)}</span></button>`).join('')}
+    </div>`).join('')}`, true);
+  const cards = document.querySelectorAll('.look-card');
+  cards.forEach((b) => {
+    paintStill(b.querySelector('img'), b.dataset.look);
+    b.onclick = () => {
+      if (b.dataset.look !== S.look) { S.look = b.dataset.look; store.set('look', S.look); applyStyle(); }
+      closeSheet();
+    };
+  });
+  document.querySelectorAll('[data-lktheme]').forEach((b) => { b.onclick = () => { setThemeMode(b.dataset.lktheme); const y = $('sheet').scrollTop; openLooks(); $('sheet').scrollTop = y; }; });
+}
+$('btn-look').onclick = () => (S.panel === 'looks' ? closeSheet() : openLooks());
+function setThemeMode(m) {
+  S.themeMode = m;
+  store.set('themeMode', m);
   S.theme = effectiveTheme();
   applyStyle();
+}
+$('btn-theme').onclick = () => {
+  setThemeMode({ auto: 'day', day: 'night', night: 'auto' }[S.themeMode]);
   toast(S.themeMode === 'auto' ? tr('Auto theme (follows sunset at your location): {theme}', { theme: tr(S.theme) }) : tr(S.themeMode === 'day' ? 'Day theme' : 'Night theme'));
 };
 
@@ -376,7 +383,7 @@ function toast(msg, action, ms = 3200) {
 // Until the look button has been used once, say where it is at each start.
 if (!store.get('lookHintSeen', false)) {
   map.once('load', () => setTimeout(() => {
-    if (!store.get('lookHintSeen', false)) toast(tr('You can change the map\'s appearance with the button at the top right.'), null, 6000);
+    if (!store.get('lookHintSeen', false)) toast(tr('Pick a map style with the picture button on the right.'), { label: tr('Show'), run: () => openLooks() }, 4000);
   }, 3500));
 }
 
@@ -464,6 +471,7 @@ function onPosition(pos, raw = pos) {
 
   if (firstFix) {
     firstFix = false;
+    countryAt(here).then(paintLookThumb); // the pictures of the looks come from your part of the world
     refreshTheme();
     if (!lastView || S.follow) { map.jumpTo({ center: here, zoom: 15 }); }
   }
@@ -515,7 +523,7 @@ function renderLimit(force) {
   const show = S.limitsOn && !!S.pos;
   document.body.classList.toggle('has-limit', show);
   box.classList.toggle('hidden', !show);
-  if (!show) { limitOver = false; return; }
+  if (!show) { limitOver = false; document.body.classList.remove('speeding'); return; }
   const kmh = (S.speed || 0) * 3.6;
   const frac = lim ? Math.min(1, (kmh / lim) * LIMIT_MARK) : 0;
   box.classList.toggle('nodata', !lim);
@@ -526,6 +534,7 @@ function renderLimit(force) {
     const { w } = drawMeter(bar, S.look, frac);
     document.documentElement.style.setProperty('--lb-w', w + 'px');
   }
+  document.body.classList.toggle('speeding', !!lim && S.limit.source !== 'advisory' && kmh > lim + 2);
   const num = lim ? String(S.imperial ? Math.round(lim * 0.621371) : Math.round(lim)) : '–';
   if ($('limit-num').textContent !== num) $('limit-num').textContent = num;
   $('limit-num').classList.toggle('implied', !!(lim && S.limit.implied));
@@ -838,10 +847,11 @@ document.addEventListener('pointerdown', (e) => {
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
+// Result icons by OpenStreetMap kind; other kinds keep the emoji of the catalogue (js/poicats.js) or get a pin.
 const KIND_ICON = {
-  city: '🏙', town: '🏘', village: '🏡', suburb: '🏘', street: '🛣', address: '🏠', restaurant: '🍽', cafe: '☕',
-  bar: '🍺', pub: '🍺', fast_food: '🍔', supermarket: '🛒', fuel: '⛽', parking: '🅿', hospital: '🏥', pharmacy: '💊',
-  school: '🏫', university: '🎓', park: '🌳', station: '🚉', bus_stop: '🚏', hotel: '🏨', museum: '🏛', cinema: '🎬',
+  house: 'home', address: 'home', street: 'directions', restaurant: 'restaurant', fast_food: 'restaurant', cafe: 'cafe', supermarket: 'supermarket',
+  fuel: 'fuel', charging_station: 'charging', parking: 'parking', hospital: 'pharmacy', pharmacy: 'pharmacy', station: 'transit', bus_stop: 'bus', hotel: 'hotel',
+  atm: 'atm', bank: 'atm', toilets: 'toilets', aerodrome: 'plane',
 };
 let searchTimer = null;
 let lastResults = [];
@@ -850,17 +860,65 @@ const q = $('q');
 // Kinds of places offered as one-tap searches (js/poicats.js has the full list and its words).
 const QUICK_KINDS = ['fuel', 'charging', 'parking', 'supermarket', 'restaurant', 'cafe', 'pharmacy', 'atm', 'toilets', 'hotel'];
 const ROUTE_KINDS = ['fuel', 'charging', 'rest_area', 'parking', 'toilets', 'restaurant', 'cafe', 'supermarket'];
-const kindChips = (ids, attr) => `<div class="poi-chips">${ids.map((id) => { const c = poiCategory(id); return `<button type="button" class="poi-chip" ${attr}="${id}">${c.icon} ${escapeHtml(tr(c.label))}</button>`; }).join('')}</div>`;
+const kindChips = (ids, attr) => `<div class="poi-chips">${ids.map((id) => { const c = poiCategory(id); return `<button type="button" class="poi-chip" ${attr}="${id}">${kindIcon(id, c.icon)} ${escapeHtml(tr(c.label))}</button>`; }).join('')}</div>`;
 
+// Searching has its own state: on a phone the list takes the whole screen, and the magnifier becomes "back".
+function setSearching(on) {
+  document.body.classList.toggle('searching', on);
+  $('q-back').innerHTML = icon(on ? 'back' : 'search');
+  if (!on) { $('results').classList.add('hidden'); q.blur(); }
+}
+function searchKind(id) {
+  q.value = tr(poiCategory(id).label);
+  $('q-clear').classList.remove('hidden');
+  setSearching(true);
+  runSearch();
+}
+const placeRow = (p, ic, title, sub) => {
+  const li = document.createElement('li');
+  const d = p && S.here ? ` · ${fmtDistance(distance(S.here, p.coord), S.imperial)}` : '';
+  li.innerHTML = `<span class="r-icon">${ic}</span><div><div class="r-title">${escapeHtml(title)}</div><div class="r-sub">${escapeHtml(sub)}${d}</div></div>`;
+  return li;
+};
+// The empty search: home and work, starred and recent places, and the kinds of places.
 function showQuickKinds() {
   const ul = $('results');
-  ul.innerHTML = `<li class="r-chips">${kindChips(QUICK_KINDS, 'data-kind')}</li>`;
+  ul.innerHTML = '';
+  const head = (text) => { const li = document.createElement('li'); li.className = 'r-head'; li.innerHTML = `<span>${escapeHtml(text)}</span>`; ul.appendChild(li); return li; };
+  for (const [role, label] of [['home', 'Home'], ['work', 'Work']]) {
+    const p = saved[role];
+    const li = placeRow(p, icon(role, 22), tr(label), p ? p.title : tr('Set address'));
+    li.onclick = () => {
+      if (p) { choosePlace(p); return; }
+      S.assign = role; // the next place picked from the list becomes home or work
+      q.placeholder = tr(role === 'home' ? 'Search your home address' : 'Search your work address');
+      q.focus();
+    };
+    ul.appendChild(li);
+  }
+  head(tr('Places nearby'));
+  ul.insertAdjacentHTML('beforeend', `<li class="r-chips">${kindChips(QUICK_KINDS, 'data-kind')}</li>`);
   ul.querySelectorAll('[data-kind]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault(); // keep the keyboard state while tapping
-    b.onclick = () => { q.value = tr(poiCategory(b.dataset.kind).label); $('q-clear').classList.remove('hidden'); runSearch(); };
+    b.onclick = () => searchKind(b.dataset.kind);
   });
+  const stars = saved.stars(), recent = saved.recent().filter((p) => !saved.roleOf(p));
+  if (stars.length) head(tr('Saved places'));
+  for (const p of stars) { const li = placeRow(p, icon('starred', 20), p.title, p.subtitle); li.onclick = () => choosePlace(p); ul.appendChild(li); }
+  if (recent.length) {
+    const h = head(tr('Recent'));
+    h.insertAdjacentHTML('beforeend', `<button type="button">${tr('Clear')}</button>`);
+    h.querySelector('button').onclick = () => { saved.clearRecent(); showQuickKinds(); };
+  }
+  for (const p of recent) { const li = placeRow(p, icon('clock', 20), p.title, p.subtitle); li.onclick = () => choosePlace(p); ul.appendChild(li); }
   ul.classList.remove('hidden');
 }
+// The same kinds as a row of buttons on the map.
+function paintQuick() {
+  $('quick').innerHTML = QUICK_KINDS.map((id) => `<button type="button" data-kind="${id}">${kindIcon(id, poiCategory(id).icon)}${escapeHtml(tr(poiCategory(id).label))}</button>`).join('');
+  $('quick').querySelectorAll('[data-kind]').forEach((b) => { b.onclick = () => searchKind(b.dataset.kind); });
+}
+paintQuick();
 
 q.addEventListener('input', () => {
   $('q-clear').classList.toggle('hidden', !q.value);
@@ -869,6 +927,7 @@ q.addEventListener('input', () => {
   searchTimer = setTimeout(runSearch, 250);
 });
 q.addEventListener('focus', () => {
+  setSearching(true);
   if (lastResults.length && q.value) $('results').classList.remove('hidden');
   else if (!q.value.trim()) showQuickKinds();
 });
@@ -876,8 +935,16 @@ $('search-form').addEventListener('submit', (e) => {
   e.preventDefault();
   if (lastResults[0]) choosePlace(lastResults[0]); else runSearch();
 });
-$('q-clear').onclick = () => { q.value = ''; $('q-clear').classList.add('hidden'); $('results').classList.add('hidden'); q.focus(); };
-map.on('click', () => { $('results').classList.add('hidden'); q.blur(); });
+$('q-clear').onclick = () => { q.value = ''; lastResults = []; $('q-clear').classList.add('hidden'); q.focus(); showQuickKinds(); };
+const emptySearch = () => { q.value = ''; lastResults = []; $('q-clear').classList.add('hidden'); };
+function leaveSearch() { S.assign = null; q.placeholder = tr('Search places and addresses'); setSearching(false); }
+$('q-back').onclick = () => { if (document.body.classList.contains('searching')) leaveSearch(); else q.focus(); };
+map.on('click', leaveSearch);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (document.body.classList.contains('searching')) leaveSearch();
+  else if (S.panel) $('sheet-close').click();
+});
 
 async function runSearch() {
   const text = q.value.trim();
@@ -904,17 +971,15 @@ async function runSearch() {
 }
 
 function resultIcon(r) {
-  return r.icon || KIND_ICON[r.kind?.replace(/ /g, '_')] || '📍';
+  const own = KIND_ICON[r.kind?.replace(/ /g, '_')];
+  return own ? icon(own, 20) : r.icon ? escapeHtml(r.icon) : icon('pin', 20);
 }
 function renderResults(list, loading = '') {
   const ul = $('results');
   ul.innerHTML = loading ? `<li class="r-empty r-loading">${escapeHtml(loading)}</li>` : list.length ? '' : `<li class="r-empty">${tr('No places found')}</li>`;
   if (!loading && list.some((r) => r.offline)) ul.insertAdjacentHTML('beforeend', `<li class="r-empty r-note">${tr('Offline: places stored on this phone')}</li>`);
   list.forEach((r) => {
-    const li = document.createElement('li');
-    const d = S.here ? ` · ${fmtDistance(distance(S.here, r.coord), S.imperial)}` : '';
-    li.innerHTML = `<span class="r-icon">${resultIcon(r)}</span>
-      <div><div class="r-title">${escapeHtml(r.title)}</div><div class="r-sub">${escapeHtml(r.subtitle)}${d}</div></div>`;
+    const li = placeRow(r, resultIcon(r), r.title, r.subtitle);
     li.onclick = () => choosePlace(r);
     ul.appendChild(li);
   });
@@ -925,7 +990,7 @@ function renderResults(list, loading = '') {
 async function showRouteKind(id) {
   const n = S.nav, c = poiCategory(id);
   if (!n || !c) return;
-  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2><div class="sub">${tr('Looking along the next 80 km…')}</div>`);
+  openSheet('route-poi', `<h2>${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2><div class="sub">${tr('Looking along the next 80 km…')}</div>`);
   let found;
   try {
     found = await poi.alongRoute(id, n, S.here);
@@ -937,10 +1002,10 @@ async function showRouteKind(id) {
   const rows = found.pois.map((p, i) => {
     const d = poi.describe(p);
     const where = p.ahead != null ? tr('{d} ahead', { d: fmtDistance(p.ahead, S.imperial) }) + (p.offRoute > 150 ? `, ${tr('{d} off the route', { d: fmtDistance(p.offRoute, S.imperial) })}` : '') : S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, [p.lon, p.lat]), S.imperial) }) : '';
-    return `<li data-i="${i}"><span class="r-icon">${d.icon || '📍'}</span><div><div class="r-title">${escapeHtml(d.title)}</div><div class="r-sub">${escapeHtml([where, d.subtitle].filter(Boolean).join(' · '))}</div></div></li>`;
+    return `<li data-i="${i}"><span class="r-icon">${kindIcon(id, d.icon)}</span><div><div class="r-title">${escapeHtml(d.title)}</div><div class="r-sub">${escapeHtml([where, d.subtitle].filter(Boolean).join(' · '))}</div></div></li>`;
   }).join('');
   const note = found.nearbyOnly && found.pois.length ? tr('None right on the route; the nearest to you.') : found.offline ? tr('No connection: showing what is stored on this phone.') : '';
-  openSheet('route-poi', `<h2>${c.icon} ${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2>
+  openSheet('route-poi', `<h2>${escapeHtml(tr('{kind} on your route', { kind: tr(c.label) }))}</h2>
     ${note ? `<div class="sub">${escapeHtml(note)}</div>` : ''}
     ${rows ? `<ul class="results route-poi">${rows}</ul>` : `<div class="sub">${tr(found.offline ? 'Nothing found in the next 80 km (offline).' : 'Nothing found in the next 80 km.')}</div>`}`);
   document.querySelectorAll('.route-poi [data-i]').forEach((li) => {
@@ -960,8 +1025,12 @@ placeEl.innerHTML = destinationHtml(S.look);
 const placeMarker = new maplibregl.Marker({ element: placeEl, anchor: 'bottom' });
 
 function choosePlace(place, { fly = true } = {}) {
-  $('results').classList.add('hidden');
-  q.blur();
+  if (S.assign) {
+    saved.set(S.assign, place);
+    toast(tr(S.assign === 'home' ? 'Saved as home' : 'Saved as work'));
+    q.value = ''; $('q-clear').classList.add('hidden');
+  }
+  leaveSearch();
   S.place = place;
   placeMarker.setLngLat(place.coord).addTo(map);
   if (fly) {
@@ -980,16 +1049,27 @@ function showPlaceSheet() {
   const d = S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, p.coord), S.imperial) }) : '';
   const signedIn = social.state.profile;
   const party = social.state.party;
+  const role = saved.roleOf(p);
   openSheet('place', `
     <h2>${escapeHtml(p.title)}</h2>
     <div class="sub">${escapeHtml([p.kind && tr(p.kind), p.subtitle].filter(Boolean).join(' · '))}</div>
     ${d ? `<div class="sub">${d}</div>` : ''}
-    ${placeInfoHtml(p.info)}
     <div class="row">
-      <button class="btn primary" id="pl-go">${tr('Directions')}</button>
-      ${signedIn ? `<button class="btn" id="pl-party">${tr(party ? 'Set as party destination' : 'Start a party here')}</button>` : ''}
-      <button class="btn" id="pl-share">${tr('Share')}</button>
-    </div>`);
+      <button class="btn primary" id="pl-go">${icon('directions', 20)}${tr('Directions')}</button>
+      ${signedIn ? `<button class="btn" id="pl-party">${icon('flag', 20)}${tr(party ? 'Set as party destination' : 'Start a party here')}</button>` : ''}
+      <button class="btn" id="pl-save" aria-expanded="false">${icon(role ? 'starred' : 'star', 20)}${tr(role ? 'Saved' : 'Save')}</button>
+      <button class="btn" id="pl-share">${icon('share', 20)}${tr('Share')}</button>
+    </div>
+    <div class="row hidden" id="pl-roles">${[['home', 'home', 'Home'], ['work', 'work', 'Work'], ['star', 'star', 'Favourite']].map(([r, ic, l]) => `<button class="btn small${role === r ? ' primary' : ''}" data-role="${r}" aria-pressed="${role === r}">${icon(ic, 18)}${tr(l)}</button>`).join('')}</div>
+    ${placeInfoHtml(p.info)}`);
+  $('pl-save').onclick = () => { const hid = $('pl-roles').classList.toggle('hidden'); $('pl-save').setAttribute('aria-expanded', String(!hid)); };
+  document.querySelectorAll('[data-role]').forEach((b) => {
+    b.onclick = () => {
+      const r = b.dataset.role;
+      if (r === 'star') saved.toggleStar(p); else saved.set(r, role === r ? null : p);
+      showPlaceSheet();
+    };
+  });
   $('pl-go').onclick = () => directions();
   if ($('pl-party')) $('pl-party').onclick = () => partyHere();
   $('pl-share').onclick = () => {
@@ -1005,10 +1085,10 @@ function placeInfoHtml(info) {
   const web = /^https?:\/\//i.test(info.web || '') ? info.web : info.web ? `https://${info.web}` : '';
   const phone = (info.phone || '').split(';')[0].trim();
   const bits = [];
-  if (info.hours) bits.push(`<div class="sub">🕒 ${escapeHtml(info.hours.replace(/;\s*/g, '; '))}</div>`);
-  if (phone) bits.push(`<div class="sub">📞 <a href="tel:${escapeHtml(phone.replace(/[^\d+]/g, ''))}">${escapeHtml(phone)}</a></div>`);
-  if (web) bits.push(`<div class="sub">🌐 <a href="${escapeHtml(web)}" target="_blank" rel="noopener">${escapeHtml(web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></div>`);
-  return bits.join('');
+  if (info.hours) bits.push(`<li>${icon('clock', 22)}<span>${escapeHtml(info.hours.replace(/;\s*/g, '; '))}</span></li>`);
+  if (phone) bits.push(`<li>${icon('phone', 22)}<a href="tel:${escapeHtml(phone.replace(/[^\d+]/g, ''))}">${escapeHtml(phone)}</a></li>`);
+  if (web) bits.push(`<li>${icon('globe', 22)}<a href="${escapeHtml(web)}" target="_blank" rel="noopener">${escapeHtml(web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></li>`);
+  return bits.length ? `<ul class="place-info">${bits.join('')}</ul>` : '';
 }
 
 // Tap a labelled place on the map, or long-press anywhere.
@@ -1044,21 +1124,28 @@ map.on('touchstart', (e) => {
 // Sheet
 // ---------------------------------------------------------------------------
 function openSheet(kind, html, big = false) {
-  S.panel = kind;
+  const fresh = S.panel !== kind || $('sheet').classList.contains('hidden');
+  if (fresh) $('sheet').classList.remove('tall');
   $('sheet').classList.toggle('big', big);
+  S.panel = kind;
   $('sheet-body').innerHTML = html;
   $('sheet').classList.remove('hidden');
+  if (fresh) $('sheet').scrollTop = 0;
+  document.body.classList.add('sheet-open');
 }
 function closeSheet() {
   S.panel = null;
   $('sheet').classList.add('hidden');
+  document.body.classList.remove('sheet-open');
 }
 $('sheet-close').onclick = () => {
   if (S.panel === 'builder') builder.cancel(false);
   if (S.panel === 'routes' || S.panel === 'place') clearRoute();
-  if (S.panel === 'place' || S.panel === 'routes') placeMarker.remove();
+  if (S.panel === 'place' || S.panel === 'routes') { placeMarker.remove(); emptySearch(); }
   closeSheet();
 };
+
+makeDraggable($('sheet'), $('sheet-grip'), { onClose: () => $('sheet-close').click() });
 
 // ---------------------------------------------------------------------------
 // Directions: every mode at once, fastest first
@@ -1068,6 +1155,7 @@ const MODE_ORDER = ['car', 'transit', 'bike', 'foot'];
 function directions(dest = S.place) {
   if (!dest) return;
   S.place = dest;
+  saved.visit(dest);
   warmVoice(); // load the natural voice while the routes are being chosen, so the first sentence is ready
   let from = S.here;
   if (!from) {
@@ -1143,9 +1231,10 @@ function routeSub(r) {
       `<span class="chip" style="${l.color ? `background:${l.color};color:${l.textColor || '#fff'}` : ''}">${escapeHtml(l.label)}</span>`).join('');
     return `${fmtClock(r.start)} → ${fmtClock(r.end)} · ${r.transfers === 1 ? tr('1 change') : tr('{n} changes', { n: r.transfers })}<div class="chips">${chips}</div>`;
   }
-  return `${fmtDistance(r.distance, S.imperial)}${r.summary ? ' · ' + escapeHtml(tr('via {road}', { road: r.summary })) : ''}`;
+  return `${fmtDistance(r.distance, S.imperial)} · ${tr('arrive {time}', { time: fmtClock(new Date(Date.now() + r.duration * 1000)) })}${r.summary ? ' · ' + escapeHtml(tr('via {road}', { road: r.summary })) : ''}`;
 }
 
+const stepsHtml = (steps) => steps.map((st, i) => `<li><span class="s-arrow">${turnIcon(st, steps[i + 1], 28)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('');
 const stopsText = (n) => (n === 1 ? tr('1 stop') : tr('{n} stops', { n }));
 function activeMode() { return (S.selected && S.selected.mode) || S.tabOnly || fastestMode() || 'car'; }
 function tabTime(m) {
@@ -1162,12 +1251,12 @@ function legsHtml(route, activeIndex = -1) {
     const now = activeIndex === i ? ' now' : '';
     if (walk) {
       const steps = l.walk && l.walk.steps && l.walk.steps.length
-        ? `<ol class="walk-steps">${l.walk.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>` : '';
-      return `<li class="leg${now}" style="border-color:${color}"><b>🚶 ${tr('Walk')} ${l.distance ? fmtDistance(l.distance, S.imperial) + ' · ' : ''}${fmtDuration(l.duration)}</b>${tr('to {place}', { place: escapeHtml(l.to) })}${steps}</li>`;
+        ? `<ol class="walk-steps">${stepsHtml(l.walk.steps)}</ol>` : '';
+      return `<li class="leg${now}" style="border-color:${color}"><b>${icon('walk', 20)} ${tr('Walk')} ${l.distance ? fmtDistance(l.distance, S.imperial) + ' · ' : ''}${fmtDuration(l.duration)}</b>${tr('to {place}', { place: escapeHtml(l.to) })}${steps}</li>`;
     }
     const chip = `<span class="chip" style="${l.color ? `background:${l.color};color:${l.textColor || '#fff'}` : ''}">${escapeHtml(l.label)}</span>`;
     return `<li class="leg${now}" style="border-color:${color}">
-      <b>${legIcon(l.mode)} ${chip} ${l.headsign ? '→ ' + escapeHtml(l.headsign) : ''}</b>
+      <b>${vehicleIcon(l.mode, 20)} ${chip} ${l.headsign ? '→ ' + escapeHtml(l.headsign) : ''}</b>
       <div class="leg-row"><span>${fmtClock(l.start)}</span><span>${tr('Board at')} <b class="inl">${escapeHtml(l.from)}</b>${l.fromTrack ? ` · ${tr('platform {n}', { n: escapeHtml(l.fromTrack) })}` : ''}</span></div>
       <div class="leg-row dim"><span></span><span>${l.stops ? stopsText(l.stops) + ' · ' : ''}${fmtDuration(l.duration)}${l.agency ? ' · ' + escapeHtml(l.agency) : ''}</span></div>
       <div class="leg-row"><span>${fmtClock(l.end)}</span><span>${tr('Get off at')} <b class="inl">${escapeHtml(l.to)}</b>${l.toTrack ? ` · ${tr('platform {n}', { n: escapeHtml(l.toTrack) })}` : ''}</span></div></li>`;
@@ -1194,27 +1283,26 @@ function renderRoutes() {
   const fastest = fastestMode();
   const active = activeMode();
   const tabs = MODE_ORDER.map((m) => `<button class="tab ${m === active ? 'on' : ''}" role="tab" aria-selected="${m === active}" data-tab="${m}">
-      <span class="t-icon">${MODES[m].icon}</span><span class="t-time">${tabTime(m)}</span><span class="t-label">${tr(MODES[m].label)}</span></button>`).join('');
+      ${modeIcon(m, 24)}<span class="t-time">${tabTime(m)}</span><span class="t-label">${tr(MODES[m].label)}</span></button>`).join('');
   const res = S.results[active];
-  const icon = MODES[active].icon;
   let items;
-  if (res === 'loading') items = `<div class="route loading"><span class="m-icon">${icon}</span><div><div class="m-time">…</div><div class="m-sub">${tr('{mode}: finding routes', { mode: tr(MODES[active].label) })}</div></div></div>`;
-  else if (!Array.isArray(res)) items = `<div class="route failed"><span class="m-icon">${icon}</span><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || tr('Not available'))}</div></div></div>`;
+  if (res === 'loading') items = `<div class="route loading"><div><div class="m-time">…</div><div class="m-sub">${tr('{mode}: finding routes', { mode: tr(MODES[active].label) })}</div></div></div>`;
+  else if (!Array.isArray(res)) items = `<div class="route failed"><div><div class="m-time">–</div><div class="m-sub">${escapeHtml(res?.message || tr('Not available'))}</div></div></div>`;
   else items = res.slice(0, active === 'transit' ? 4 : 3).map((r, i) => {
     const sel = S.selected && S.selected.mode === active && S.selected.alternative === i;
     const tag = active === fastest && i === 0 ? `<span class="m-tag">${tr('Fastest')}</span>` : '';
     return `<button class="route ${sel ? 'selected' : ''}" data-mode="${active}" data-alt="${i}">
-      <span class="m-icon">${icon}</span>
-      <div><div class="m-time">${fmtDuration(r.duration)}${i ? ` <small class="sub">${tr('alt.')}</small>` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
-      <div class="m-side">${tag}<span class="m-go" role="button" tabindex="0" data-go>${tr('Start')}</span></div></button>`;
+      
+      <div><div class="m-time">${fmtDuration(r.duration)}${tag ? ` ${tag}` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
+      <div class="m-side"><span class="m-go" role="button" tabindex="0" data-go>${tr('Start')}</span></div></button>`;
   }).join('');
   const sel = selectedRoute();
   let detail = '';
   if (sel && sel.mode === 'transit') detail = `<h3>${tr('Lines to take')}</h3>${legsHtml(sel)}`;
   else if (sel && sel.mode === 'foot' && sel.steps.length) {
-    detail = `<h3>${tr('Walking directions')}</h3><ol class="walk-steps open">${sel.steps.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
+    detail = `<h3>${tr('Walking directions')}</h3><ol class="walk-steps open">${stepsHtml(sel.steps)}</ol>`;
   }
-  const rallyRow = active === 'car' ? `<div class="setting rally-row"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('rtrally', S.rally, tr('Rally pace notes'))}</div>` : '';
+  const rallyRow = active === 'car' ? `<div class="setting rally-row"><span>${icon('rally', 22)}${tr('Rally pace notes')}</span>${switchBtn('rtrally', S.rally, tr('Rally pace notes'))}</div>` : '';
   openSheet('routes', `
     <h2>${escapeHtml(tr('To {place}', { place: S.place.title }))}</h2>
     <div class="tabs" role="tablist">${tabs}</div>
@@ -1340,7 +1428,7 @@ function startNav(resume = null) {
   paintSound();
   paintRallyButton();
   closeSheet(); // pressing Start closes the route menu for every kind of trip
-  S.navOpen = false; navKey = ''; $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
+  S.navOpen = false; navKey = ''; $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open'); document.body.classList.remove('nav-open');
   if (route.mode === 'transit') loadWalkSteps(route);
   keepAwake(true);
   // The first sentence waits briefly for the country lookup (Automatic voice language), then speaks.
@@ -1364,19 +1452,19 @@ function endNav(msg) {
   document.body.classList.remove('navigating');
   $('nav-banner').classList.add('hidden');
   $('nav-footer').classList.add('hidden');
-  $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
+  $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open'); document.body.classList.remove('nav-open');
   S.navOpen = false; navKey = '';
   keepAwake(false);
   map.easeTo({ pitch: 0, bearing: 0, duration: 800 });
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   if (msg) toast(msg);
 }
-$('nav-end').onclick = () => { speaker.stop(); endNav(); clearRoute(); placeMarker.remove(); closeSheet(); };
+$('nav-end').onclick = () => { speaker.stop(); endNav(); clearRoute(); placeMarker.remove(); emptySearch(); closeSheet(); };
 // All sound, warnings only, or silence.
 const SOUNDS = ['all', 'alerts', 'mute'];
-const SOUND_ICON = { all: '🔊', alerts: '🔔', mute: '🔇' };
+const SOUND_ICON = { all: 'volume', alerts: 'bell', mute: 'mute' };
 const SOUND_NAME = { all: () => tr('Directions and alerts'), alerts: () => tr('Alerts only'), mute: () => tr('Muted') };
-function paintSound() { $('nav-voice').textContent = SOUND_ICON[S.sound]; $('nav-voice').dataset.sound = S.sound; }
+function paintSound() { const b = $('nav-voice'); b.innerHTML = icon(SOUND_ICON[S.sound]); b.dataset.sound = S.sound; b.title = SOUND_NAME[S.sound](); }
 function setSound(mode) {
   S.sound = mode; S.voice = mode !== 'mute';
   store.set('sound', mode); store.set('voice', S.voice);
@@ -1384,6 +1472,8 @@ function setSound(mode) {
   if (mode === 'mute') speaker.stop(); else if (mode === 'alerts') speaker.cancel((q) => q.group !== 'alert', { current: true });
 }
 $('nav-voice').onclick = () => { setSound(SOUNDS[(SOUNDS.indexOf(S.sound) + 1) % SOUNDS.length]); toast(SOUND_NAME[S.sound]()); };
+
+paintSound();
 
 // The language the voice speaks: your pick, or by the country you are in.
 const voiceLang = () => chooseLang(S.voiceLang, knownCountry(), navigator.language);
@@ -1584,6 +1674,18 @@ $('nav-rally').onclick = () => {
   if (S.nav && S.here) navUpdate();
 };
 
+// Only touches the page when the picture changes: this runs with every GPS fix.
+function setIcon(el, html) { if (el.wbHtml !== html) { el.wbHtml = html; el.innerHTML = html; } }
+// Under the instruction: the lanes to be in (within a kilometre of the turn) and, when the turn after follows closely, that one too.
+function paintAhead(next, toNext = 0, after = null, gap = Infinity, afterNext = null) {
+  const lanes = next && toNext < 1000 ? lanesHtml(next) : '';
+  setIcon($('nav-lanes'), lanes);
+  $('nav-lanes').classList.toggle('hidden', !lanes);
+  const then = next && after && gap < 300 && next.maneuver?.type !== 'arrive' ? `${escapeHtml(tr('Then'))} ${turnIcon(after, afterNext, 26)} <span>${escapeHtml(after.maneuver?.type === 'arrive' ? tr('your destination') : after.name || after.ref || '')}</span>` : '';
+  setIcon($('nav-then'), then);
+  $('nav-then').classList.toggle('hidden', !then);
+}
+
 // Banner while travelling by public transport: the street-by-street walking steps, or the vehicle to take.
 function transitBanner(n) {
   const route = n.route, now = Date.now();
@@ -1593,6 +1695,7 @@ function transitBanner(n) {
   const next = route.legs[idx + 1];
   const arrow = $('nav-arrow'), dist = $('nav-dist'), instr = $('nav-instr');
   dist.classList.add('long');
+  paintAhead(null);
   if (leg.mode === 'WALK') {
     const then = next ? tr(', then {what} at {time}', { what: next.label || tr('your connection'), time: fmtClock(next.start) }) : '';
     const toGo = leg.toPos ? distance(S.here, leg.toPos) : null;
@@ -1604,19 +1707,19 @@ function transitBanner(n) {
       const st = w.route.steps[i + 1] || w.route.steps[i];
       const toNext = Math.max(0, (w.starts[i + 1] ?? w.total) - near.along);
       const last = st.maneuver.type === 'arrive';
-      arrow.textContent = last ? '🚶' : stepArrow(st);
+      setIcon(arrow, last ? icon('walk', 48) : turnIcon(st, w.route.steps[i + 2], 56));
       dist.textContent = last ? tr('Walk to {place}', { place: leg.to }) : fmtDistance(toNext, S.imperial);
       instr.textContent = last ? tr('{d} to go', { d: fmtDistance(Math.max(toNext, 0), S.imperial) }) + then : stepText(st);
       if (S.navOpen) renderNavSteps(idx, i);
     } else {
-      arrow.textContent = '🚶';
+      setIcon(arrow, icon('walk', 48));
       dist.textContent = tr('Walk to {place}', { place: leg.to });
       instr.textContent = `${toGo !== null ? tr('{d} to go', { d: fmtDistance(toGo, S.imperial) }) : tr('Arrive {time}', { time: fmtClock(leg.end) })}${then}`;
       if (S.navOpen) renderNavSteps(idx, -1);
     }
     return;
   }
-  arrow.textContent = legIcon(leg.mode);
+  setIcon(arrow, vehicleIcon(leg.mode, 48));
   dist.textContent = `${leg.label}${leg.headsign ? ' → ' + leg.headsign : ''}`;
   if (now < leg.start.getTime()) {
     instr.textContent = `${tr('Board at')} ${leg.from}${leg.fromTrack ? ', ' + tr('platform {n}', { n: leg.fromTrack }) : ''} · ${fmtClock(leg.start)}`;
@@ -1624,6 +1727,13 @@ function transitBanner(n) {
     instr.textContent = `${leg.stops ? stopsText(leg.stops) + ' · ' : ''}${tr('Get off at')} ${leg.to}${leg.toTrack ? ', ' + tr('platform {n}', { n: leg.toTrack }) : ''} · ${fmtClock(leg.end)}`;
   }
   if (S.navOpen) renderNavSteps(idx, -1);
+}
+
+// A web app cannot guide you with the screen off; these can, so the destination can go to them.
+function handOver(n) {
+  const [lon, lat] = n.dest.coord;
+  const g = { car: 'driving', bike: 'bicycling', foot: 'walking', transit: 'transit' }[n.mode], a = { car: 'd', bike: 'b', foot: 'w', transit: 'r' }[n.mode];
+  return `<h3>${tr('With the screen off')}</h3><p class="note">${tr('Browsers pause Waybound then. Continue in a maps app instead:')}</p><div class="row"><a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${g}">Google Maps</a><a class="btn small" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${a}">Apple Maps</a></div>`;
 }
 
 // The arrow at the side of the bottom banner opens what is still to come.
@@ -1641,9 +1751,11 @@ function renderNavSteps(i = 0, extra = 0) {
     html = `<h3>${tr('Your trip')}</h3>${legsHtml(n.route, i)}`;
   } else {
     const rest = n.route.steps.slice(i + 1);
-    html = `<h3>${tr('On your route')}</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>${tr('Coming up')}</h3><ol class="walk-steps open">${rest.map((st) => `<li><span class="s-arrow">${stepArrow(st)}</span><span>${escapeHtml(stepText(st))}${st.distance ? ` <small>${fmtDistance(st.distance, S.imperial)}</small>` : ''}</span></li>`).join('')}</ol>`;
+    html = `<h3>${tr('On your route')}</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>${tr('Coming up')}</h3><ol class="walk-steps open">${stepsHtml(rest)}</ol>`;
   }
-  if (n.mode === 'car') html = `<div class="setting rally-row"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('navrally', S.rally, tr('Rally pace notes'))}</div>${html}`;
+  html = `<div class="nav-tools"><button class="btn small" data-navtool="settings">${icon('settings', 18)}${tr('Settings')}</button><button class="btn small" data-navtool="overview">${icon('route-overview', 18)}${tr('Whole route')}</button></div>${html}`;
+  html += handOver(n);
+  if (n.mode === 'car') html = `<div class="setting rally-row"><span>${icon('rally', 22)}${tr('Rally pace notes')}</span>${switchBtn('navrally', S.rally, tr('Rally pace notes'))}</div>${html}`;
   const keep = box.scrollTop;
   box.innerHTML = html;
   box.scrollTop = keep;
@@ -1652,12 +1764,26 @@ function renderNavSteps(i = 0, extra = 0) {
   if (now && n.mode === 'transit') now.scrollIntoView({ block: 'nearest' });
 }
 $('nav-steps').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-routekind]');
+  const b = e.target.closest('[data-routekind]'), t = e.target.closest('[data-navtool]');
   if (b) showRouteKind(b.dataset.routekind);
+  if (!t) return;
+  $('nav-more').onclick(); // close the panel first
+  if (t.dataset.navtool === 'settings') renderSettings('home');
+  else if (S.nav) { // the whole way that is left; the driving view comes back by itself, or with the locate button
+    S.nav.free = true; lastHandCam = Date.now();
+    $('btn-locate').classList.remove('following');
+    const g = S.nav.geometry, box = new maplibregl.LngLatBounds(S.here || g[0], S.here || g[0]);
+    g.slice(Math.max(0, nearestOnLine(g, S.nav.cum, S.here || g[0]).index)).forEach((c) => box.extend(c));
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // the driving view's own padding would be added
+    const h = window.innerHeight;
+    map.fitBounds(box, { padding: { top: h * 0.26, bottom: h * 0.28, left: h < 480 ? window.innerWidth * 0.5 : 60, right: 80 }, pitch: 0, bearing: 0, maxZoom: 16, duration: 900 });
+  }
 });
 $('nav-more').onclick = () => {
   S.navOpen = !S.navOpen;
   $('nav-more').classList.toggle('open', S.navOpen);
+  $('nav-more').setAttribute('aria-expanded', String(S.navOpen));
+  document.body.classList.toggle('nav-open', S.navOpen);
   $('nav-steps').classList.toggle('hidden', !S.navOpen);
   navKey = '';
   if (S.navOpen) navUpdate();
@@ -1743,7 +1869,11 @@ function navUpdate(estimated = false) {
   const next = n.route.steps[i + 1] || n.route.steps[i];
   const toNext = Math.max(0, (n.starts[i + 1] ?? n.total) - along);
   n.next = next; n.toNext = toNext; n.after = n.route.steps[i + 2] || null; n.afterGap = n.after ? next.distance : null;
-  $('nav-arrow').textContent = stepArrow(next);
+  // The step after a roundabout's entry only says how to leave it: "then" means the turn after that.
+  const st = n.route.steps, leaving = /^exit (roundabout|rotary)$/.test(st[i + 2]?.maneuver?.type || '');
+  const k = i + (leaving ? 3 : 2);
+  setIcon($('nav-arrow'), turnIcon(next, st[i + 2], 56));
+  paintAhead(next, toNext, st[k], (n.starts[k] ?? Infinity) - (n.starts[i + 1] ?? 0), st[k + 1]);
   $('nav-dist').textContent = fmtDistance(toNext, S.imperial);
   // On the last stretch the sign names where you are going; "You have arrived" comes on arrival (endNav).
   $('nav-instr').textContent = next.maneuver?.type === 'arrive' ? tr('Destination: {place}', { place: n.dest.title }) : stepText(next);
@@ -2132,16 +2262,16 @@ const seg = (attr, now, items) => `<div class="seg">${items.map(([v, label]) => 
 const onOff = (on) => tr(on ? 'on' : 'off');
 const langName = (id) => LANGS.find((l) => l.id === id).name;
 const SETTINGS_PAGES = [
-  { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `${tr('Drive mode')} ${onOff(S.drive)} · ${tr('auto drive')} ${onOff(S.autoDrive)} · ${tr('auto start')} ${onOff(S.autoStart)} · ${tr('pace notes')} ${onOff(S.rally)}` },
-  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${SOUND_NAME[S.sound]()} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
-  { id: 'language', icon: '🌐', title: 'App language', sub: () => (S.uiLang === 'auto' ? tr('Automatic') + ', ' : '') + UI_LANGS.find((l) => l.id === uiLang()).name },
-  { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${tr(S.themeMode)} · ${S.imperial ? 'mph' : 'km/h'}` },
-  { id: 'rally', icon: '🏁', title: 'Rally pace notes', sub: () => `${tr(S.rally ? 'On' : 'Off')} · ${langName(paceLang())} · ${customRoutes.listRoutes().length === 1 ? tr('1 custom route') : tr('{n} custom routes', { n: customRoutes.listRoutes().length })}` },
-  { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `${tr('Speed limit bar')} ${onOff(S.limitsOn)} · ${tr('trap alerts')} ${onOff(S.alerts)}` },
-  { id: 'battery', icon: '🔋', title: 'Battery and background', sub: () => `${tr('Battery saver')} ${S.saver === 'auto' ? tr('automatic') : onOff(S.saver === 'on')}` },
-  { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? tr('Saved: {km} km', { km: s.radiusKm }) : tr('Nothing saved'); } },
-  { id: 'homescreen', icon: '📱', title: 'Home screen app', sub: () => `${tr('Solid status bar')} ${onOff(S.solidBar)} · ${tr('icon')} ${S.homeIcon === 'match' ? tr('follows the map style') : S.homeIcon === 'default' ? tr('default') : LOOKS[S.homeIcon]?.name}` },
-  { id: 'about', icon: 'ℹ', title: 'About and credits', sub: () => tr('Tips, screen info, credits') },
+  { id: 'driving', icon: 'car', title: 'Driving', sub: () => `${tr('Drive mode')} ${onOff(S.drive)} · ${tr('auto drive')} ${onOff(S.autoDrive)} · ${tr('auto start')} ${onOff(S.autoStart)} · ${tr('pace notes')} ${onOff(S.rally)}` },
+  { id: 'voice', icon: 'volume', title: 'Voice and language', sub: () => `${SOUND_NAME[S.sound]()} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
+  { id: 'language', icon: 'globe', title: 'App language', sub: () => (S.uiLang === 'auto' ? tr('Automatic') + ', ' : '') + UI_LANGS.find((l) => l.id === uiLang()).name },
+  { id: 'map', icon: 'map', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${tr(S.themeMode)} · ${S.imperial ? 'mph' : 'km/h'}` },
+  { id: 'rally', icon: 'rally', title: 'Rally pace notes', sub: () => `${tr(S.rally ? 'On' : 'Off')} · ${langName(paceLang())} · ${customRoutes.listRoutes().length === 1 ? tr('1 custom route') : tr('{n} custom routes', { n: customRoutes.listRoutes().length })}` },
+  { id: 'alerts', icon: 'report', title: 'Alerts and speed limits', sub: () => `${tr('Speed limit bar')} ${onOff(S.limitsOn)} · ${tr('trap alerts')} ${onOff(S.alerts)}` },
+  { id: 'battery', icon: 'battery', title: 'Battery and background', sub: () => `${tr('Battery saver')} ${S.saver === 'auto' ? tr('automatic') : onOff(S.saver === 'on')}` },
+  { id: 'offline', icon: 'download', title: 'Offline map', sub: () => { const s = offline.info(); return s ? tr('Saved: {km} km', { km: s.radiusKm }) : tr('Nothing saved'); } },
+  { id: 'homescreen', icon: 'device', title: 'Home screen app', sub: () => `${tr('Solid status bar')} ${onOff(S.solidBar)} · ${tr('icon')} ${S.homeIcon === 'match' ? tr('follows the map style') : S.homeIcon === 'default' ? tr('default') : LOOKS[S.homeIcon]?.name}` },
+  { id: 'about', icon: 'info', title: 'About and credits', sub: () => tr('Tips, screen info, credits') },
 ];
 
 // One line of a language list. `now` is the current choice.
@@ -2156,7 +2286,7 @@ function settingsPageHtml(page) {
     <p class="note">${tr('When on, drive mode starts by itself once you hold about 15 km/h. When off, it only starts when you switch it on above.')}</p>
     <div class="setting"><span>${tr('Start the fastest route by itself')}</span>${switchBtn('autostart', S.autoStart, tr('Start the fastest route by itself'))}</div>
     <p class="note">${tr('When you ask for directions while driving (drive mode on, or faster than about 15 km/h), the fastest car route starts after 15 seconds. Pick another route, tap Back or close the routes to cancel.')}</p>
-    <div class="setting"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
+    <div class="setting"><span>${icon('rally', 22)}${tr('Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
     <p class="note">${tr('A rally co-driver reads the corners ahead ("left 4 tightens 2, 150") instead of the normal turn directions. The same switch as on the Rally pace notes page, which has more options and your custom routes.')}</p>`;
     case 'voice': return `
     <div class="setting"><span>${tr('Sound')}</span>${seg('sound', S.sound, [['all', tr('All')], ['alerts', tr('Alerts only')], ['mute', tr('Muted')]])}</div>
@@ -2182,7 +2312,7 @@ function settingsPageHtml(page) {
     </div>
     <p class="note">${tr('The menus, settings and the text on the map screen. The spoken directions and the pace notes have their own languages: see "Voice and language" and "Rally pace notes".')}</p>`;
     case 'map': return `
-    <div class="setting"><span>${tr('Map style')}</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)} ▾</button></div>
+    <div class="setting"><span>${tr('Map style')}</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)}</button></div>
     <div class="setting"><span>${tr('Theme')}</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${tr(m[0].toUpperCase() + m.slice(1))}</button>`).join('')}</div></div>
     <div class="setting"><span>${tr('3D buildings')}</span>${switchBtn('3d', S.buildings3d, tr('3D buildings'))}</div>
     <div class="setting"><span>${tr('Units')}</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>`;
@@ -2229,8 +2359,7 @@ function settingsPageHtml(page) {
     <h3>${tr('In the background')}</h3>
     <p class="note">${tr('Phone browsers stop GPS, directions and location sharing while Waybound is not on screen or the phone is locked. No web app can get around that. Your trip is kept, and carries on as soon as you come back.')}</p>
     ${'Notification' in window && 'serviceWorker' in navigator ? `<div class="setting"><span>${tr('Notify me when navigation pauses')}</span>${switchBtn('bgnotify', S.bgNotify && Notification.permission === 'granted', tr('Notify me when navigation pauses'))}</div>` : ''}
-    ${S.nav ? `<p class="note">${tr('Need directions with the screen off? Hand this destination to a maps app:')}</p>
-    <div class="row"><a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${S.nav.dest.coord[1]},${S.nav.dest.coord[0]}&travelmode=${{ car: 'driving', bike: 'bicycling', foot: 'walking', transit: 'transit' }[S.nav.mode]}">Google Maps</a><a class="btn small" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${S.nav.dest.coord[1]},${S.nav.dest.coord[0]}&dirflg=${{ car: 'd', bike: 'b', foot: 'w', transit: 'r' }[S.nav.mode]}">Apple Maps</a></div>` : ''}`;
+    <p class="note">${tr('For directions with the screen off, open the list of next steps while navigating: it can hand your destination to Google Maps or Apple Maps.')}</p>`;
     case 'offline': return `
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
@@ -2272,7 +2401,7 @@ function changeUiLang(choice) {
   S.uiLang = choice; store.set('uiLang', choice);
   setUiLang(choice);
   translatePage();
-  fillLookMenu(); previewKey = '';
+  paintQuick();
   updateFabs(); renderSpeed(); renderLimit(true);
   navKey = '';
   if (S.nav && S.here) navUpdate();
@@ -2285,17 +2414,17 @@ function renderSettings(page = S.setPage || 'home') {
   const info = SETTINGS_PAGES.find((x) => x.id === page);
   let html;
   if (!info) {
-    html = `<h2>${tr('Settings')}</h2><ul class="set-list">${SETTINGS_PAGES.map((x) => `<li><button class="set-row" data-page="${x.id}"><span class="set-icon">${x.icon}</span><span class="set-text"><b>${tr(x.title)}</b><small>${escapeHtml(x.sub())}</small></span><span class="set-chev">›</span></button></li>`).join('')}</ul>`;
+    html = `<h2>${tr('Settings')}</h2><ul class="set-list">${SETTINGS_PAGES.map((x) => `<li><button class="set-row" data-page="${x.id}"><span class="set-icon">${icon(x.icon, 22)}</span><span class="set-text"><b>${tr(x.title)}</b><small>${escapeHtml(x.sub())}</small></span><span class="set-chev">${icon('next', 20)}</span></button></li>`).join('')}</ul>`;
   } else {
-    html = `<div class="set-head"><button class="btn small" id="set-back" aria-label="${tr('Back to Settings')}">${tr('‹ Settings')}</button></div><h2>${tr(info.title)}</h2>${settingsPageHtml(page)}`;
+    html = `<div class="set-head"><button class="btn small" id="set-back" aria-label="${tr('Back to Settings')}">${icon('back', 20)}${tr('Settings')}</button></div><h2>${tr(info.title)}</h2>${settingsPageHtml(page)}`;
   }
   openSheet('settings', html, true);
   $('sheet').scrollTop = 0;
   document.querySelectorAll('[data-page]').forEach((b) => { b.onclick = () => renderSettings(b.dataset.page); });
   if ($('set-back')) $('set-back').onclick = () => renderSettings('home');
   if (!info) return;
-  if ($('open-looks')) $('open-looks').onclick = (e) => { e.stopPropagation(); setLookMenu(true); };
-  document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { S.themeMode = b.dataset.theme; store.set('themeMode', S.themeMode); S.theme = effectiveTheme(); applyStyle(); renderSettings(); }; });
+  if ($('open-looks')) $('open-looks').onclick = () => openLooks();
+  document.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => { setThemeMode(b.dataset.theme); renderSettings(); }; });
   document.querySelectorAll('[data-3d]').forEach((b) => { b.onclick = () => { S.buildings3d = b.dataset['3d'] === '1'; store.set('buildings3d', S.buildings3d); applyStyle(); if (S.buildings3d && map.getPitch() < 30) map.easeTo({ pitch: 50 }); renderSettings(); }; });
   document.querySelectorAll('[data-units]').forEach((b) => { b.onclick = () => { S.imperial = b.dataset.units === 'mi'; store.set('imperial', S.imperial); updateFabs(); renderSpeed(); renderSettings(); }; });
   document.querySelectorAll('[data-alerts]').forEach((b) => { b.onclick = () => { S.alerts = b.dataset.alerts === '1'; store.set('alerts', S.alerts); if (!S.alerts) hzClear(); renderSettings(); }; });

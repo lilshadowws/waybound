@@ -155,6 +155,7 @@ const scenes = [
     await b.click(); assert.equal(await m(), '"alerts"'); const k = (await t.spoken()).length;
     for (let e = 2000; e <= 2980; e += 20) await t.drive(at(e)); assert.equal((await t.spoken()).length, k, 'alerts only: no directions');
     await b.click(); assert.equal(await m(), '"mute"'); await b.click(); assert.equal(await m(), '"all"');
+    await t.page.locator('#nav-more').click(); await t.page.clock.fastForward(300); assert.equal(await t.page.locator('#nav-steps a[href*="destination=48.2"]').count(), 1);
     await t.page.locator('#nav-end').click();
     for (const [id, attr, v] of [['alerts', 'overspeed', 'voice'], ['alerts', 'lead', 'early'], ['alerts', 'alerttype', 'police:0'], ['voice', 'brief', '1'], ['battery', 'saver', 'on']]) {
       await t.page.locator('#btn-settings').click(); await t.page.clock.fastForward(400);

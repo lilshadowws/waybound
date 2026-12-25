@@ -235,7 +235,20 @@ export const DE = {
   'In the background': 'Im Hintergrund',
   'Phone browsers stop GPS, directions and location sharing while Waybound is not on screen or the phone is locked. No web app can get around that. Your trip is kept, and carries on as soon as you come back.': 'Handy-Browser halten GPS, Ansagen und das Teilen des Standorts an, solange Waybound nicht auf dem Bildschirm ist oder das Handy gesperrt ist. Das kann keine Web-App umgehen. Deine Fahrt bleibt erhalten und geht weiter, sobald du zurückkommst.',
   'Notify me when navigation pauses': 'Benachrichtigen, wenn die Navigation pausiert',
-  'Need directions with the screen off? Hand this destination to a maps app:': 'Ansagen bei ausgeschaltetem Bildschirm? Gib dieses Ziel an eine Karten-App weiter:',
+  'For directions with the screen off, open the list of next steps while navigating: it can hand your destination to Google Maps or Apple Maps.': 'Für Ansagen bei ausgeschaltetem Bildschirm öffne während der Fahrt die Liste der nächsten Schritte: Sie kann dein Ziel an Google Maps oder Apple Maps weitergeben.',
+  'With the screen off': 'Bei ausgeschaltetem Bildschirm', 'Browsers pause Waybound then. Continue in a maps app instead:': 'Browser halten Waybound dann an. Fahre stattdessen mit einer Karten-App weiter:',
   'Notifications are blocked for Waybound. Allow them in your phone settings.': 'Benachrichtigungen sind für Waybound blockiert. Erlaube sie in den Handy-Einstellungen.',
   'The route service did not answer in time': 'Der Routendienst hat nicht rechtzeitig geantwortet',
+  // ---- search screen, saved places, map style gallery, turn banner ----
+  'Close search': 'Suche schließen', 'Quick search': 'Schnellsuche', 'Home': 'Zuhause', 'Work': 'Arbeit', 'Set address': 'Adresse festlegen',
+  'Search your home address': 'Deine Adresse suchen', 'Search your work address': 'Adresse der Arbeit suchen', 'Saved as home': 'Als Zuhause gespeichert', 'Saved as work': 'Als Arbeit gespeichert',
+  'Places nearby': 'In der Nähe', 'Saved places': 'Gespeicherte Orte', 'Recent': 'Zuletzt', 'Clear': 'Leeren', 'Saved': 'Gespeichert', 'Favourite': 'Favorit',
+  'Pick a map style with the picture button on the right.': 'Mit dem Bildknopf rechts wählst du einen Kartenstil.',
+  'arrive {time}': 'Ankunft {time}', 'Then': 'Danach', 'your destination': 'dein Ziel', 'Whole route': 'Ganze Route',
+  'Make the panel bigger or smaller': 'Fenster vergrößern oder verkleinern',
+  // where the pictures of the map styles were taken
+  'Karlskirche, Vienna': 'Karlskirche, Wien', 'Salzburg': 'Salzburg', 'Marienplatz, Munich': 'Marienplatz, München', 'Museum Island, Berlin': 'Museumsinsel, Berlin',
+  'Old town, Zurich': 'Altstadt, Zürich', 'Old Town, Prague': 'Altstadt, Prag', 'Grand Canal, Venice': 'Canal Grande, Venedig', 'Île de la Cité, Paris': 'Île de la Cité, Paris',
+  'Eixample, Barcelona': 'Eixample, Barcelona', 'Canals, Amsterdam': 'Grachten, Amsterdam', 'Westminster, London': 'Westminster, London', 'Gamla Stan, Stockholm': 'Gamla Stan, Stockholm',
+  'Lower Manhattan, New York': 'Lower Manhattan, New York', 'Botafogo, Rio de Janeiro': 'Botafogo, Rio de Janeiro', 'Ginza, Tokyo': 'Ginza, Tokio', 'Circular Quay, Sydney': 'Circular Quay, Sydney',
 };
