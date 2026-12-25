@@ -1,11 +1,7 @@
 // Three phones in one party, in real browsers against the real Supabase services on this machine:
 //   tests/supabase/up.sh && node tests/browser/party.mjs          (needs Docker and Playwright, about a minute)
-<<<<<<< HEAD
 //   WB_URL, WB_KEY, WB_RUN and WB_PASS run it against the shared project, see tests/party.live.mjs (anna, ben, cleo)
-//   SHOTS=folder also saves pictures of the screens
-=======
 //   SHOTS=folder also saves pictures of the screens, LOOK=block THEME=day picks the map style for them
->>>>>>> origin/test
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import http from 'node:http';
