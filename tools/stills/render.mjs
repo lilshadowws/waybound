@@ -30,17 +30,22 @@ async function worker(browser) {
       await page.goto(base + '?debug');
       await page.addStyleTag({ content: 'body > *:not(#map), .maplibregl-control-container, .maplibregl-marker { display: none !important; }' });
       await page.waitForFunction(() => window.wbMap && window.wbMap.isStyleLoaded(), null, { timeout: 60000 });
+      // Names and badges are too small to read in a picture this size: only the world itself.
+      await page.evaluate(() => { for (const l of window.wbMap.getStyle().layers) if (l.type === 'symbol') window.wbMap.setLayoutProperty(l.id, 'visibility', 'none'); });
       for (const p of places) {
         const t0 = Date.now();
-        await page.evaluate((v) => new Promise((done) => {
-          const m = window.wbMap;
-          m.jumpTo({ center: v.at, zoom: v.zoom, bearing: v.bearing, pitch: v.pitch });
-          const end = () => { clearTimeout(limit); setTimeout(done, 700); }; // buildings are cut up just after the tiles arrive
-          const limit = setTimeout(end, 40000);
-          setTimeout(() => (m.loaded() && m.areTilesLoaded() ? end() : m.once('idle', end)), 400);
-        }), p);
-        await page.waitForTimeout(300);
-        const png = await page.screenshot();
+        await page.evaluate((v) => window.wbMap.jumpTo({ center: v.at, zoom: v.zoom, bearing: v.bearing, pitch: v.pitch }), p);
+        // Done when the tiles are in, the buildings (cut up after the tiles arrive) stand, and two pictures in a row are the same.
+        let png = null, extruded = 0;
+        for (let i = 0; i < 40; i++) {
+          await page.waitForTimeout(700);
+          const st = await page.evaluate(() => { const m = window.wbMap; return m.loaded() && m.areTilesLoaded() ? m.queryRenderedFeatures().filter((f) => f.layer.type === 'fill-extrusion').length : -1; });
+          if (st < 0) { png = null; continue; }
+          const now = await page.screenshot();
+          if (png && now.equals(png) && st === extruded && (st > 0 || look === 'satellite' || i > 12)) break;
+          png = now; extruded = st;
+        }
+        if (!png) throw new Error(`${p.id}: the map never finished loading`);
         const bytes = await page.evaluate(async ([b64, w, h]) => {
           const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob(), { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
           const c = new OffscreenCanvas(w, h);
@@ -51,7 +56,7 @@ async function worker(browser) {
         const file = path.join(out, stillUrl(p, look, theme));
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, Buffer.from(bytes));
-        console.log(file, `${(bytes.length / 1024).toFixed(0)} kB`, `${((Date.now() - t0) / 1000).toFixed(1)} s`, bytes.length < 6000 ? 'SUSPICIOUSLY EMPTY' : '');
+        console.log(file, `${(bytes.length / 1024).toFixed(0)} kB`, `${((Date.now() - t0) / 1000).toFixed(1)} s`, extruded || look === 'satellite' ? '' : 'NO BUILDINGS');
       }
     } catch (e) { failed++; console.error(`FAILED ${look} ${theme}: ${e.message}`); }
     await ctx.close();

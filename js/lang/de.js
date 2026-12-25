@@ -244,6 +244,7 @@ export const DE = {
   'Search your home address': 'Deine Adresse suchen', 'Search your work address': 'Adresse der Arbeit suchen', 'Saved as home': 'Als Zuhause gespeichert', 'Saved as work': 'Als Arbeit gespeichert',
   'Places nearby': 'In der Nähe', 'Saved places': 'Gespeicherte Orte', 'Recent': 'Zuletzt', 'Clear': 'Leeren', 'Saved': 'Gespeichert', 'Favourite': 'Favorit',
   'Pick a map style with the picture button on the right.': 'Mit dem Bildknopf rechts wählst du einen Kartenstil.',
+  'Searching…': 'Suche läuft …', 'Parking near {place}': 'Parken bei {place}', 'Parking at the destination': 'Parken am Ziel', '{d} from there': '{d} von dort', '+{n} min': '+{n} min',
   'arrive {time}': 'Ankunft {time}', 'Then': 'Danach', 'your destination': 'dein Ziel', 'Whole route': 'Ganze Route',
   'Make the panel bigger or smaller': 'Fenster vergrößern oder verkleinern',
   // where the pictures of the map styles were taken
