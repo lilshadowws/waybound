@@ -96,9 +96,8 @@ const KINDS = {
   },
 
   // A WFS that can answer in GeoJSON. type: the layer's name, or a pattern for it.
-  // whole: ask for everything at once (servers without a sort order refuse pages).
   // key: a unique, indexed number to page by, for large layers (skipping ahead gets slower and slower).
-  async *wfs({ url, type, page = 5000, sort, key, whole = false, version = '2.0.0', format = 'application/json' }) {
+  async *wfs({ url, type, page = 5000, sort, key, version = '2.0.0', format = 'application/json' }) {
     if (type instanceof RegExp) {
       const caps = await (await fetch(`${url}?service=WFS&request=GetCapabilities&version=${version}`, { headers: UA })).text();
       const names = [...caps.matchAll(/<(?:\w+:)?FeatureType\b[^>]*>\s*(?:<(?:\w+:)?Name[^>]*>)([^<]+)/g)].map((m) => m[1]);
@@ -108,10 +107,10 @@ const KINDS = {
       type = hit;
     }
     for (let start = 0, last = -1; ; start += page) {
-      const json = await getJson(`${url}?${new URLSearchParams({ service: 'WFS', version, request: 'GetFeature', [version === '1.0.0' ? 'typeName' : 'typeNames']: type, outputFormat: format, srsName: 'EPSG:4326', ...(whole ? {} : { count: String(page) }), ...(whole ? {} : key ? { cql_filter: `${key} > ${last}`, sortBy: key } : { startIndex: String(start), ...(sort ? { sortBy: sort } : {}) }) })}`);
+      const json = await getJson(`${url}?${new URLSearchParams({ service: 'WFS', version, request: 'GetFeature', typeNames: type, outputFormat: format, srsName: 'EPSG:4326', count: String(page), ...(key ? { cql_filter: `${key} > ${last}`, sortBy: key } : { startIndex: String(start), ...(sort ? { sortBy: sort } : {}) }) })}`);
       if (key && json.features.length) last = json.features[json.features.length - 1].properties[key];
       yield* json.features;
-      if (whole || json.features.length < page) return;
+      if (json.features.length < page) return;
     }
   },
 
