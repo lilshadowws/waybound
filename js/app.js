@@ -18,13 +18,19 @@ import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
-import { LANGS, chooseLang, instruction, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
+import { LANGS, chooseLang, instruction, instructionThen, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
 import { createSpeaker } from './speaker.js';
 import { createNeural } from './neural/engine.js';
-import { createMixer } from './audiomix.js';
+import { createMixer, chimeSamples, CHIME } from './audiomix.js';
 import { voicesOf, familyOf, TAG_OF } from './neural/catalog.js';
 import { createSystemVoice } from './systemvoice.js';
 import { createProgress, advance, stepAt } from './progress.js';
+import { GpsFilter, Coaster, signalState } from './nav/gps.js';
+import { nearestBetween, indexAt, pointAt, matchRoute, OffRoute, Backoff } from './nav/match.js';
+import { realSteps, stepStarts, marksFor, dueMark, secondsLeft } from './nav/guide.js';
+import { createTripStore } from './nav/trip.js';
+import { createScreenLock, createSaver, createWatcher, frameGap } from './nav/power.js';
+import { OverSpeed, SectionControl } from './nav/alerts.js';
 import { countryAt, knownCountry } from './region.js';
 import { Glide, CameraEase } from './glide.js';
 import { routeColours } from './routecolors.js';
@@ -44,7 +50,7 @@ import { tr, uiLang, setUiLang, UI_LANGS, collectPage, translatePage, decimal } 
 const $ = (id) => document.getElementById(id);
 const store = {
   get: (k, d) => { try { const v = localStorage.getItem('wb.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set: (k, v) => localStorage.setItem('wb.' + k, JSON.stringify(v)),
+  set: (k, v) => { try { localStorage.setItem('wb.' + k, JSON.stringify(v)); } catch { /* storage full or blocked: the setting lasts until you close the app */ } },
 };
 
 // ---------------------------------------------------------------------------
@@ -56,7 +62,19 @@ const S = {
   theme: 'day',                              // effective theme
   buildings3d: store.get('buildings3d', true),
   imperial: store.get('imperial', false),
-  voice: store.get('voice', true),
+  sound: store.get('sound', store.get('voice', true) ? 'all' : 'alerts'), // 'all', 'alerts' (warnings only) or 'mute'
+  voice: true,        // anything may be spoken at all (follows `sound`)
+  brief: store.get('brief', false),       // fewer directions: no early announcement
+  loudVoice: store.get('loudVoice', true), // directions made to carry over music and voice chat
+  alertSound: store.get('alertSound', store.get('voice', true) ? 'both' : 'chime'), // 'both', 'chime' or 'none'
+  alertLead: store.get('alertLead', 'normal'), // how early traps are announced: 'early', 'normal' or 'late'
+  alertTypes: { police: true, mobile: true, camera: true, ...store.get('alertTypes', {}) },
+  shareAlerts: store.get('shareAlerts', true), // exchange reported traps with your party
+  overSpeed: store.get('overSpeed', 'flash'),  // over the limit: 'off', 'flash', 'chime' or 'voice'
+  overBy: store.get('overBy', 5),              // ... from this many km/h above it (chime and voice)
+  sectionOn: store.get('sectionOn', true),     // average speed in section control
+  saver: store.get('saver', 'auto'),           // battery saver: 'auto', 'on' or 'off'
+  bgNotify: store.get('bgNotify', false),      // notification when the browser pauses navigation
   voiceLang: store.get('voiceLang', 'auto'), // 'auto' (by country) or a language id from voice.js
   uiLang: store.get('uiLang', 'en'),         // the app's own text: 'en', 'de' or 'auto' (the phone's language), see i18n.js
   autoStart: store.get('autoStart', true), // start the fastest route by itself after 15 s while driving
@@ -88,6 +106,7 @@ const S = {
   panel: null,        // which sheet is open
 };
 
+S.voice = S.sound !== 'mute';
 setUiLang(S.uiLang);
 collectPage();
 translatePage();
@@ -375,11 +394,57 @@ let meAdded = false;
 let prevFix = null;
 let firstFix = true;
 
-function onPosition(pos) {
+// Every fix of the phone comes in here and is cleaned first (nav/gps.js); the rest of the app only sees the result.
+const gps = new GpsFilter();
+const coaster = new Coaster();
+let lastFixAt = 0, lastMoveAt = Date.now(), restAt = null;
+function onFix(raw) {
+  const { pos } = gps.push(raw);
+  if (!pos) return;
+  lastFixAt = Date.now();
+  // The estimate of a tunnel ends with the first real fix, even when it had run ahead of you.
+  if (coaster.active && S.nav) S.nav.progress.at = 0;
+  onPosition(pos, raw);
+  if (S.speed > 1 || !restAt || distance(restAt, S.here) > Math.max(60, pos.coords.accuracy * 1.5)) { lastMoveAt = lastFixAt; restAt = S.here; }
+  const n = S.nav;
+  if (n && n.mode === 'car' && !n.off && n.progress.at) coaster.fix(n.progress.along, S.speed || 0, lastFixAt); else coaster.stop();
+  paintSignal();
+}
+// Once a second: no signal at speed (a tunnel) moves you on along the route at the speed you had.
+function coast(now = Date.now()) {
+  const n = S.nav, along = n && !document.hidden ? coaster.tick(now) : null;
+  if (along === null) return false;
+  if (along > n.total - 60) { coaster.stop(); return false; } // arriving is never guessed
+  const at = pointAt(n.geometry, n.cum, along);
+  S.speed = coaster.from.speed; S.course = at.course; S.here = at.pos;
+  S.pos = { timestamp: now, estimated: true, coords: { longitude: at.pos[0], latitude: at.pos[1], accuracy: 60 + (now - coaster.from.at) / 1000 * 3, speed: S.speed, heading: at.course, altitude: null, altitudeAccuracy: null } };
+  glide.fix(at.pos, S.speed, at.course, performance.now() / 1000);
+  advance(n.progress, along, now, S.speed);
+  renderSpeed();
+  navUpdate(true);
+  hazards.check({ here: S.here, course: S.course, speed: S.speed, nav: S.nav });
+  return true;
+}
+// A small note when the position is not to be trusted. Nothing shows while all is well.
+const chips = document.createElement('div');
+chips.className = 'nav-chips';
+chips.innerHTML = '<div id="gps-chip" class="nav-chip hidden" role="status"></div><div id="sec-chip" class="nav-chip hidden" aria-live="off"></div>';
+document.body.appendChild(chips);
+function paintSignal() {
+  const el = $('gps-chip');
+  const busy = S.nav || S.drive;
+  const state = signalState({ accuracy: S.pos ? S.pos.coords.accuracy : null, sinceFix: Date.now() - lastFixAt, speed: S.speed || 0 });
+  const text = !busy ? '' : S.pos && S.pos.estimated ? tr('No GPS: position estimated')
+    : state === 'none' ? tr('Looking for GPS…') : state === 'lost' ? tr('GPS signal lost') : state === 'weak' ? tr('Weak GPS signal') : '';
+  el.classList.toggle('hidden', !text);
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function onPosition(pos, raw = pos) {
   const { longitude, latitude, speed, heading, accuracy } = pos.coords;
   const here = [longitude, latitude];
   // Speed: filtered and smoothed (see speed.js).
-  S.speed = speedTracker.update(pos);
+  S.speed = speedTracker.update(raw);
   // Direction of travel: device heading when moving, else from real movement
   // (more than the GPS error), never from jitter while standing still.
   if (Number.isFinite(heading) && S.speed > 1.5) S.course = heading;
@@ -389,6 +454,7 @@ function onPosition(pos) {
   const lim = limits.update(here, S.course, S.speed);
   S.limit = S.limitsOn ? lim : null;
   renderSpeed();
+  speedAlerts(lim);
 
   glide.fix(here, S.speed, S.course, performance.now() / 1000);
   if (!meAdded) { meMarker.setLngLat(here); meMarker.addTo(map); meAdded = true; }
@@ -415,6 +481,27 @@ function renderSpeed() {
   const v = S.speed * (S.imperial ? 2.236936 : 3.6);
   el.textContent = v < 1 ? '0' : Math.round(v);
   renderLimit();
+}
+
+// Too fast (Settings, Alerts) and the average speed in section control.
+const overSpeed = new OverSpeed(), section = new SectionControl();
+function speedAlerts(lim) {
+  const now = Date.now(), kmh = (S.speed || 0) * 3.6;
+  if (S.overSpeed === 'chime' || S.overSpeed === 'voice') {
+    const sure = !!lim && !lim.implied && lim.source !== 'advisory' && lim.source !== 'nearby';
+    if (overSpeed.update({ kmh, limit: lim ? lim.kmh : null, tolerance: S.overBy, sure }, now)) {
+      if (S.overSpeed === 'voice') speakAlert('over', `over:${now}`); else beepSoft();
+    }
+  } else overSpeed.reset();
+  const el = $('sec-chip');
+  const z = S.alerts && S.sectionOn ? section.update(hazards.sections(), S.here, S.speed, now) : (section.reset(), null);
+  el.classList.toggle('hidden', !z);
+  if (z) {
+    const u = (x) => Math.round(x * (S.imperial ? 0.621371 : 1));
+    el.textContent = `Ø ${u(z.average)}${z.limit ? ' / ' + u(z.limit) : ''} ${S.imperial ? 'mph' : 'km/h'} · ${fmtDistance(z.left, S.imperial)}`;
+    el.classList.toggle('over', !!z.limit && z.average > z.limit + 1);
+    el.title = tr('Average speed in section control');
+  }
 }
 
 // The limit meter left of the speed circle: fills bottom to top as you approach
@@ -446,7 +533,7 @@ function renderLimit(force) {
   if ($('limit-src').textContent !== src) $('limit-src').textContent = src;
   if (!lim) { limitOver = false; return; }
   if (S.limit.source === 'advisory') { limitOver = false; return; } // a recommendation: no flash
-  if (!limitOver && kmh > lim + 2) { limitOver = true; flashLimit(); }
+  if (!limitOver && kmh > lim + 2) { limitOver = true; if (S.overSpeed !== 'off') flashLimit(); }
   else if (limitOver && kmh <= lim) limitOver = false;
 }
 function flashLimit() {
@@ -464,9 +551,16 @@ new ResizeObserver(() => renderLimit(true)).observe($('limit-bar'));
 const speedTracker = new SpeedTracker();
 // When fixes stop arriving (standing still, tunnel), ease the display to 0.
 setInterval(() => {
-  const before = S.speed;
-  S.speed = speedTracker.tick();
-  if (S.speed !== before) renderSpeed();
+  if (document.hidden) return;
+  if (!coast()) {
+    const before = S.speed;
+    S.speed = speedTracker.tick();
+    if (S.speed !== before) renderSpeed();
+  }
+  watcher.tick(S.speed > 4);
+  screenLock.check();
+  if (S.nav && S.nav.lost) reroute(S.nav);
+  paintSignal();
   driveWatch();
   recenterWatch();
 }, 1000);
@@ -478,17 +572,24 @@ $('speed').onclick = () => {
   if (S.nav) navUpdate();
 };
 
-let watchId = null;
+// Precise GPS while you navigate, drive, follow yourself or move; the frugal mode once you have rested for three
+// minutes. The first sign of movement brings GPS back.
+const watcher = createWatcher({
+  onFix,
+  precise: () => !!S.nav || S.drive || S.follow || !!social.state.party || Date.now() - lastMoveAt < 180000,
+  onError: (err) => {
+    if (err.code === err.PERMISSION_DENIED) toast(tr('Location is blocked. Allow it in your browser settings to see your speed and route from here.'));
+    paintSignal();
+  },
+});
 function startGeolocation() {
   if (!('geolocation' in navigator)) { toast(tr('Location is not available on this device')); return; }
-  if (watchId !== null) return;
-  watchId = navigator.geolocation.watchPosition(onPosition, (err) => {
-    if (err.code === err.PERMISSION_DENIED) {
-      toast(tr('Location is blocked. Allow it in your browser settings to see your speed and route from here.'));
-      watchId = null;
-    }
-  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  watcher.start();
 }
+// Allowed later in the browser's settings: carry on without a reload.
+try {
+  navigator.permissions.query({ name: 'geolocation' }).then((p) => { p.onchange = () => { if (p.state === 'granted') startGeolocation(); }; }).catch(() => {});
+} catch { /* old browser */ }
 
 // Back to the follow camera: navigation or drive mode view again.
 function recenter() {
@@ -539,12 +640,14 @@ function recenterWatch(now = Date.now()) {
 // Smooth movement: every frame the marker and the follow camera glide to where
 // you should be by now, so the picture moves steadily between GPS fixes.
 // ---------------------------------------------------------------------------
-let camGoal = null, camActive = false, lastFrame = 0, locFrame = 0;
+let camGoal = null, camActive = false, lastFrame = 0, locFrame = 0, lively = 0, lastCam = '';
 const snapOff = [0, 0]; // how far the cursor is drawn from the GPS position to sit in the middle of the road
 // The middle of the road at a position: the planned route while navigating, else the road matched from OpenStreetMap.
 function roadCentre(p, course) {
   if (S.nav && S.nav.geometry && !S.nav.off) {
-    const n = nearestOnLine(S.nav.geometry, S.nav.cum, p);
+    // only the stretch around you: the whole of a long route is too much work for every frame
+    const { cum, progress } = S.nav;
+    const n = nearestBetween(S.nav.geometry, cum, p, indexAt(cum, progress.along - 150), indexAt(cum, progress.along + 400) + 1);
     if (n.dist <= 30) {
       const a = S.nav.geometry[n.index], b = S.nav.geometry[n.index + 1];
       return [a[0] + (b[0] - a[0]) * n.t, a[1] + (b[1] - a[1]) * n.t];
@@ -566,6 +669,10 @@ function fingerDown() {
 }
 function followFrame(ts) {
   requestAnimationFrame(followFrame);
+  // Standing still or saving battery: fewer pictures.
+  if (S.speed > 0.5 || map.isMoving()) lively = ts;
+  const pause = frameGap({ moving: ts - lively < 2500, driving: !!S.nav || S.drive, saver: saver.active });
+  if (pause && ts - lastFrame * 1000 < pause - 4) return;
   const t = ts / 1000, dt = lastFrame ? Math.min(t - lastFrame, 0.25) : 0;
   lastFrame = t;
   if (!meAdded || document.hidden) return;
@@ -586,7 +693,7 @@ function followFrame(ts) {
 
   const navCam = S.nav ? !S.nav.free : S.drive && !S.driveFree;
   const driveLike = navCam && camGoal;
-  if (map.isMoving() || fingerDown()) { camActive = false; return; } // someone else (a fly-to, the user) has the camera
+  if (map.isMoving() || fingerDown()) { camActive = false; lastCam = ''; return; } // someone else (a fly-to, the user) has the camera
   if (driveLike) {
     if (!camActive) {
       camEase.seed({ bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), top: map.getPadding().top });
@@ -594,12 +701,23 @@ function followFrame(ts) {
     }
     camEase.setTarget(camGoal);
     const c = camEase.step(dt);
-    map.jumpTo({ center: pos, bearing: c.bearing, pitch: c.pitch, zoom: c.zoom, padding: { top: c.top, bottom: 0, left: 0, right: 0 } });
+    // The map is drawn again only when the view really changed (about 10 cm, a quarter of a pixel when closest).
+    const key = `${pos[0].toFixed(6)},${pos[1].toFixed(6)},${c.bearing.toFixed(1)},${c.pitch.toFixed(1)},${c.zoom.toFixed(3)},${Math.round(c.top)}`;
+    if (key !== lastCam) { lastCam = key; map.jumpTo({ center: pos, bearing: c.bearing, pitch: c.pitch, zoom: c.zoom, padding: { top: c.top, bottom: 0, left: 0, right: 0 } }); }
   } else {
     camActive = false;
-    if (S.follow && !S.nav && !S.drive) map.jumpTo({ center: g.pos });
+    const key = `${g.pos[0].toFixed(6)},${g.pos[1].toFixed(6)}`;
+    if (S.follow && !S.nav && !S.drive && key !== lastCam) { lastCam = key; map.jumpTo({ center: g.pos }); }
   }
 }
+// Battery saver: the map in single resolution and fewer frames (iPhones do not tell a page their battery level,
+// so there it is a switch).
+const PIXELS = Math.min(2, window.devicePixelRatio || 1);
+const saver = createSaver({
+  setting: () => S.saver,
+  onChange: (on) => { try { map.setPixelRatio(on ? 1 : PIXELS); } catch { /* keep the sharper map */ } if (on && S.saver === 'auto') toast(tr('Battery low: battery saver is on')); },
+});
+saver.update();
 requestAnimationFrame(followFrame);
 
 // ---------------------------------------------------------------------------
@@ -1177,31 +1295,34 @@ function clearRoute() {
 // ---------------------------------------------------------------------------
 // Navigation (turn by turn for car, bike, walk; guided overview for transit)
 // ---------------------------------------------------------------------------
-let wakeLock = null;
-async function keepAwake(on) {
-  try {
-    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
-    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
-  } catch { /* not allowed, fine */ }
-}
-document.addEventListener('visibilitychange', () => { if (S.nav && document.visibilityState === 'visible') keepAwake(true); });
+const screenLock = createScreenLock({
+  // Said once a week at most, and after the messages of the start.
+  onUnavailable: () => {
+    if (Date.now() - store.get('lockSaid', 0) < 7 * 86400e3) return;
+    store.set('lockSaid', Date.now());
+    setTimeout(() => { if (S.nav && !screenLock.held) toast(tr('This browser cannot keep the screen on. Set Auto-Lock to Never in your phone settings while you navigate.'), null, 7000); }, 12000);
+  },
+});
+const keepAwake = (on) => screenLock.set(on);
 
 let navKey = '';
 
 let routeSeq = 0;
-function prepareNav(route) {
+function prepareNav(original) {
+  const route = { ...original, steps: realSteps(original.steps || []) };
   const geometry = route.geometry;
   const cum = cumulative(geometry);
   const total = cum[cum.length - 1] || 1;
-  const stepSum = route.steps.reduce((s, st) => s + st.distance, 0) || 1;
-  const k = total / stepSum;
-  const starts = [];
-  let acc = 0;
-  route.steps.forEach((st) => { starts.push(acc); acc += st.distance * k; });
-  return { id: 'r' + (++routeSeq), route, geometry, cum, total, starts, announced: new Set(), progress: createProgress(), step: 0, off: 0, rerouting: false, free: false };
+  const starts = stepStarts(geometry, cum, route.steps);
+  return { id: 'r' + (++routeSeq), route, geometry, cum, total, starts, said: new Map(), progress: createProgress(), step: 0, off: 0, offRoute: new OffRoute(), retry: new Backoff(), rerouting: false, lost: false, free: false };
 }
 
-function startNav() {
+const trips = createTripStore({
+  getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k),
+});
+let tripSavedAt = 0;
+// resume: { along } when a trip carries on after a refresh or crash.
+function startNav(resume = null) {
   const route = selectedRoute();
   if (!route) return;
   cancelAutoStart();
@@ -1209,12 +1330,14 @@ function startNav() {
   S.nav = { ...prepareNav(route), mode: route.mode, dest: S.place, custom: S.pendingCustom || null };
   S.pendingCustom = null;
   if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, S.nav.custom.points);
+  if (resume && resume.along > 0) S.nav.progress.along = resume.along;
+  trips.save(S.nav); tripSavedAt = Date.now();
   rally.reset(); // a new trip: nothing has been read yet
   S.follow = true;
   document.body.classList.add('navigating');
   $('nav-banner').classList.remove('hidden');
   $('nav-footer').classList.remove('hidden');
-  $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
+  paintSound();
   paintRallyButton();
   closeSheet(); // pressing Start closes the route menu for every kind of trip
   S.navOpen = false; navKey = ''; $('nav-steps').classList.add('hidden'); $('nav-more').classList.remove('open');
@@ -1222,7 +1345,7 @@ function startNav() {
   keepAwake(true);
   // The first sentence waits briefly for the country lookup (Automatic voice language), then speaks.
   const nav = S.nav;
-  const first = () => { if (route.mode !== 'transit') { warmVoice(); speakStep(nav, route.steps[0], null, 'start'); } };
+  const first = () => { if (resume) { warmVoice(); return; } if (route.mode !== 'transit') { warmVoice(); speakStep(nav, route.steps[0], null, 'start'); } };
   if (S.voiceLang === 'auto' && !knownCountry() && S.here) {
     nav.holdVoice = true;
     Promise.race([countryAt(S.here), new Promise((r) => setTimeout(r, 1500))]).then(() => { nav.holdVoice = false; if (S.nav === nav) first(); });
@@ -1235,6 +1358,7 @@ function startNav() {
 function endNav(msg) {
   if (S.nav) { const id = S.nav.id; speaker.cancel((q) => q.group === id); } // what is still waiting is no use now; the one speaking finishes
   S.nav = null;
+  trips.clear(); coaster.stop(); closeNotice(); paintSignal();
   rally.reset(); renderPaceStrip();
   if (!S.drive) { camGoal = null; camActive = false; }
   document.body.classList.remove('navigating');
@@ -1248,11 +1372,18 @@ function endNav(msg) {
   if (msg) toast(msg);
 }
 $('nav-end').onclick = () => { speaker.stop(); endNav(); clearRoute(); placeMarker.remove(); closeSheet(); };
-$('nav-voice').onclick = () => {
-  S.voice = !S.voice; store.set('voice', S.voice);
-  $('nav-voice').textContent = S.voice ? '🔊' : '🔇';
-  if (!S.voice) speaker.stop();
-};
+// All sound, warnings only, or silence.
+const SOUNDS = ['all', 'alerts', 'mute'];
+const SOUND_ICON = { all: '🔊', alerts: '🔔', mute: '🔇' };
+const SOUND_NAME = { all: () => tr('Directions and alerts'), alerts: () => tr('Alerts only'), mute: () => tr('Muted') };
+function paintSound() { $('nav-voice').textContent = SOUND_ICON[S.sound]; $('nav-voice').dataset.sound = S.sound; }
+function setSound(mode) {
+  S.sound = mode; S.voice = mode !== 'mute';
+  store.set('sound', mode); store.set('voice', S.voice);
+  paintSound();
+  if (mode === 'mute') speaker.stop(); else if (mode === 'alerts') speaker.cancel((q) => q.group !== 'alert', { current: true });
+}
+$('nav-voice').onclick = () => { setSound(SOUNDS[(SOUNDS.indexOf(S.sound) + 1) % SOUNDS.length]); toast(SOUND_NAME[S.sound]()); };
 
 // The language the voice speaks: your pick, or by the country you are in.
 const voiceLang = () => chooseLang(S.voiceLang, knownCountry(), navigator.language);
@@ -1294,23 +1425,31 @@ function say(spec, force = false) {
 }
 const navIs = (nav) => () => !!S.nav && S.nav.id === nav.id;
 // A step, with its distance when announced ahead ("In 300 meters, turn right onto …").
-function speakStep(nav, step, dist, key, mark) {
+function speakStep(nav, step, dist, key, mark, after = null) {
+  if (S.sound !== 'all') return;
   const l = voiceLang();
   const idx = nav.route.steps.indexOf(step);
   say({
-    id: `${nav.id}:${key}`, text: sayable(instruction(step, l, dist, S.imperial)), lang: l,
+    id: `${nav.id}:${key}`, text: stepSentence(step, dist, after), lang: l, loud: S.loudVoice,
     topic: `${nav.id}:${idx}`, group: nav.id, priority: mark === 'last' ? 'urgent' : 'normal',
     isValid: () => navIs(nav)() && nav.step < Math.max(1, idx),
   });
 }
+const stepSentence = (step, dist, after) => sayable(after ? instructionThen(step, after, voiceLang(), dist, S.imperial) : instruction(step, voiceLang(), dist, S.imperial));
 function speakPhrase(key, nav, priority = 'normal') {
+  if (S.sound !== 'all') return;
   const l = voiceLang();
-  say({ id: `${nav ? nav.id : 'x'}:${key}`, text: sayable(phrase(key, l)), lang: l, group: key === 'arrive' ? 'arrive' : nav?.id, priority, isValid: key === 'updated' && nav ? navIs(nav) : undefined });
+  say({ id: `${nav ? nav.id : 'x'}:${key}`, text: sayable(phrase(key, l)), lang: l, loud: S.loudVoice, group: key === 'arrive' ? 'arrive' : nav?.id, priority, isValid: key === 'updated' && nav ? navIs(nav) : undefined });
 }
-// Hazard warnings go next in line, but never cut off a sentence that is being spoken.
-function speakHazard(type) {
+// Warnings go next in line, but never cut off a sentence that is being spoken.
+function speakAlert(key, id) {
   const l = voiceLang();
-  say({ id: `hz:${l}:${type}`, ttl: 15000, loud: true, text: sayable(hazardSpeech(type, l)), lang: l, priority: 'high', maxAge: 8000 });
+  say({ id, ttl: 15000, loud: true, group: 'alert', text: sayable(phrase(key, l)), lang: l, priority: 'high', maxAge: 8000 });
+}
+function speakHazard(type) {
+  if (S.alertSound !== 'both') return;
+  const l = voiceLang();
+  say({ id: `hz:${l}:${type}`, ttl: 15000, loud: true, group: 'alert', text: sayable(hazardSpeech(type, l)), lang: l, priority: 'high', maxAge: 8000 });
 }
 // Get the natural voice ready (loads the model), so the first sentence of a trip is not waiting for it.
 function warmVoice() {
@@ -1338,7 +1477,7 @@ const elevation = createElevation({ onTile: () => rally.tileArrived() });
 const rally = createRally({
   elevation, crests: () => S.rallyCrests,
   speak: (call, ctx) => {
-    if (!S.voice) return;
+    if (S.sound !== 'all') return;
     const l = paceLang();
     const pos = call.notes[0].note.pos;
     // Metres from where you are now to the first corner of the call.
@@ -1359,7 +1498,7 @@ const rally = createRally({
   prefetch: (call) => { if (S.voice) speaker.prefetch({ lang: paceLang(), text: callText(call, paceLang()), loud: true }); },
 });
 const rallyOn = (nav) => !!(S.rally && nav && nav.mode === 'car' && nav.route.mode === 'car');
-const freePaceOn = () => S.rally && S.rallyFree && S.drive && S.voice;
+const freePaceOn = () => S.rally && S.rallyFree && S.drive && S.sound === 'all';
 let paceShown = false;
 
 // Driving without a route: follow the road you are on.
@@ -1524,23 +1663,60 @@ $('nav-more').onclick = () => {
   if (S.navOpen) navUpdate();
 };
 
-async function navUpdate() {
+// A new route from where you are, the way you are heading. Tried again with growing pauses while there is no
+// connection; the old route stays on the map meanwhile.
+async function reroute(n) {
+  if (S.nav !== n || n.rerouting || !S.here || !n.retry.ready(Date.now())) return;
+  n.rerouting = true;
+  if (!n.lost) $('nav-instr').textContent = tr('Finding a new route…');
+  const along = n.progress.along;
+  try {
+    const heading = S.speed > 3 && S.course !== null && n.mode === 'car' ? S.course : null;
+    const rest = n.custom ? n.custom.points.filter((p, k) => n.custom.along[k] > along + 30) : [];
+    const routes = rest.length ? [await planVia(n.mode, [S.here, ...rest])] : await planOne(n.mode, S.here, n.dest.coord, { heading });
+    if (S.nav !== n || !n.off) return; // ended, or back on the route meanwhile
+    S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest, free: n.free, holdVoice: n.holdVoice, custom: n.custom ? { ...n.custom, points: rest } : null };
+    if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, rest);
+    speaker.cancel((q) => q.group === n.id); // directions of the old route are no use any more
+    setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(S.nav.route) });
+    setOverlay('wb-alt', EMPTY);
+    trips.save(S.nav);
+    speakPhrase('updated', S.nav);
+    navUpdate();
+  } catch {
+    n.retry.fail(Date.now()); n.lost = true;
+    if (S.nav === n) $('nav-instr').textContent = tr('No connection for a new route. Return to the marked route, or wait: it is tried again by itself.');
+  } finally { n.rerouting = false; }
+}
+window.addEventListener('online', () => { if (S.nav && S.nav.lost) { S.nav.retry.reset(); reroute(S.nav); } });
+
+// estimated: the position is a guess along the route (no signal), so it can neither leave the route nor arrive.
+function navUpdate(estimated = false) {
   const n = S.nav;
   if (!n || !S.here) return;
-  const near = nearestOnLine(n.geometry, n.cum, S.here);
+  const now = Date.now(), transitTrip = n.route.mode === 'transit';
+  const accuracy = S.pos?.coords.accuracy || 10;
+  const since = n.progress.at ? Math.min(60, (now - n.progress.at) / 1000) : 3600;
+  const near = matchRoute(n.geometry, n.cum, S.here, {
+    last: n.progress.at || n.progress.along ? n.progress.along : null, room: 150 + Math.max(S.speed || 0, 8) * since * 1.5,
+    course: S.course, speed: S.speed || 0, accuracy,
+  });
+  const where = estimated === true || transitTrip ? 'on' : n.offRoute.update({ dist: near.dist, turn: near.turn, accuracy, speed: S.speed || 0, mode: n.mode });
+  n.off = n.offRoute.score || n.offRoute.wrong;
+  if (where === 'on' && n.lost) { n.lost = false; n.retry.reset(); }
   // How far along you are only ever grows (GPS noise would otherwise flip the step and repeat announcements).
-  const along = advance(n.progress, near.along, Date.now(), S.speed);
+  const along = where === 'on' && estimated !== true ? advance(n.progress, near.along, now, S.speed) : n.progress.along;
+  const i = transitTrip ? 0 : stepAt(n.starts, along);
   const left = Math.max(0, n.total - along);
-  const frac = left / n.total;
-  const durLeft = n.route.mode === 'transit'
-    ? Math.max(0, (n.route.end - Date.now()) / 1000)
-    : n.route.duration * frac;
+  const durLeft = transitTrip ? Math.max(0, (n.route.end - now) / 1000) : secondsLeft(n.route.steps, n.starts, n.total, i, along, n.route.duration);
+  if (now - tripSavedAt > 5000) { tripSavedAt = now; trips.touch(n); }
 
   $('nav-left').textContent = fmtDistance(left, S.imperial);
   $('nav-time').textContent = fmtDuration(durLeft);
-  $('nav-eta').textContent = fmtClock(new Date(Date.now() + durLeft * 1000));
+  $('nav-eta').textContent = fmtClock(new Date(now + durLeft * 1000));
+  n.left = left; n.secondsLeft = durLeft;
 
-  if (left < 25 || (distance(S.here, n.dest.coord) < 20 && (!n.custom || along > n.total * 0.8))) {
+  if (estimated !== true && accuracy < 100 && (left < 25 || (distance(S.here, n.dest.coord) < 20 && along > n.total * 0.8))) {
     speakPhrase('arrive', n, 'high');
     endNav(tr('You have arrived at {place}', { place: n.dest.title }));
     return;
@@ -1549,7 +1725,7 @@ async function navUpdate() {
   // Camera: heading-up, tilted, you near the bottom of the screen.
   if (!n.free) {
     const ahead = Math.min(n.geometry.length - 1, near.index + 1);
-    const routeBearing = bearing(S.here, n.geometry[ahead]);
+    const routeBearing = near.dist < 40 ? pointAt(n.geometry, n.cum, near.along).course : bearing(S.here, n.geometry[ahead]);
     const heading = S.speed > 2 && S.course !== null ? S.course : routeBearing;
     if (n.route.mode === 'car') driveCamera(heading);
     else {
@@ -1557,37 +1733,16 @@ async function navUpdate() {
     }
   }
 
-  if (n.route.mode === 'transit') { transitBanner(n); return; }
+  if (transitTrip) { transitBanner(n); return; }
 
-  // Off route? Ask for a new route after a few bad fixes.
-  const tolerance = Math.max(40, (S.pos?.coords.accuracy || 0) * 1.5);
-  n.off = near.dist > tolerance ? n.off + 1 : 0;
-  if (n.off >= 3 && !n.rerouting) {
-    n.rerouting = true;
-    $('nav-instr').textContent = tr('Finding a new route…');
-    try {
-      const rest = n.custom ? n.custom.points.filter((p, k) => n.custom.along[k] > along + 30) : [];
-      const routes = rest.length ? [await planVia(n.mode, [S.here, ...rest])] : await planOne(n.mode, S.here, n.dest.coord);
-      if (S.nav === n) {
-        S.nav = { ...prepareNav(routes[0]), mode: n.mode, dest: n.dest, custom: n.custom ? { ...n.custom, points: rest } : null };
-        if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, rest);
-        speaker.cancel((q) => q.group === n.id); // directions of the old route are no use any more
-        setOverlay('wb-route', { type: 'FeatureCollection', features: routeFeatures(routes[0]) });
-        setOverlay('wb-alt', EMPTY);
-        speakPhrase('updated', S.nav);
-        navUpdate();
-      }
-    } catch {
-      n.rerouting = false; n.off = 0;
-    }
-    return;
-  }
+  if (where === 'off') { reroute(n); return; }
+  if (n.lost) return; // off the route without a connection: the banner says so
 
-  // Next maneuver.
-  const i = stepAt(n.starts, along);
+  // Next maneuver, and the one after it.
   n.step = i;
   const next = n.route.steps[i + 1] || n.route.steps[i];
   const toNext = Math.max(0, (n.starts[i + 1] ?? n.total) - along);
+  n.next = next; n.toNext = toNext; n.after = n.route.steps[i + 2] || null; n.afterGap = n.after ? next.distance : null;
   $('nav-arrow').textContent = stepArrow(next);
   $('nav-dist').textContent = fmtDistance(toNext, S.imperial);
   // On the last stretch the sign names where you are going; "You have arrived" comes on arrival (endNav).
@@ -1603,23 +1758,75 @@ async function navUpdate() {
     if (!S.rallyTurns) return;
   } else if (paceShown) renderPaceStrip();
 
-  const marks = n.mode === 'car' ? [800, 250, 40] : [150, 30];
-  const lastMark = marks[marks.length - 1];
-  const textFor = (m) => sayable(instruction(next, voiceLang(), m === lastMark ? null : m, S.imperial));
-  const arriving = next.maneuver?.type === 'arrive'; // "You have arrived" is said once, on arrival, not at every distance
-  for (const m of marks) {
-    const key = `${i + 1}:${m}`;
-    if (!arriving && toNext <= m && !n.announced.has(key) && !n.holdVoice) {
-      marks.filter((x) => x >= m).forEach((x) => n.announced.add(`${i + 1}:${x}`));
-      speakStep(n, next, m === lastMark ? null : toNext, key, m === lastMark ? 'last' : '');
-      break;
-    }
+  if (n.holdVoice || where !== 'on' || next.maneuver?.type === 'arrive') return; // "You have arrived" is said once, on arrival
+  const marks = marksFor(n.mode, S.speed), last = marks.length - 1;
+  const said = n.said.get(i + 1) ?? -1;
+  // Two turns close together are said in one breath, because there is no time for the second one on its own.
+  const quick = n.after && n.after.maneuver?.type !== 'arrive' && !/^exit /.test(n.after.maneuver?.type || '') && n.afterGap < Math.max(80, (S.speed || 0) * 7) ? n.after : null;
+  const due = dueMark(marks, toNext, said);
+  if (due !== null) {
+    n.said.set(i + 1, due);
+    if (due === 0 && last === 2 && S.brief) return;
+    if (due === last && quick) n.said.set(i + 2, last - 1);
+    speakStep(n, next, due === last ? null : toNext, `${i + 1}:${due}`, due === last ? 'last' : '', due === last ? quick : null);
+  } else if (S.sound === 'all') {
+    // Prepare the audio of the last call while it is still ahead, so it starts the moment it is due.
+    if (said < last && toNext > marks[last] && toNext <= marks[last] + 500) speaker.prefetch({ lang: voiceLang(), loud: S.loudVoice, text: stepSentence(next, null, quick) });
   }
-  // Prepare the audio of the next announcement while it is still ahead, so it starts the moment it is due.
-  if (S.voice && !n.holdVoice && !arriving) {
-    const upcoming = marks.find((m) => !n.announced.has(`${i + 1}:${m}`) && toNext > m && toNext <= m + 500);
-    if (upcoming) speaker.prefetch({ lang: voiceLang(), text: textFor(upcoming) });
-  }
+}
+
+// ---- Background --------------------------------------------------------------------------------
+// Browsers stop GPS and scripts of a page that is not on screen (iPhone, Android and Firefox alike), so a web
+// app cannot navigate from the background. What it can do: keep the trip, say so in a notification, and be right
+// again within a moment of coming back.
+let hiddenAt = 0;
+async function showNotice() {
+  try {
+    if (!S.bgNotify || !S.nav || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker.ready;
+    if (!document.hidden || !S.nav) return;
+    const n = S.nav;
+    await reg.showNotification(tr('Navigation is paused'), {
+      tag: 'wb-nav', icon: 'icons/icon-192.png',
+      body: tr('Tap to go back to the directions to {place}.', { place: n.dest.title }) + (n.next ? ` ${stepText(n.next)}.` : ''),
+    });
+  } catch { /* no notifications here */ }
+}
+async function closeNotice() {
+  try { const reg = await navigator.serviceWorker.getRegistration(); for (const x of await reg.getNotifications({ tag: 'wb-nav' })) x.close(); } catch { /* none */ }
+}
+function leaving() { if (S.nav) trips.touch(S.nav); }
+window.addEventListener('pagehide', leaving);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); leaving(); showNotice(); return; }
+  closeNotice();
+  if (!hiddenAt || Date.now() - hiddenAt < 5000) return;
+  // You may be kilometres further: take the next fix as it comes, wherever it is on the route.
+  gps.reset(); coaster.stop(); pointersDown.clear();
+  if (S.nav) { S.nav.progress.at = 0; S.nav.offRoute.reset(); S.nav.off = 0; S.nav.retry.reset(); $('nav-dist').textContent = ''; $('nav-instr').textContent = tr('Finding your location…'); }
+});
+
+// The trip that was running when the page went away.
+function resumeTrip(trip) {
+  if (S.nav) return;
+  S.place = trip.dest;
+  placeMarker.setLngLat(trip.dest.coord).addTo(map);
+  S.results = { [trip.mode]: [trip.route] };
+  S.selected = { mode: trip.mode, alternative: 0 };
+  S.pendingCustom = trip.custom;
+  drawSelected(false);
+  startNav({ along: trip.along });
+}
+function offerTrip() {
+  const trip = trips.load();
+  if (!trip) return;
+  if (trip.auto) { resumeTrip(trip); toast(tr('Trip to {place} restored. Tap the screen once for sound.', { place: trip.dest.title }), null, 6000); return; }
+  const box = document.createElement('div');
+  box.className = 'resume panel'; box.setAttribute('role', 'dialog');
+  box.innerHTML = `<b>${escapeHtml(tr('Continue to {place}?', { place: trip.dest.title }))}</b><div class="row"><button class="btn primary" data-go>${tr('Continue')}</button><button class="btn" data-no>${tr('End trip')}</button></div>`;
+  box.querySelector('[data-go]').onclick = () => { box.remove(); resumeTrip(trip); };
+  box.querySelector('[data-no]').onclick = () => { box.remove(); trips.clear(); };
+  document.body.appendChild(box);
 }
 
 // ---------------------------------------------------------------------------
@@ -1919,16 +2126,19 @@ if (pendingPartyCode) history.replaceState(null, '', location.pathname);
 // ---------------------------------------------------------------------------
 // An iOS-style switch. `value` is the data attribute value the click should set (the opposite of now).
 const switchBtn = (attr, on, label, value = on ? '0' : '1') => `<button class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${escapeHtml(label)}" data-${attr}="${escapeHtml(String(value))}"><i></i></button>`;
+// A row of choices, one of them on.
+const seg = (attr, now, items) => `<div class="seg">${items.map(([v, label]) => `<button data-${attr}="${v}" class="${v === now ? 'on' : ''}" aria-pressed="${v === now}">${escapeHtml(label)}</button>`).join('')}</div>`;
 // Settings are a list of sections; each opens its own page.
 const onOff = (on) => tr(on ? 'on' : 'off');
 const langName = (id) => LANGS.find((l) => l.id === id).name;
 const SETTINGS_PAGES = [
   { id: 'driving', icon: '🚗', title: 'Driving', sub: () => `${tr('Drive mode')} ${onOff(S.drive)} · ${tr('auto drive')} ${onOff(S.autoDrive)} · ${tr('auto start')} ${onOff(S.autoStart)} · ${tr('pace notes')} ${onOff(S.rally)}` },
-  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${tr(S.voice ? 'On' : 'Off')} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
+  { id: 'voice', icon: '🔊', title: 'Voice and language', sub: () => `${SOUND_NAME[S.sound]()} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
   { id: 'language', icon: '🌐', title: 'App language', sub: () => (S.uiLang === 'auto' ? tr('Automatic') + ', ' : '') + UI_LANGS.find((l) => l.id === uiLang()).name },
   { id: 'map', icon: '🗺', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${tr(S.themeMode)} · ${S.imperial ? 'mph' : 'km/h'}` },
   { id: 'rally', icon: '🏁', title: 'Rally pace notes', sub: () => `${tr(S.rally ? 'On' : 'Off')} · ${langName(paceLang())} · ${customRoutes.listRoutes().length === 1 ? tr('1 custom route') : tr('{n} custom routes', { n: customRoutes.listRoutes().length })}` },
   { id: 'alerts', icon: '⚠', title: 'Alerts and speed limits', sub: () => `${tr('Speed limit bar')} ${onOff(S.limitsOn)} · ${tr('trap alerts')} ${onOff(S.alerts)}` },
+  { id: 'battery', icon: '🔋', title: 'Battery and background', sub: () => `${tr('Battery saver')} ${S.saver === 'auto' ? tr('automatic') : onOff(S.saver === 'on')}` },
   { id: 'offline', icon: '📥', title: 'Offline map', sub: () => { const s = offline.info(); return s ? tr('Saved: {km} km', { km: s.radiusKm }) : tr('Nothing saved'); } },
   { id: 'homescreen', icon: '📱', title: 'Home screen app', sub: () => `${tr('Solid status bar')} ${onOff(S.solidBar)} · ${tr('icon')} ${S.homeIcon === 'match' ? tr('follows the map style') : S.homeIcon === 'default' ? tr('default') : LOOKS[S.homeIcon]?.name}` },
   { id: 'about', icon: 'ℹ', title: 'About and credits', sub: () => tr('Tips, screen info, credits') },
@@ -1949,7 +2159,11 @@ function settingsPageHtml(page) {
     <div class="setting"><span>${tr('🏁 Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
     <p class="note">${tr('A rally co-driver reads the corners ahead ("left 4 tightens 2, 150") instead of the normal turn directions. The same switch as on the Rally pace notes page, which has more options and your custom routes.')}</p>`;
     case 'voice': return `
-    <div class="setting"><span>${tr('Voice guidance')}</span>${switchBtn('voice', S.voice, tr('Voice guidance'))}</div>
+    <div class="setting"><span>${tr('Sound')}</span>${seg('sound', S.sound, [['all', tr('All')], ['alerts', tr('Alerts only')], ['mute', tr('Muted')]])}</div>
+    <div class="setting"><span>${tr('Fewer directions')}</span>${switchBtn('brief', S.brief, tr('Fewer directions'))}</div>
+    <p class="note">${tr('Leaves out the first, early announcement of each turn.')}</p>
+    <div class="setting"><span>${tr('Louder directions')}</span>${switchBtn('loudvoice', S.loudVoice, tr('Louder directions'))}</div>
+    <p class="note">${tr('Makes downloaded natural voices carry over music and voice chat. Friends in voice chat always get quieter while a direction or warning is spoken.')}</p>
     <h3>${tr('Natural voice')}</h3>
     <div class="setting"><span>${tr('Use natural voices')}</span>${switchBtn('natural', neural.mode === 'natural', tr('Use natural voices'))}</div>
     <p class="note">${tr('Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. In every language the best voice wins: if your phone has a premium, enhanced, Siri or network voice for it, that one speaks; otherwise a downloaded natural voice; until one is downloaded, or if it fails, the phone\'s own voice. You can override this per language below.')}</p>
@@ -1996,11 +2210,27 @@ function settingsPageHtml(page) {
     <p class="note">${tr('Draw your own route by tapping points on the map, or import a GPX track. Driving it calculates the roads through your points again and gives it the same pace notes as any route. Stored on this phone.')}</p>`;
     case 'alerts': return `
     <div class="setting"><span>${tr('Speed limit bar')}</span>${switchBtn('limits', S.limitsOn, tr('Speed limit bar'))}</div>
+    <div class="setting"><span>${tr('When you are too fast')}</span>${seg('overspeed', S.overSpeed, [['off', tr('Off')], ['flash', tr('Flash')], ['chime', tr('Sound')], ['voice', tr('Voice')]])}</div>
+    <div class="setting"><span>${tr('Sound or voice from')}</span>${seg('overby', String(S.overBy), [['0', '+0'], ['5', S.imperial ? '+3' : '+5'], ['10', S.imperial ? '+6' : '+10']])}</div>
+    <p class="note">${tr('Only for limits that are known for certain, after two seconds above them. Guessed limits stay silent.')}</p>
     <div class="setting"><span>${tr('Speed trap alerts')}</span>${switchBtn('alerts', S.alerts, tr('Speed trap alerts'))}</div>
+    ${Object.entries(hazards.TYPES).map(([k, t]) => `<div class="setting"><span>${escapeHtml(tr(t.label))}</span>${switchBtn('alerttype', S.alertTypes[k], tr(t.label), `${k}:${S.alertTypes[k] ? 0 : 1}`)}</div>`).join('')}
+    <div class="setting"><span>${tr('Warn me')}</span>${seg('lead', S.alertLead, [['early', tr('Early')], ['normal', tr('Normal')], ['late', tr('Late')]])}</div>
+    <div class="setting"><span>${tr('Trap alert sound')}</span>${seg('alertsound', S.alertSound, [['both', tr('Chime and voice')], ['chime', tr('Chime')], ['none', tr('None')]])}</div>
+    <div class="setting"><span>${tr('Share reports with my party')}</span>${switchBtn('sharealerts', S.shareAlerts, tr('Share reports with my party'))}</div>
+    <div class="setting"><span>${tr('Average speed in section control')}</span>${switchBtn('section', S.sectionOn, tr('Average speed in section control'))}</div>
     <div class="setting"><span>${tr('Fixed cameras from OpenStreetMap')}</span>${switchBtn('osm', S.osmCams, tr('Fixed cameras from OpenStreetMap'))}</div>
     <p class="note">${tr('The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and, in Austria and Germany, from a speed index served with the app that also works offline and adds the Austrian authorities\' official limits (GIP). The small label above the number says where it came from: OSM, GIP, "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.')}</p>
     <p class="note">${tr('Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.')}</p>
 `;
+    case 'battery': return `
+    <div class="setting"><span>${tr('Battery saver')}</span>${seg('saver', S.saver, [['auto', tr('Auto')], ['on', tr('On')], ['off', tr('Off')]])}</div>
+    <p class="note">${tr('Draws the map less sharp and with fewer pictures per second. Directions, alerts and GPS stay the same.')} ${saver.knowsBattery ? tr('Automatic switches it on below 20 % battery.') : tr('This browser does not tell the app your battery level, so Automatic stays off here. Use On when you need it.')}</p>
+    <h3>${tr('In the background')}</h3>
+    <p class="note">${tr('Phone browsers stop GPS, directions and location sharing while Waybound is not on screen or the phone is locked. No web app can get around that. Your trip is kept, and carries on as soon as you come back.')}</p>
+    ${'Notification' in window && 'serviceWorker' in navigator ? `<div class="setting"><span>${tr('Notify me when navigation pauses')}</span>${switchBtn('bgnotify', S.bgNotify && Notification.permission === 'granted', tr('Notify me when navigation pauses'))}</div>` : ''}
+    ${S.nav ? `<p class="note">${tr('Need directions with the screen off? Hand this destination to a maps app:')}</p>
+    <div class="row"><a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${S.nav.dest.coord[1]},${S.nav.dest.coord[0]}&travelmode=${{ car: 'driving', bike: 'bicycling', foot: 'walking', transit: 'transit' }[S.nav.mode]}">Google Maps</a><a class="btn small" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${S.nav.dest.coord[1]},${S.nav.dest.coord[0]}&dirflg=${{ car: 'd', bike: 'b', foot: 'w', transit: 'r' }[S.nav.mode]}">Apple Maps</a></div>` : ''}`;
     case 'offline': return `
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
@@ -2083,7 +2313,24 @@ function renderSettings(page = S.setPage || 'home') {
   document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast(tr('Close and reopen the app to apply.')); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
   document.querySelectorAll('[data-natural]').forEach((b) => { b.onclick = () => { neural.mode = b.dataset.natural === '1' ? 'natural' : 'system'; renderSettings(); }; });
-  document.querySelectorAll('[data-voice]').forEach((b) => { b.onclick = () => { S.voice = b.dataset.voice === '1'; store.set('voice', S.voice); renderSettings(); }; });
+  // One line per setting: what a tap on it does with the value; the page is drawn again where you were.
+  const pick = (attr, fn) => $('sheet').querySelectorAll(`[data-${attr}]`).forEach((b) => { b.onclick = async () => { await fn(b.dataset[attr]); const y = $('sheet').scrollTop; renderSettings(); $('sheet').scrollTop = y; }; });
+  const keep = (key, value) => { S[key] = value; store.set(key, value); };
+  pick('sound', (v) => setSound(v));
+  pick('brief', (v) => keep('brief', v === '1'));
+  pick('loudvoice', (v) => keep('loudVoice', v === '1'));
+  pick('overspeed', (v) => { keep('overSpeed', v); overSpeed.reset(); });
+  pick('overby', (v) => keep('overBy', Number(v)));
+  pick('alerttype', (v) => { const [k, on] = v.split(':'); keep('alertTypes', { ...S.alertTypes, [k]: on === '1' }); hazards.refresh(); });
+  pick('lead', (v) => keep('alertLead', v));
+  pick('alertsound', (v) => keep('alertSound', v));
+  pick('sharealerts', (v) => { keep('shareAlerts', v === '1'); if (!S.shareAlerts) hazards.forgetShared(); });
+  pick('section', (v) => keep('sectionOn', v === '1'));
+  pick('saver', (v) => { keep('saver', v); saver.update(); });
+  pick('bgnotify', async (v) => {
+    if (v === '1' && await Notification.requestPermission() !== 'granted') { toast(tr('Notifications are blocked for Waybound. Allow them in your phone settings.')); return; }
+    keep('bgNotify', v === '1');
+  });
   if ($('cache-clear')) $('cache-clear').onclick = async () => {
     $('cache-clear').disabled = true; $('cache-clear').textContent = tr('Clearing…');
     try {
@@ -2269,6 +2516,8 @@ $('btn-settings').onclick = () => (S.panel === 'settings' ? closeSheet() : rende
 // ---------------------------------------------------------------------------
 applyHomeIcon();
 startGeolocation();
+// Sources for the route line exist once the style is loaded; setOverlay keeps the data until then.
+setTimeout(offerTrip, 0);
 social.init().catch((err) => { console.warn('Friends unavailable:', err); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -2282,7 +2531,14 @@ window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, sp
 // Speed trap alerts and reports
 // ---------------------------------------------------------------------------
 // A bell chime (audiomix.js), as loud as the phone can play it and mixed over music; the spoken warning follows it, never overlaps it.
-const beep = () => mixer.chime();
+const beep = () => { if (S.alertSound !== 'none' && S.sound !== 'mute') mixer.chime(); };
+// Two short low notes for "too fast", not to be mistaken for a trap.
+let softBeep = null;
+function beepSoft() {
+  if (S.sound === 'mute') return;
+  softBeep = softBeep || chimeSamples(44100, { ...CHIME, notes: [{ f: 440, at: 0 }, { f: 440, at: 0.22 }], length: 0.2, decay: 0.09 });
+  mixer.play(softBeep, 44100);
+}
 
 // The banner lies along the bottom row, over the buttons on the right, with the speed circle on top of it,
 // so the cursor and the road ahead stay free. It closes by itself: the ring around the × runs empty over
@@ -2364,6 +2620,7 @@ function openReport() {
     b.onclick = async () => {
       try {
         await hazards.report(b.dataset.report, S.here, S.speed > 2 ? S.course : null);
+        if (S.shareAlerts && social.sendAlert) social.sendAlert({ type: b.dataset.report, lat: S.here[1], lon: S.here[0], dir: S.speed > 2 ? S.course : null });
         toast(tr('{what} reported. Thanks!', { what: tr(hazards.TYPES[b.dataset.report].label) }));
         closeSheet();
       } catch (e) { toast(e.message); }
@@ -2377,4 +2634,8 @@ hazards.setup(map, {
   look: () => S.look,
   enabled: () => S.alerts,
   osmEnabled: () => S.osmCams && S.alerts,
+  typeEnabled: (type) => S.alertTypes[type] !== false,
+  lead: () => S.alertLead,
 });
+// Reports travel to the people in your party at once, and theirs to you (js/social.js carries them).
+if (social.onAlert) social.onAlert((alert, member) => { if (S.shareAlerts) hazards.receive(alert, member && (member.username || member.name)); });
