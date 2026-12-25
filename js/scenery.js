@@ -82,6 +82,18 @@ const LIGHT_MATS = ['lamp', 'glow', 'glowb', 'glowc'];
 const ARM = { lampModern: 1, lampNeon: 1, signal: -1 }; // lamps with an arm: it reaches over the road
 const BLOB = { lampModern: 0.25, telegraph: 0.3, flags: 0.4 }; // width of a thing's shadow in metres, default by size
 
+// Calls slow() when this phone cannot keep up: the usual wait for a picture is over 34 ms (fewer than about 30 a
+// second), over 90 pictures or 6 seconds. One long wait (something loading, the app in the background) says nothing.
+export function createJudge(slow) {
+  const waits = []; let sum = 0;
+  return (ms) => {
+    if (!(ms > 0) || ms > 1500) return;
+    waits.push(ms); sum += ms; if (waits.length < 90 && (waits.length < 12 || sum < 6000)) return;
+    const mid = waits.sort((a, b) => a - b)[waits.length >> 1]; waits.length = 0; sum = 0;
+    if (mid > 34) slow();
+  };
+}
+
 export function createScenery(map, getLook) {
   const chunks = new Map(); // tile -> { items, cells, caps }
   let O = null; // everything is stored in metres around this origin
@@ -347,16 +359,11 @@ export function createScenery(map, getLook) {
   const choose = (w, r) => { const e = Object.entries(w); let t = e.reduce((s, [, v]) => s + v, 0) * r; for (const [k, v] of e) if ((t -= v) <= 0) return k; return e[0][0]; };
   let raster = null, drawn = 0;
   // Phones that cannot keep up get less scenery: 2 everything, 1 about half, 0 the nearest houses only.
-  // Judged by the time between pictures while the map moves.
-  let quality = (globalThis.navigator && navigator.deviceMemory <= 2) ? 1 : 2, lastMove = 0;
-  const gaps = [];
-  function judge() {
-    const now = performance.now(), d = now - lastMove; lastMove = now;
-    if (d > 250 || !quality) return; // the start of a movement
-    gaps.push(d); if (gaps.length < 90) return;
-    const mid = gaps.sort((a, b) => a - b)[45]; gaps.length = 0;
-    if (mid > 34) { quality--; placed = ''; }
-  }
+  // Judged by how long the screen waits for the next picture after a movement, not by how often the map moves:
+  // on foot and with the battery saver it moves seldom on purpose.
+  let quality = (globalThis.navigator && navigator.deviceMemory <= 2) ? 1 : 2, asked = false;
+  const judge = createJudge(() => { if (quality) { quality--; placed = ''; } map.fire('wb.slow'); }), raf = globalThis.requestAnimationFrame || (() => {});
+  const watch = () => { if (asked) return; asked = true; raf((a) => raf((b) => { asked = false; judge(b - a); })); };
   const nearMax = () => [350, 800, NEAR_MAX][quality], propMax = () => [250, 550, MAX_PROPS][quality];
   const pause = () => new Promise((r) => setTimeout(r));
   let run = 0;
@@ -472,7 +479,7 @@ export function createScenery(map, getLook) {
 
   map.on('style.load', () => { worldKey = ''; refreshWorld(); placed = ''; if (!world) { props = null; } try { attach(); } catch (e) { console.warn('No 3D scenery on this device:', e); } });
   let tick = 0;
-  map.on('move', () => { judge(); const n = Date.now(); if (n - tick > 700) { tick = n; populate(); } }); // while driving the map never settles
+  map.on('move', () => { watch(); const n = Date.now(); if (n - tick > 700) { tick = n; populate(); } }); // while driving the map never settles
   const stats = () => { let near = 0, all = 0; for (const c of chunks.values()) for (const q of c.cells) { all += q.items.length; if (q.near) near += q.items.length; } return { chunks: chunks.size, buildings: all, near, tris: Math.round(drawn), props: props ? props.n : 0, ms: Math.round(spent), quality, busy: !!refining }; };
   return { chunk, drop, has: (key) => !refreshWorld() || chunks.has(key), populate, stats };
 }

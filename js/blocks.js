@@ -604,7 +604,10 @@ export function createBlocks(map, look = () => 'block') {
     if (studTemplate && !map.getLayer(sl)) map.addLayer({ ...studTemplate, id: sl, source }, 'building-3d');
   }
 
-  function rebuild() {
+  // Done in short steps, so that a new part of town does not hold up the picture while driving.
+  let run = 0;
+  async function rebuild() {
+    const mine = ++run;
     dirty = false;
     if (!map.getSource(SOURCE) || !template || map.getZoom() < 13.5) return;
     let feats;
@@ -646,7 +649,13 @@ export function createBlocks(map, look = () => 'block') {
     }
     if (cache.size > MAX_CACHE) cache.clear();
 
+    let since = performance.now();
     for (const [tk, grp] of groups) {
+      if (performance.now() - since > 12) {
+        await new Promise((r) => setTimeout(r));
+        if (mine !== run || !map.getSource(SOURCE)) return; // a newer run, or another look, took over
+        since = performance.now();
+      }
       const sig = `${mode}:${grp.keys.length}:${grp.hash}`;
       let t = tiles.get(tk);
       // A tile's group also picks up edge pieces from whichever neighbours
@@ -687,11 +696,12 @@ export function createBlocks(map, look = () => 'block') {
   // Rebuild once the map has settled, and only after new tiles came in. While
   // driving the camera never settles, so new tiles also get a rebuild on their own.
   const schedule = (ms = 120) => { clearTimeout(timer); timer = setTimeout(rebuild, ms); };
-  let last = 0;
+  // (isMoving() is no help there: the follow camera jumps a little in every picture, which does not count as moving.)
+  let late = 0;
   map.on('sourcedata', (e) => {
     if (e.sourceId !== 'omt' || !e.tile) return;
     dirty = true;
-    if (map.isMoving() && Date.now() - last > 1500) { last = Date.now(); schedule(500); }
+    if (!late) late = setTimeout(() => { late = 0; if (dirty) rebuild(); }, 1200);
   });
   map.on('idle', () => { if (dirty) schedule(); else scenery.populate(); });
   map.on('moveend', () => { if (studsOn && studsAt) { const c = map.getCenter(); if (Math.hypot((studsAt[0] - c.lng) * M_PER_DEG_LON * Math.cos((c.lat * Math.PI) / 180), (studsAt[1] - c.lat) * M_PER_DEG_LAT) > STUD_REACH * 0.35) schedule(); } });
@@ -701,6 +711,7 @@ export function createBlocks(map, look = () => 'block') {
     if ((z >= 18.4 && !studsOn) || (z < 18 && studsOn)) { dirty = true; schedule(); }
   });
   map.on('style.load', () => {
+    run++;
     const tpl = map.getStyle().layers.find((l) => l.id === 'building-3d');
     template = tpl && tpl.source === SOURCE ? tpl : null;
     studTemplate = map.getStyle().layers.find((l) => l.id === 'building-studs') || null;

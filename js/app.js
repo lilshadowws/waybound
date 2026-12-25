@@ -730,10 +730,12 @@ function followFrame(ts) {
 }
 // Battery saver: the map in single resolution and fewer frames (iPhones do not tell a page their battery level,
 // so there it is a switch).
-const PIXELS = Math.min(2, window.devicePixelRatio || 1);
+let pixels = Math.min(2, window.devicePixelRatio || 1); // painting the walls is most of the work, so a slow phone gets a softer picture
+const sharpness = () => { try { map.setPixelRatio(saver.active ? 1 : pixels); } catch { /* keep the sharper map */ } };
+map.on('wb.slow', () => { if (pixels > 1 && !saver.active) { pixels = Math.max(1, pixels - 0.5); sharpness(); } });
 const saver = createSaver({
   setting: () => S.saver,
-  onChange: (on) => { try { map.setPixelRatio(on ? 1 : PIXELS); } catch { /* keep the sharper map */ } if (on && S.saver === 'auto') toast(tr('Battery low: battery saver is on')); },
+  onChange: (on) => { sharpness(); if (on && S.saver === 'auto') toast(tr('Battery low: battery saver is on')); },
 });
 saver.update();
 requestAnimationFrame(followFrame);
