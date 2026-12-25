@@ -189,7 +189,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       open(roomTopic(), { loc: onLoc, hi: onHi, bye: onBye, alert: onAlertMsg, rtc: onRtc }, up, down);
       open(feedTopic(), {
         changed: ({ rev }) => { if (!state.party || rev > state.party.rev) partySoon(); },
-        chat: (m) => { if (state.link === 'on') synced = Math.max(synced, m.id); addMessage(m); }, ended: () => partySoon(),
+        chat: (m) => { if (state.link === 'on' && !behind) synced = Math.max(synced, m.id); addMessage(m); }, ended: () => partySoon(),
       }, up, down);
     }
     snapshot();
@@ -202,19 +202,34 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   }
   async function fetchParty() { const g = gen; const p = await rpc('my_party'); if (g === gen && running) { applyParty(p); emit(); } }
 
+  // Fetches the party and the messages that never came. Tried again with every tick until it worked; after that once in a
+  // while, because a live message can get lost, too.
+  let behind = 0, links = 0, catching = false, checked = 0; // behind: number of the reconnection still to catch up with
+  async function catchUp() {
+    if (catching || !running || !state.party) return;
+    catching = true;
+    const g = gen, id = state.party.id, was = behind;
+    try {
+      if (behind) await fetchParty();
+      // From a little before the last one that came in live: an own message sent just now can have a higher number than one missed.
+      const seen = state.messages.filter((m) => m.id && m.id <= synced), list = await rpc('party_history', { p_after: seen[seen.length - 20]?.id || 0 });
+      if (g !== gen || state.party?.id !== id) return;
+      let more = false;
+      for (const m of list) { if (!state.messages.some((x) => x.cid === m.cid && x.id)) { addMessage(m, true); more = true; } synced = Math.max(synced, m.id); }
+      if (behind === was) behind = 0; // not when it broke again meanwhile
+      checked = Date.now();
+      if (more) emit();
+    } catch { /* the next tick */ } finally { catching = false; }
+  }
+
   // Both channels are open: catch up on what was missed, say hello, send what waited.
   async function linkUp() {
     state.link = 'on';
     emit();
     broadcast('hi', {});
     sent = null; pump();
-    try {
-      await fetchParty();
-      // From a little before the last one that came in live: an own message sent just now can have a higher number than one missed.
-      const seen = state.messages.filter((m) => m.id && m.id <= synced);
-      for (const m of await rpc('party_history', { p_after: seen[seen.length - 20]?.id || 0 })) { addMessage(m, true); synced = Math.max(synced, m.id); }
-      emit();
-    } catch { /* the next beat notices */ }
+    behind = ++links;
+    await catchUp();
     flush();
   }
 
@@ -299,7 +314,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     const changed = s !== lastStatus; lastStatus = s;
     return changed;
   }
-  function tick() { pump(); beat(); flush(); if (refreshStatus()) emit(); }
+  function tick() { pump(); beat(); flush(); if (state.link === 'on' && (behind || Date.now() - checked > beatStill)) catchUp(); if (refreshStatus()) emit(); }
 
   // ---------- Chat ----------
   function addMessage(m, quiet) {
