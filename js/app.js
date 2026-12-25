@@ -432,6 +432,7 @@ function coast(now = Date.now()) {
   renderSpeed();
   navUpdate(true);
   hazards.check({ here: S.here, course: S.course, speed: S.speed, nav: S.nav });
+  sharePosition(); // your party sees you move on through the tunnel, too
   return true;
 }
 // A small note when the position is not to be trusted. Nothing shows while all is well.
