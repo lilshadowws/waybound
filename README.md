@@ -50,7 +50,11 @@ js/smoothart.js       smooth painted textures for Brick Town, Wild West and Kart
 js/brickgrid.js       Brick Town's shared stud grid and brick mosaic (texture and 3D studs line up)
 js/locmark.js         the 3D "you are here" marker, one design per look, with a heading glow
 js/themes.js          the game-inspired looks: palettes, walls, labels, menu groups (Game worlds, then Classic)
-js/previews.js        the little scene drawn on each menu tile
+js/previews.js        a drawn picture of each look, for when its still is not there (offline)
+js/stills.js          real pictures of each look at a place in your part of the world (stills/), and which one you see
+js/icons.js           the app's own icons, turn arrows (roundabouts with the real exit) and lane arrows
+js/saved.js           home, work, starred and recent places, on this phone only
+js/sheetdrag.js       dragging the bottom panel by its handle
 js/limits.js          speed limit of the road you are on: merges the sources below
 js/limitrules.js      reading OSM maxspeed tags (zones, country defaults, conditional limits)
 js/speedindex.js      static speed index for Austria and Germany (OSM + GIP), offline too

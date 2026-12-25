@@ -188,4 +188,17 @@ export const DE = {
   // the raw kinds of the map and the address search
   'city': 'Stadt', 'town': 'Stadt', 'village': 'Ort', 'hamlet': 'Weiler', 'suburb': 'Stadtteil', 'street': 'Straße', 'address': 'Adresse', 'restaurant': 'Restaurant', 'cafe': 'Café', 'bar': 'Bar', 'pub': 'Pub', 'fast food': 'Imbiss',
   'supermarket': 'Supermarkt', 'fuel': 'Tankstelle', 'parking': 'Parkplatz', 'hospital': 'Krankenhaus', 'pharmacy': 'Apotheke', 'school': 'Schule', 'university': 'Universität', 'park': 'Park', 'station': 'Bahnhof', 'bus stop': 'Bushaltestelle', 'hotel': 'Hotel', 'museum': 'Museum', 'cinema': 'Kino', 'friend': 'Freund', 'party': 'Party',
+
+  // ---- search screen, saved places, map style gallery, turn banner ----
+  'Close search': 'Suche schließen', 'Quick search': 'Schnellsuche', 'Home': 'Zuhause', 'Work': 'Arbeit', 'Set address': 'Adresse festlegen',
+  'Search your home address': 'Deine Adresse suchen', 'Search your work address': 'Adresse der Arbeit suchen', 'Saved as home': 'Als Zuhause gespeichert', 'Saved as work': 'Als Arbeit gespeichert',
+  'Places nearby': 'In der Nähe', 'Saved places': 'Gespeicherte Orte', 'Recent': 'Zuletzt', 'Clear': 'Leeren', 'Saved': 'Gespeichert', 'Favourite': 'Favorit',
+  'Pick a map style with the picture button on the right.': 'Mit dem Bildknopf rechts wählst du einen Kartenstil.',
+  'arrive {time}': 'Ankunft {time}', 'Then': 'Danach', 'your destination': 'dein Ziel', 'Whole route': 'Ganze Route',
+  'Make the panel bigger or smaller': 'Fenster vergrößern oder verkleinern',
+  // where the pictures of the map styles were taken
+  'Karlskirche, Vienna': 'Karlskirche, Wien', 'Salzburg': 'Salzburg', 'Marienplatz, Munich': 'Marienplatz, München', 'Museum Island, Berlin': 'Museumsinsel, Berlin',
+  'Old town, Zurich': 'Altstadt, Zürich', 'Old Town, Prague': 'Altstadt, Prag', 'Grand Canal, Venice': 'Canal Grande, Venedig', 'Île de la Cité, Paris': 'Île de la Cité, Paris',
+  'Eixample, Barcelona': 'Eixample, Barcelona', 'Canals, Amsterdam': 'Grachten, Amsterdam', 'Westminster, London': 'Westminster, London', 'Gamla Stan, Stockholm': 'Gamla Stan, Stockholm',
+  'Lower Manhattan, New York': 'Lower Manhattan, New York', 'Botafogo, Rio de Janeiro': 'Botafogo, Rio de Janeiro', 'Ginza, Tokyo': 'Ginza, Tokio', 'Circular Quay, Sydney': 'Circular Quay, Sydney',
 };
