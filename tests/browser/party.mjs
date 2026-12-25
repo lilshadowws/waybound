@@ -92,7 +92,7 @@ async function check(name, fn) {
   if (failed && !process.env.ALL) return; // later steps build on the earlier ones
   try { const x = await fn(); console.log(`ok   ${name}${x ? ' — ' + x : ''} (${Math.round((Date.now() - T0) / 1000)} s)`); }
   catch (e) {
-    failed++; console.log(`FAIL ${name}\n     ${e.stack.split('\n').slice(0, 14).join('\n     ')}`);
+    failed++; console.log(`FAIL ${name}\n     ${e.stack.split('\n').slice(0, 22).join('\n     ')}`);
     if (process.env.SHOTS) for (const p of phones) await p.page.screenshot({ path: `${process.env.SHOTS}/fail-${failed}-${p.name.split('_')[0]}.png` }).catch(() => {});
   }
 }

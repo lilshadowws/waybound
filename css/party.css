@@ -91,3 +91,7 @@ body.block .friend-marker .avatar, body.block .pick, body.block .stop-n, body.bl
 .invite { clear: both; }
 .sheet:has(.chat-page) .sheet-close { margin-bottom: -60px; } /* so the messages get the full width */
 .chat-page .party-head { margin-right: 48px; }
+/* Messages never cover the close button of a full-height panel, and only their own button takes taps. */
+.toast { pointer-events: none; }
+.toast button { pointer-events: auto; }
+@media (max-width: 759px) { body.sheet-open:not(.navigating):has(.sheet.big) .toast { top: calc(76px + var(--safe-top)); } }

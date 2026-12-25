@@ -232,7 +232,7 @@ export function createPartyUI(app) {
     updateTrip();
     if (!p || !isMod() || !target || target !== p.plan.dest || n.mode === 'transit' || distance(n.dest.coord, [target.lon, target.lat]) > 100 || offered === target.id) return;
     offered = target.id;
-    setTimeout(() => { if (S.nav === n && st().party) toast(tr('Share your route with the party?'), { label: tr('Share'), run: () => shareRoute() }, 5000); }, 4000); // after what the start itself has to say
+    setTimeout(() => { if (S.nav === n && st().party) toast(tr('Share your route with the party?'), { label: tr('Share'), run: () => shareRoute() }, 3500); }, 4000); // after what the start itself has to say
   }
   async function shareRoute() {
     const n = S.nav;
@@ -558,12 +558,12 @@ export function createPartyUI(app) {
       const m = e.message, text = chatText(m);
       if (m.kind === 'event') { if (m.u !== me()) toast(text); return; }
       if (S.panel === 'friends' && view === 'chat') return;
-      toast(`${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`, { label: tr('Reply'), run: () => openFriends('chat') }, 5000);
+      toast(`${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`, { label: tr('Reply'), run: () => openFriends('chat') }, 3500);
       if ((S.nav || S.drive) && store.get('readChat', true)) app.speakText(tr('{name} says: {text}', { name: m.name, text: m.kind === 'quick' ? tr(QUICK[m.body]?.[1] || m.body) : text.slice(0, 200) }), 'chat:' + (m.id || m.cid));
     } else if (e.type === 'party') {
       const was = e.before.plan, is = e.party.plan, a = targetOf(was), b = targetOf(is);
-      if (b && b.id !== a?.id && b.by !== me()) toast(tr(is.meet && b === is.meet ? 'Meeting point: {place}' : 'Party destination: {place}', { place: b.name || tr('new place') }), { label: tr('Route'), run: () => routeToParty() }, 6000);
-      else if (is.route && is.route.id !== was.route?.id && is.route.by !== me()) toast(tr('{name} shared their route', { name: social.profileOf(is.route.by)?.username || '?' }), { label: tr('Follow'), run: () => routeToParty(true) }, 6000);
+      if (b && b.id !== a?.id && b.by !== me()) toast(tr(is.meet && b === is.meet ? 'Meeting point: {place}' : 'Party destination: {place}', { place: b.name || tr('new place') }), { label: tr('Route'), run: () => routeToParty() }, 4000);
+      else if (is.route && is.route.id !== was.route?.id && is.route.by !== me()) toast(tr('{name} shared their route', { name: social.profileOf(is.route.by)?.username || '?' }), { label: tr('Follow'), run: () => routeToParty(true) }, 4000);
       else if ((is.stops || []).length > (was.stops || []).length) { const x = is.stops[is.stops.length - 1]; if (x.by !== me()) toast(tr('New stop: {place}', { place: x.name || tr('Stop') }), S.nav ? { label: tr('Route'), run: () => routeToParty() } : null); }
       if (e.party.role === 'host' && e.before.role !== 'host') toast(tr('You are the host now'));
     }
