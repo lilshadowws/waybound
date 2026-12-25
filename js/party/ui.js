@@ -551,7 +551,7 @@ export function createPartyUI(app) {
   // What the others do
   // ------------------------------------------------------------------------------------------------
   function onEvent(e) {
-    if (e.type === 'error') toast(e.text);
+    if (e.type === 'error') { message = e.text; openFriends(); } // stays in the sign-in panel; a toast would be gone with the next one
     else if (e.type === 'kicked') toast(tr('The host removed you from the party'));
     else if (e.type === 'gone') { toast(tr('You are no longer in {name}', { name: e.party })); view = 'home'; passed.clear(); }
     else if (e.type === 'message' && !e.mine) {

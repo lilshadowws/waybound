@@ -309,7 +309,7 @@ export const DE = {
   'The host removed you from this party': 'Der Gastgeber hat dich aus dieser Party entfernt',
   'This party is locked. Ask the host to open it.': 'Diese Party ist geschlossen. Bitte den Gastgeber, sie zu öffnen.', 'This party is full': 'Diese Party ist voll',
   'You are not in a party any more': 'Du bist in keiner Party mehr', 'Only the host can do that': 'Das kann nur der Gastgeber',
-  'That player is not in the party any more': 'Diese Person ist nicht mehr in der Party', 'The host is still here': 'Der Gastgeber ist noch da',
+  'That player is not in the party any more': 'Diese Person ist nicht mehr in der Party', 'The host was here a moment ago. You can take over after 2 minutes.': 'Der Gastgeber war gerade noch da. Nach 2 Minuten kannst du übernehmen.',
   'The host switched the chat off': 'Der Gastgeber hat den Chat ausgeschaltet', 'Slow down a little': 'Etwas langsamer bitte',
   'That place can not be used': 'Dieser Ort geht nicht', 'That is too much to share': 'Das ist zu viel zum Teilen', 'That did not work': 'Das hat nicht geklappt',
   'The microphone is blocked. Allow it for this site in the browser settings.': 'Das Mikrofon ist blockiert. Erlaube es für diese Seite in den Browser-Einstellungen.',

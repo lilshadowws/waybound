@@ -102,6 +102,7 @@ export const DOWNLOADS = {
   us: {
     get: { kind: 'arcgis', url: 'https://geo.dot.gov/server/rest/services/Hosted/FHWA__2022_Speed_Limit_Study_Results__All_States/FeatureServer/0', where: 'speed_limit > 0', fields: ['speed_limit', 'state_code'], page: 2000 },
     group: (p) => p.state_code, // sent in by each state: some mixed up directions, trucks or old limits
+    minutes: 60, // for the comparison
     unit: 'mph',
     read: (p) => ({ value: p.speed_limit }),
     min: 50000,
