@@ -7,7 +7,7 @@
 // Shapes are written in a unit space: +y is the way you face, the whole object
 // spans about -1 to 1. It is scaled to a fixed size on screen.
 
-const SRC = 'wb-me', LAYER = 'wb-me-3d';
+const SRC = 'wb-me', LAYER = 'wb-me-3d', FRONT = 'wb-me-front';
 const SCREEN_HALF = 36; // CSS px from the middle to the tip
 
 // ---- shape helpers -------------------------------------------------------------
@@ -270,10 +270,16 @@ function toFeatures(look, lngLat, courseDeg, metresPerUnit) {
 }
 
 export function createLocationMarker(map, getLook) {
-  let pos = null, course = 0, frame = 0;
+  let pos = null, course = 0, frame = 0, drawn = null;
 
   const ensure = () => {
     if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    // Buildings must never cover you: this layer draws nothing, it only makes the map forget what
+    // stands in front, so the marker right after it is always whole (its own parts still overlap correctly).
+    if (!map.getLayer(FRONT)) map.addLayer({
+      id: FRONT, type: 'custom', renderingMode: '3d',
+      render(gl) { gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); },
+    }, map.getLayer(LAYER) ? LAYER : undefined);
     if (!map.getLayer(LAYER)) {
       map.addLayer({
         id: LAYER, type: 'fill-extrusion', source: SRC,
@@ -289,14 +295,24 @@ export function createLocationMarker(map, getLook) {
     if (!pos) return;
     try { ensure(); } catch { return; } // the style is still loading: style.load calls us again
     const mpp = (40075016.686 * Math.cos((pos[1] * Math.PI) / 180)) / (512 * 2 ** map.getZoom()); // metres per CSS px
+    drawn = { pos: [pos[0], pos[1]], course };
     map.getSource(SRC).setData({ type: 'FeatureCollection', features: toFeatures(getLook(), pos, course, SCREEN_HALF * mpp) });
   };
   const soon = () => { if (!frame) frame = requestAnimationFrame(draw); };
 
-  map.on('style.load', () => { soon(); });
+  map.on('style.load', () => { drawn = null; soon(); });
   map.on('zoom', soon);
   return {
-    set(lngLat, courseDeg) { pos = lngLat; if (Number.isFinite(courseDeg)) course = courseDeg; soon(); },
+    // Called on every frame. Standing still must cost nothing: new data makes the map draw everything
+    // again, so only a visible change (a tenth of a pixel, a third of a degree) counts.
+    set(lngLat, courseDeg) {
+      pos = lngLat; if (Number.isFinite(courseDeg)) course = courseDeg;
+      if (drawn) {
+        const px = (512 * 2 ** map.getZoom()) / 360, turn = Math.abs(((course - drawn.course + 540) % 360) - 180);
+        if (turn < 0.33 && Math.abs(pos[0] - drawn.pos[0]) * px < 0.1 && Math.abs(pos[1] - drawn.pos[1]) * px < 0.07) return;
+      }
+      soon();
+    },
     redraw: soon,
   };
 }
