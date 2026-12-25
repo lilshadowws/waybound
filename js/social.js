@@ -70,7 +70,7 @@ export const TEXT = {
   bad_username: 'Username: 3 to 20 letters, numbers or _', username_taken: 'That username is taken', no_user: 'There is nobody with that username',
   thats_you: 'That is you', too_many: 'That is too many', wrong_code: 'There is no party with that code', too_many_tries: 'Too many wrong codes. Wait 10 minutes.',
   removed: 'The host removed you from this party', locked: 'This party is locked. Ask the host to open it.', full: 'This party is full',
-  no_party: 'You are not in a party any more', not_allowed: 'Only the host can do that', not_member: 'That player is not in the party any more', host_is_here: 'The host is still here',
+  no_party: 'You are not in a party any more', not_allowed: 'Only the host can do that', not_member: 'That player is not in the party any more', host_is_here: 'The host was here a moment ago. You can take over after 2 minutes.',
   chat_off: 'The host switched the chat off', too_fast: 'Slow down a little', bad_place: 'That place can not be used', too_big: 'That is too much to share', bad_request: 'That did not work',
 };
 export function explain(err) { return err instanceof PartyError ? tr(TEXT[err.code] || TEXT.server) : err.message; }

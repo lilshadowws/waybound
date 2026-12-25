@@ -2507,8 +2507,8 @@ function hzDetails(h) {
       ${mine ? `<button class="btn danger" id="hz-del">${tr('Remove my report')}</button>` : `<button class="btn" id="hz-d-yes">${tr('👍 Still there')}</button><button class="btn" id="hz-d-no">${tr('👎 Gone')}</button>`}
     </div>` : ''}`);
   if ($('hz-del')) $('hz-del').onclick = () => hazards.remove(h).then(() => { toast(tr('Report removed')); closeSheet(); }).catch((e) => toast(e.message));
-  if ($('hz-d-yes')) $('hz-d-yes').onclick = () => hazards.vote(h, true).then(() => { toast(tr('Thanks!')); closeSheet(); });
-  if ($('hz-d-no')) $('hz-d-no').onclick = () => hazards.vote(h, false).then(() => { toast(tr('Thanks!')); closeSheet(); });
+  if ($('hz-d-yes')) $('hz-d-yes').onclick = () => hazards.vote(h, true).then(() => { toast(tr('Thanks!')); closeSheet(); }).catch((e) => toast(e.message));
+  if ($('hz-d-no')) $('hz-d-no').onclick = () => hazards.vote(h, false).then(() => { toast(tr('Thanks!')); closeSheet(); }).catch((e) => toast(e.message));
 }
 
 function openReport() {

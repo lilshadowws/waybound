@@ -144,10 +144,13 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     emit();
   }
 
+  // Live messages come straight from the others' phones, unchecked: one that sends nonsense must not break the map here.
+  const num = (x) => (Number.isFinite(x) ? x : null);
+  const cleanTrip = (e) => (e && typeof e === 'object' ? { st: String(e.st), to: String(e.to), eta: num(e.eta), left: num(e.left), t: num(e.t) } : null);
   function setLoc(l) {
     const old = state.locations.get(l.u);
-    if (!Number.isFinite(l.lat) || !Number.isFinite(l.lon) || (old && old.t >= l.t)) return;
-    state.locations.set(l.u, { user_id: l.u, lat: l.lat, lon: l.lon, heading: l.h ?? null, speed: l.s ?? null, accuracy: l.a ?? null, t: Math.min(l.t, now()) });
+    if (!(Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180) || ![l.lat, l.lon, l.t].every(Number.isFinite) || (old && old.t >= l.t)) return;
+    state.locations.set(l.u, { user_id: l.u, lat: l.lat, lon: l.lon, heading: num(l.h), speed: num(l.s), accuracy: num(l.a), t: Math.min(l.t, now()) });
   }
 
   const roomTopic = () => 'room:' + state.party?.key;
@@ -172,7 +175,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       heard.set(m.id, Math.max(heard.get(m.id) || 0, m.seen));
       const was = before.get(m.id);
       // The live channel may already know a newer trip than the database does.
-      const t = was && (was.trip?.t || 0) > (m.trip?.t || 0) ? was.trip : m.trip;
+      const t = was && (was.trip?.t || 0) > (m.trip?.t || 0) ? was.trip : cleanTrip(m.trip);
       if (m.loc) setLoc(m.loc); else if (m.id !== me && !(was && isUp(roomTopic()))) state.locations.delete(m.id);
       return { ...m, loc: undefined, trip: m.id === me ? trip : t, me: m.id === me };
     });
@@ -235,7 +238,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     const m = member(l.u);
     if (!m) return;
     hear(l.u, l.w ? 'away' : null);
-    if ('e' in l && (m.trip?.t || 0) <= (l.e?.t || Infinity)) m.trip = l.e;
+    if ('e' in l && (m.trip?.t || 0) <= (l.e?.t || Infinity)) m.trip = cleanTrip(l.e);
     if (l.off) state.locations.delete(l.u); else if (l.p) setLoc({ u: l.u, lat: l.p[0], lon: l.p[1], h: l.h, s: l.s, a: l.a, t: l.t });
     emit();
   }
