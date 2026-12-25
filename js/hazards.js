@@ -319,7 +319,8 @@ export function forgetSavedCameras() {
 function all() {
   const now = Date.now();
   const user = [...state.reports.values()].filter((r) => isLive(r, now));
-  const party = [...state.shared.values()].filter((r) => isLive(r, now));
+  // The community report of the same trap may arrive after your party's: the report stays, because it can be voted on.
+  const party = [...state.shared.values()].filter((r) => isLive(r, now) && !user.some((u) => u.type === r.type && distance([u.lon, u.lat], [r.lon, r.lat]) < 100));
   return [...user, ...party, ...(osmEnabled() ? state.osm : [])].filter((h) => typeEnabled(h.type));
 }
 
@@ -366,7 +367,8 @@ setInterval(render, 60000); // expire old reports on screen
 export function receive(h, from = null) {
   if (!h || !TYPES[h.type] || !Number.isFinite(h.lat) || !Number.isFinite(h.lon)) return false;
   const at = [h.lon, h.lat];
-  if ([...state.reports.values(), ...state.shared.values()].some((x) => x.type === h.type && distance([x.lon, x.lat], at) < 100)) return false;
+  // An expired one does not count: somebody may well be standing there again.
+  if ([...state.reports.values(), ...state.shared.values()].some((x) => isLive(x) && x.type === h.type && distance([x.lon, x.lat], at) < 100)) return false;
   const id = `party:${h.type}:${h.lat.toFixed(4)},${h.lon.toFixed(4)}`;
   state.shared.set(id, { id, type: h.type, lat: h.lat, lon: h.lon, dir: Number.isFinite(h.dir) ? h.dir : null, t: Date.now(), from, source: 'party' });
   if (state.shared.size > 100) state.shared.delete(state.shared.keys().next().value);

@@ -7,8 +7,8 @@
 
 export const CONFIG = {
   supabase: {
-    url: '',     // https://<project>.supabase.co
-    key: '',     // the publishable (or anon) key
+    url: 'https://pszkhhoxueydolzacnuc.supabase.co',
+    key: 'sb_publishable_mB1IWASdHOEEPIEZpShyRw_xLueWqwl', // publishable: meant to be public
     email: true, // offer email and password besides Google
   },
 

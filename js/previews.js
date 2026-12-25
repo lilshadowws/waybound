@@ -1,6 +1,7 @@
 // Little preview pictures for the map style menu, drawn from each look's own
 // colours (so they follow day and night) instead of shipping image files.
 import { palette } from './style.js';
+import { roofHex } from './worldmats.js';
 
 const W = 96, H = 64;
 
@@ -10,8 +11,8 @@ function rng(seed) {
 
 function houseSet(look, p) {
   if (look === 'block') return { walls: [p.wallplank, p.wallbrick, p.wallstone], roofs: [p.rooftile, p.roofslab], trim: p.roofedge };
-  const h = p.houses;
-  return { walls: [h.plank, h.brick, h.stone], roofs: [h.tile, h.slate], trim: h.edge };
+  const h = Object.values(p.houses), [a, b, trim] = roofHex(look);
+  return { walls: [h[0], h[1], h[Math.min(4, h.length - 1)]], roofs: [a, b], trim };
 }
 
 // One small building: front wall with windows and a pitched or flat roof.

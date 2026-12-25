@@ -128,9 +128,9 @@ export function createPartyUI(app) {
   function drawPlan() {
     const p = st().party, plan = p?.plan || {}, target = targetOf(plan);
     const want = new Map();
-    if (plan.dest) want.set('dest', [plan.dest, '🚩']);
-    if (plan.meet) want.set('meet', [plan.meet, '🤝']);
-    (plan.stops || []).forEach((s, i) => want.set(s.id, [s, String(i + 1)]));
+    if (plan.dest) want.set('dest', [plan.dest, icon('flag', 20)]);
+    if (plan.meet) want.set('meet', [plan.meet, icon('meet', 20)]);
+    (plan.stops || []).forEach((s, i) => want.set(s.id, [s, `<b>${i + 1}</b>`]));
     for (const [k, f] of flags) if (!want.has(k)) { f.remove(); flags.delete(k); }
     for (const [k, [place, sign]] of want) {
       let f = flags.get(k);
@@ -142,7 +142,7 @@ export function createPartyUI(app) {
         f.setLngLat([place.lon, place.lat]).addTo(map);
       }
       f.setLngLat([place.lon, place.lat]);
-      const el = f.getElement(); if (el.textContent !== sign) el.textContent = sign;
+      const el = f.getElement(); if (el.sign !== sign) { el.sign = sign; el.innerHTML = `<i>${sign}</i>`; }
       el.setAttribute('aria-label', place.name || tr('Party destination'));
     }
     const key = JSON.stringify([p?.id, target?.id, plan.route?.id, st().members.map((m) => m.id + m.color), Math.floor(Date.now() / 5000)]);
@@ -232,7 +232,7 @@ export function createPartyUI(app) {
     updateTrip();
     if (!p || !isMod() || !target || target !== p.plan.dest || n.mode === 'transit' || distance(n.dest.coord, [target.lon, target.lat]) > 100 || offered === target.id) return;
     offered = target.id;
-    setTimeout(() => { if (S.nav === n && st().party) toast(tr('Share your route with the party?'), { label: tr('Share'), run: () => shareRoute() }, 5000); }, 4000); // after what the start itself has to say
+    setTimeout(() => { if (S.nav === n && st().party) toast(tr('Share your route with the party?'), { label: tr('Share'), run: () => shareRoute() }, 3500); }, 4000); // after what the start itself has to say
   }
   async function shareRoute() {
     const n = S.nav;
@@ -301,7 +301,7 @@ export function createPartyUI(app) {
   function noPartyHtml() {
     const joinable = st().friendParties.map((p) => `<li>${face(p.host)}<div class="who"><b>${esc(p.name)}</b><small>${p.dest ? tr('to {place}', { place: esc(p.dest) }) : tr('no destination yet')}</small></div><button class="btn small primary" data-p="joinfriend:${p.id}">${tr('Join')}</button></li>`).join('');
     return `<h2>${tr('Party')}</h2><p class="note">${tr('Drive together: everybody sees each other live, with one destination, arrival times, chat and voice.')}</p>
-      <div class="row"><button class="btn primary" data-p="create">${icon('plus', 20)}${tr('Start a party')}</button></div>
+      <div class="row"><button class="btn primary wide" data-p="create">${icon('plus', 20)}${tr('Start a party')}</button></div>
       <form class="inline-form" data-form="join"><input name="code" placeholder="${tr('Party code')}" aria-label="${tr('Party code')}" maxlength="6" autocapitalize="characters" autocomplete="off"><button class="btn" type="submit">${tr('Join')}</button></form>
       ${joinable ? `<h3>${tr("Friends' parties")}</h3><ul class="people">${joinable}</ul>` : ''}`;
   }
@@ -316,22 +316,22 @@ export function createPartyUI(app) {
       ${s.link === 'on' ? '' : `<p class="note link-note">${tr('No connection to the party. Trying again by itself; messages wait until then.')}</p>`}
       ${p.code ? `<div class="invite"><button class="code" data-p="copy" aria-label="${tr('Copy the code')}">${esc(p.code)}</button><button class="btn primary" data-p="invite">${icon('share', 20)}${tr('Invite')}</button></div>` : ''}
       <div class="party-card">
-        ${plan.meet ? `<div class="target">🤝 <b>${esc(plan.meet.name || tr('Meeting point'))}</b>${canPlan() ? `<button class="btn small" data-p="meetdone">${tr('Done')}</button>` : ''}</div>` : ''}
-        <div class="target">🚩 <b>${plan.dest ? esc(plan.dest.name || tr('Dropped pin')) : `<span class="sub">${tr('No destination yet. Search a place and tap "Share with the party".')}</span>`}</b></div>
+        ${plan.meet ? `<div class="target"><span class="t-ico meet">${icon('meet', 18)}</span><b>${esc(plan.meet.name || tr('Meeting point'))}</b>${canPlan() ? `<button class="btn small" data-p="meetdone">${tr('Done')}</button>` : ''}</div>` : ''}
+        <div class="target"><span class="t-ico">${icon('flag', 18)}</span><b>${plan.dest ? esc(plan.dest.name || tr('Dropped pin')) : `<span class="sub">${tr('No destination yet. Search a place and tap "Share with the party".')}</span>`}</b></div>
         ${stops ? `<ul class="people">${stops}</ul>` : ''}
         <div class="row">
           ${target ? `<button class="btn primary" data-p="route">${icon('directions', 20)}${tr(plan.meet ? 'Go to the meeting point' : 'Route me there')}</button>` : ''}
           ${plan.route && !plan.meet && plan.route.by !== me() ? `<button class="btn" data-p="follow">${tr('Same roads as {name}', { name: nameOf(sharer) })}</button>` : ''}
           ${S.nav && canPlan() && S.nav.mode !== 'transit' && plan.dest ? `<button class="btn" data-p="shareroute">${tr('Share my route')}</button>` : ''}
-          ${canPlan() && S.here && !plan.meet ? `<button class="btn" data-p="regroup">🤝 ${tr('Regroup at my place')}</button>` : ''}
+          ${canPlan() && S.here && !plan.meet ? `<button class="btn" data-p="regroup">${icon('meet', 20)}${tr('Regroup at my place')}</button>` : ''}
         </div>
       </div>
       <h3>${target ? tr('Arrival') : tr('Players')} · ${s.members.length}</h3>
       <ul class="people etas">${list.map((e) => { const m = e.member; return `<li><button class="person" data-p="person:${m.id}">${face(m)}<span class="who"><b>${nameOf(m)}${m.role === 'host' ? icon('crown', 16) : ''}${v.present.has(m.id) || (m.me && v.on) ? icon(m.muted ? 'mic-off' : 'mic', 16, v.speaking.has(m.id) ? 'talking' : '') : ''}</b>
           <small>${dot(m)}${m.me ? tr('you') : tr(STATUS[m.status])}${e.left != null && !e.arrived ? ' · ' + fmtDistance(e.left, S.imperial) : ''}</small></span>
           ${target ? `<span class="eta"><b>${etaText(e)}</b><small>${e.eta && !e.late ? fmtDuration(Math.max(0, (e.eta - social.now()) / 1000)) : ''}</small></span>` : ''}</button></li>`; }).join('')}</ul>
-      <div class="row">
-        <button class="btn" data-p="chat">${icon('chat', 20)}${tr('Chat')}${s.unread ? ` (${s.unread})` : ''}</button>
+      <div class="tiles">
+        <button class="btn" data-p="chat">${icon('chat', 20)}${tr('Chat')}${s.unread ? `<span class="badge">${s.unread}</span>` : ''}</button>
         ${p.settings.voice === false ? '' : `<button class="btn${v.on ? ' danger' : ''}" data-p="voice" ${v.busy ? 'disabled' : ''}>${icon('phone', 20)}${tr(v.on ? 'Leave voice chat' : 'Voice chat')}</button>`}
         <button class="btn" data-p="everyone">${icon('friends', 20)}${tr('Show everyone')}</button>
       </div>
@@ -356,7 +356,7 @@ export function createPartyUI(app) {
       <ul class="people">${friends}${outgoing}</ul>
       ${!friends && !outgoing ? `<p class="note">${tr('No friends yet. Ask them for their Waybound username.')}</p>` : ''}
       ${row(tr('Share my location with friends'), s.shareFriends, 'sharefriends')}
-      <div class="row"><button class="btn" data-p="profile">${face(s.profile, 'tiny')} ${tr('My profile')}</button></div>`;
+      <div class="row"><button class="btn wide" data-p="profile">${face(s.profile, 'tiny')} ${tr('My profile')}</button></div>`;
   }
 
   function chatText(m) { const q = m.kind === 'quick' && QUICK[m.body]; return q ? `${q[0]} ${tr(q[1])}` : m.kind === 'event' ? tr(EVENTS[m.body] || m.body, { name: m.name }) : m.body; }
@@ -367,7 +367,7 @@ export function createPartyUI(app) {
       : `<li class="${m.u === me() ? 'mine' : ''}${m.pending ? ' pending' : ''}" style="--c:${social.profileOf(m.u)?.color || '#888'}">${m.u === me() ? '' : `<b>${esc(m.name)}</b>`}<p>${esc(chatText(m))}</p><small>${m.failed ? tr('not sent') : m.pending ? tr('waiting to be sent') : fmtClock(new Date(m.t))}</small></li>`)).join('');
     return `<div class="chat-page">${head(tr('Chat'))}<ul class="chat" aria-live="polite">${rows || `<li class="ev">${tr('Nothing here yet.')}</li>`}</ul>
       <div class="quick-msgs">${Object.entries(QUICK).map(([k, [e, t]]) => `<button class="btn small" data-safe data-p="quick:${k}">${e} ${tr(t)}</button>`).join('')}</div>
-      ${s.party.settings.chat === false ? `<p class="note">${tr('The host switched the chat off. Quick messages still work.')}</p>` : `<form class="inline-form chat-form" data-form="chat"><input name="text" placeholder="${tr('Message')}" aria-label="${tr('Message')}" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="btn primary" type="submit">${tr('Send')}</button></form>`}</div>`;
+      ${s.party.settings.chat === false ? `<p class="note">${tr('The host switched the chat off. Quick messages still work.')}</p>` : `<form class="inline-form chat-form" data-form="chat"><input name="text" placeholder="${tr('Message')}" aria-label="${tr('Message')}" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="btn primary send" type="submit" aria-label="${tr('Send')}">${icon('send', 22)}</button></form>`}</div>`;
   }
 
   function hostHtml() {
@@ -419,7 +419,7 @@ export function createPartyUI(app) {
 
   function placeHtml() {
     return `${head(esc(arg?.name || tr('Dropped pin')))}
-      <div class="set-list"><button class="btn primary" data-p="use:dest">🚩 ${tr('Party destination')}</button><button class="btn" data-p="use:stop_add">➕ ${tr('Stop on the way')}</button><button class="btn" data-p="use:meet">🤝 ${tr('Meeting point')}</button></div>
+      <div class="choices"><button class="btn primary" data-p="use:dest">${icon('flag', 20)}${tr('Party destination')}</button><button class="btn" data-p="use:stop_add">${icon('plus', 20)}${tr('Stop on the way')}</button><button class="btn" data-p="use:meet">${icon('meet', 20)}${tr('Meeting point')}</button></div>
       <p class="note">${tr('A new destination replaces the old one. A meeting point comes first, until somebody taps Done.')}</p>`;
   }
 
@@ -558,12 +558,12 @@ export function createPartyUI(app) {
       const m = e.message, text = chatText(m);
       if (m.kind === 'event') { if (m.u !== me()) toast(text); return; }
       if (S.panel === 'friends' && view === 'chat') return;
-      toast(`${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`, { label: tr('Reply'), run: () => openFriends('chat') }, 5000);
+      toast(`${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`, { label: tr('Reply'), run: () => openFriends('chat') }, 3500);
       if ((S.nav || S.drive) && store.get('readChat', true)) app.speakText(tr('{name} says: {text}', { name: m.name, text: m.kind === 'quick' ? tr(QUICK[m.body]?.[1] || m.body) : text.slice(0, 200) }), 'chat:' + (m.id || m.cid));
     } else if (e.type === 'party') {
       const was = e.before.plan, is = e.party.plan, a = targetOf(was), b = targetOf(is);
-      if (b && b.id !== a?.id && b.by !== me()) toast(tr(is.meet && b === is.meet ? 'Meeting point: {place}' : 'Party destination: {place}', { place: b.name || tr('new place') }), { label: tr('Route'), run: () => routeToParty() }, 6000);
-      else if (is.route && is.route.id !== was.route?.id && is.route.by !== me()) toast(tr('{name} shared their route', { name: social.profileOf(is.route.by)?.username || '?' }), { label: tr('Follow'), run: () => routeToParty(true) }, 6000);
+      if (b && b.id !== a?.id && b.by !== me()) toast(tr(is.meet && b === is.meet ? 'Meeting point: {place}' : 'Party destination: {place}', { place: b.name || tr('new place') }), { label: tr('Route'), run: () => routeToParty() }, 4000);
+      else if (is.route && is.route.id !== was.route?.id && is.route.by !== me()) toast(tr('{name} shared their route', { name: social.profileOf(is.route.by)?.username || '?' }), { label: tr('Follow'), run: () => routeToParty(true) }, 4000);
       else if ((is.stops || []).length > (was.stops || []).length) { const x = is.stops[is.stops.length - 1]; if (x.by !== me()) toast(tr('New stop: {place}', { place: x.name || tr('Stop') }), S.nav ? { label: tr('Route'), run: () => routeToParty() } : null); }
       if (e.party.role === 'host' && e.before.role !== 'host') toast(tr('You are the host now'));
     }

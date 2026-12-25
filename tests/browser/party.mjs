@@ -1,6 +1,7 @@
 // Three phones in one party, in real browsers against the real Supabase services on this machine:
 //   tests/supabase/up.sh && node tests/browser/party.mjs          (needs Docker and Playwright, about a minute)
-//   SHOTS=folder also saves pictures of the screens
+//   WB_URL, WB_KEY, WB_RUN and WB_PASS run it against the shared project, see tests/party.live.mjs (anna, ben, cleo)
+//   SHOTS=folder also saves pictures of the screens, LOOK=block THEME=day picks the map style for them
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import http from 'node:http';
@@ -9,7 +10,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright'); } catch { pw = require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
-const root = path.resolve(import.meta.dirname, '../..'), API = 'http://127.0.0.1:54321';
+const root = path.resolve(import.meta.dirname, '../..'), REMOTE = !!process.env.WB_URL, API = process.env.WB_URL || 'http://127.0.0.1:54321';
 const TYPE = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/json', wasm: 'application/wasm' };
 const server = http.createServer((q, s) => {
   const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
@@ -17,13 +18,13 @@ const server = http.createServer((q, s) => {
   s.writeHead(200, { 'content-type': TYPE[f.split('.').pop()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
 }).listen(0);
 const HOME = `http://localhost:${server.address().port}/`;
-const key = await (await fetch(API + '/anon')).text();
+const key = process.env.WB_KEY || await (await fetch(API + '/anon')).text();
 const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180);
 const at = (e, n = 0) => [O[0] + e / KX, O[1] + n / 110540];
 const metres = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * 110540);
-const run = Date.now().toString(36).slice(-5);
+const run = process.env.WB_RUN || Date.now().toString(36).slice(-5);
 
-const browser = await pw.chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+const browser = await pw.chromium.launch({ ...(REMOTE && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } } : {}), args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
 const phones = [];
 async function phone(name, opts = {}) {
   const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], deviceScaleFactor: process.env.SHOTS ? 2 : 1, serviceWorkers: 'block', locale: opts.locale || 'en-GB', permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
@@ -32,6 +33,7 @@ async function phone(name, opts = {}) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (process.env.DEBUG) console.log(name, m.text()); });
   await page.route(/^https:/, (r) => {
+    if (r.request().url().startsWith(API)) return r.continue();
     const m = /routed-\w+\/route\/v1\/driving\/([^?]+)/.exec(r.request().url());
     if (!m) return r.abort();
     const pts = decodeURIComponent(m[1]).split(';').map((c) => c.split(',').map(Number)), line = [], legs = [];
@@ -43,9 +45,10 @@ async function phone(name, opts = {}) {
     const sum = (k) => legs.reduce((x, l) => x + l[k], 0);
     return r.fulfill({ json: { code: 'Ok', waypoints: [], routes: [{ duration: sum('duration'), distance: sum('distance'), geometry: { coordinates: line }, legs }] }, headers: { 'access-control-allow-origin': '*' } });
   });
-  await page.addInitScript(({ supabase, KX }) => {
+  await page.addInitScript(({ supabase, KX, look, theme }) => {
     localStorage.setItem('wb.supabase', JSON.stringify(supabase));
     localStorage.setItem('wb.uiLang', '"auto"');
+    if (look && !localStorage.getItem('wb.look')) { localStorage.setItem('wb.look', JSON.stringify(look)); localStorage.setItem('wb.themeMode', JSON.stringify(theme || 'auto')); }
     window.toasts = [];
     addEventListener('DOMContentLoaded', () => new MutationObserver(() => window.toasts.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true, subtree: true, characterData: true }));
     const w = new Map(); let id = 0;
@@ -57,9 +60,9 @@ async function phone(name, opts = {}) {
     setInterval(() => { const x = window.where(); if (x) w.forEach((f) => f({ timestamp: Date.now(), coords: { longitude: x.p[0], latitude: x.p[1], speed: x.d.speed, heading: x.d.speed ? x.d.heading : null, accuracy: 5, altitude: null, altitudeAccuracy: null } })); }, 1000);
     window.voiceBytes = async () => Promise.all([...(window.waybound?.party.voice.peers.values() || [])].filter((p) => p.up).map(async (p) => { let n = 0; (await p.pc.getStats()).forEach((x) => { if (x.type === 'inbound-rtp') n = x.bytesReceived; }); return n; }));
     const f = Element.prototype.requestFullscreen; if (f) Element.prototype.requestFullscreen = () => Promise.resolve();
-  }, { supabase: { url: API, key }, KX });
+  }, { supabase: { url: API, key }, KX, look: process.env.LOOK, theme: process.env.THEME });
   const P = {
-    name: `${name}_${run}`, page, ctx, errors, mail: `${name}.${run}@example.com`,
+    name: `${name}_${run}`, page, ctx, errors, mail: `${name}-${run}@example.com`,
     go: async (q = '') => { await page.goto(`${HOME}?debug${q}`); await page.waitForFunction(() => window.gpsReady()); },
     act: (a) => page.locator(`[data-p="${a}"]`).first().click(),
     panel: async (v) => { if (!(await page.locator('#sheet-body [data-p]').count()) || !(await page.locator('#sheet').isVisible())) await page.locator('#btn-friends').click(); if (v === 'home') { const b = page.locator('#sheet-body [data-p="home"]'); if (await b.count()) await b.click(); } },
@@ -72,8 +75,8 @@ async function phone(name, opts = {}) {
     shot: async (n) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); },
     signUp: async () => {
       await P.panel(); await P.act('email');
-      await page.locator('[name=email]').fill(P.mail); await page.locator('[name=pass]').fill('correct horse 1');
-      await P.act('signup');
+      await page.locator('[name=email]').fill(P.mail); await page.locator('[name=pass]').fill(process.env.WB_PASS || 'correct horse 1');
+      if (REMOTE) await page.locator('form[data-form=email] button[type=submit]').click(); else await P.act('signup');
       await page.locator('form[data-form=username] input').fill(P.name);
       await page.locator('form[data-form=username] button').click();
       await P.until('profile', '(s) => !!s.profile');
@@ -89,7 +92,7 @@ async function check(name, fn) {
   if (failed && !process.env.ALL) return; // later steps build on the earlier ones
   try { const x = await fn(); console.log(`ok   ${name}${x ? ' — ' + x : ''} (${Math.round((Date.now() - T0) / 1000)} s)`); }
   catch (e) {
-    failed++; console.log(`FAIL ${name}\n     ${e.stack.split('\n').slice(0, 14).join('\n     ')}`);
+    failed++; console.log(`FAIL ${name}\n     ${e.stack.split('\n').slice(0, 22).join('\n     ')}`);
     if (process.env.SHOTS) for (const p of phones) await p.page.screenshot({ path: `${process.env.SHOTS}/fail-${failed}-${p.name.split('_')[0]}.png` }).catch(() => {});
   }
 }
@@ -235,6 +238,7 @@ await check('the host leaves: somebody else takes over; the profile can be chang
   await anna.until('fox', '(s) => s.profile.icon === "fox"'); await anna.page.waitForTimeout(300); await anna.shot('11-profile');
 });
 await check('no script errors', async () => { for (const p of phones) assert.deepEqual(p.errors, [], p.name); });
+if (REMOTE) for (const p of phones) await p.state('(s, S) => S.deleteAccount()').catch(() => {});
 await browser.close(); server.close();
 console.log(failed ? `${failed} failed` : 'party: all browser tests passed');
 process.exit(failed ? 1 : 0);

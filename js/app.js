@@ -22,6 +22,7 @@ import { SOURCES as LIMIT_SOURCES } from './limitsources.js';
 import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
+import { loadMapFonts } from './mapfonts.js';
 import { createLocationMarker } from './locmark.js';
 import { Compass } from './compass.js';
 import { LANGS, chooseLang, instruction, instructionThen, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
@@ -165,6 +166,10 @@ new ResizeObserver(() => {
 }).observe($('top-stack'));
 
 const topH = () => Math.round($('top-stack').getBoundingClientRect().bottom);
+// The look's own lettering has to be there before the map draws its first names; without a connection it goes on without.
+const fontsReady = (look) => Promise.race([loadMapFonts(look), new Promise((r) => setTimeout(r, 900))]).catch(() => {});
+await fontsReady(S.look);
+
 const lastView = store.get('view', null);
 const map = new maplibregl.Map({
   container: 'map',
@@ -180,9 +185,9 @@ const map = new maplibregl.Map({
   // barely visible difference; 2x keeps panning smooth.
   pixelRatio: Math.min(2, window.devicePixelRatio || 1),
 });
-createBlocks(map, () => S.look);
+const blocks = createBlocks(map, () => S.look);
 loadSprite(CONFIG.sprite, map);
-if (new URLSearchParams(location.search).has('debug')) window.wbMap = map; // for testing in a browser console
+if (new URLSearchParams(location.search).has('debug')) { window.wbMap = map; window.wbScenery = blocks.scenery; } // for testing in a browser console
 map.addControl(new maplibregl.ScaleControl({ unit: S.imperial ? 'imperial' : 'metric' }), 'bottom-right');
 
 map.on('styleimagemissing', (e) => {
@@ -249,7 +254,8 @@ function applyStyle() {
   setBodyClasses();
   applyHomeIcon();
   placeEl.innerHTML = destinationHtml(S.look); // the destination marker belongs to the look
-  map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false });
+  const wanted = S.look;
+  fontsReady(wanted).then(() => { if (S.look === wanted) map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false }); });
   updateFabs();
   renderLimit(true);
   const bg = S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg;
@@ -432,6 +438,7 @@ function coast(now = Date.now()) {
   renderSpeed();
   navUpdate(true);
   hazards.check({ here: S.here, course: S.course, speed: S.speed, nav: S.nav });
+  sharePosition(); // your party sees you move on through the tunnel, too
   return true;
 }
 // A small note when the position is not to be trusted. Nothing shows while all is well.
@@ -1462,7 +1469,7 @@ function startNav(resume = null) {
   const first = () => { if (resume) { warmVoice(); return; } if (route.mode !== 'transit') { warmVoice(); speakStep(nav, route.steps[0], null, 'start'); } };
   if (S.voiceLang === 'auto' && !knownCountry() && S.here) {
     nav.holdVoice = true;
-    Promise.race([countryAt(S.here), new Promise((r) => setTimeout(r, 1500))]).then(() => { nav.holdVoice = false; if (S.nav === nav) first(); });
+    Promise.race([countryAt(S.here), new Promise((r) => setTimeout(r, 900))]).then(() => { nav.holdVoice = false; if (S.nav === nav) first(); });
   } else { refreshVoiceLang(); first(); }
   if (route.mode !== 'transit') offerNaturalVoice();
   if (S.here) navUpdate();
@@ -2152,7 +2159,7 @@ function settingsPageHtml(page) {
     <p class="note">${tr('Long-press the map to drop a pin. Tap the speed to switch units.')}</p>
     <p class="note" id="scr-info"></p>
     <h3>${tr('Credits')}</h3>
-    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). </p>
+    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Hill shading from <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a> (AWS Open Data; Mapzen, SRTM, EU-DEM and others). </p>
     <p class="note">${tr('Official speed limits')}: ${Object.values(LIMIT_SOURCES).map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${escapeHtml(s.credit)}</a> (${escapeHtml(s.licence)})`).join('; ')}. ${tr('Changed for the app: joined, simplified and cut into tiles.')}</p>`;
     default: return '';
   }

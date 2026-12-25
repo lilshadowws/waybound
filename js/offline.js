@@ -48,7 +48,7 @@ function supportUrls(map) {
     const f = l.layout?.['text-font'];
     if (Array.isArray(f) && f.every((x) => typeof x === 'string')) stacks.add(f.join(','));
   }
-  for (const stack of stacks) for (const range of ['0-255', '256-511']) {
+  if (map.getStyle().glyphs) for (const stack of stacks) for (const range of ['0-255', '256-511']) {
     urls.push(CONFIG.glyphs.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range));
   }
   return urls;

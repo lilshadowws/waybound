@@ -12,6 +12,10 @@
 
 import { STUD_RADIUS, STUD_HEIGHT, PITCH, TILE_STUDS, MOSAIC, studLon, studLat, lonOfX, latOfY, xOfLon, yOfLat, studColour, pitchMetres } from './brickgrid.js';
 
+import { Mesh } from './mesh.js';
+import { cap, crown, CROWN_LOOKS } from './roofs.js';
+import { createScenery } from './scenery.js';
+
 const SOURCE = 'wb-blocks';
 const TILE_Z = 14; // the tiles' max zoom: buildings crossing a tile edge arrive clipped
 const BLOCK = 3; // metres per block
@@ -118,14 +122,6 @@ function fits(r, c, scales) {
   return true;
 }
 
-export function wallKind(top, area) {
-  if (top > 36) return 'quartz';
-  if (top > 16) return 'stone';
-  if (area >= 1500) return 'hall';
-  if (area < 220 && top <= 9) return 'plank';
-  return 'brick';
-}
-
 // ---- per-look character ------------------------------------------------------
 // The game looks go beyond colours: each has its own building kinds (colour
 // variety), roof shapes and extra pieces (battlements, false fronts, mushroom
@@ -142,38 +138,27 @@ function rngOf(seed) {
 }
 const pick = (arr, h) => arr[Math.min(arr.length - 1, Math.floor(h * arr.length))];
 
-// Wall kind by size (and a hash for colour variety) per look; others use wallKind.
-const KIND_OF = {
-  // Neighbour-aware: g is a 5-step lattice over the building's position, so buildings next to
-  // each other get different kinds (a hash alone repeats on neighbours by chance).
-  west(top, area, h, g) {
-    const l = g === undefined ? h : g;
-    if (top > 16) return pick(['stone', 'stonebank', 'stonejail', 'stonecourt', 'stone'], l);
-    if (area >= 1500) return l < 0.5 ? 'hall' : 'hallb';
-    if (top > 8 || area >= 300) return pick(['brick', 'brickb', 'bricksaloon', 'brickhotel', 'brickgen'], l);
-    return pick(['plank', 'plankb', 'plankc', 'plankd', 'plankadobe'], l); // log cabins, weathered and painted boards, adobe
-  },
-  kart(top, area, h, g) {
-    const l = g === undefined ? h : g;
-    if (top > 36) return 'quartz';
-    if (top > 16) return pick(['stone', 'stoneb'], l * 0.99);
-    if (area >= 1500) return 'hall';
-    if (area >= 300 || top > 8) return pick(['plankc', 'plankd', 'plankc', 'plankd', 'brickb'], l); // item shops and pit garages
-    return pick(['plank', 'plankb', 'brick', 'plank', 'plankb', 'brickb'], l);
-  },
-  lego(top, area, h) {
-    if (top > 36) return 'quartz';
-    if (top > 16) return h < 0.5 ? 'stone' : 'stoneb';
-    if (area >= 1500) return 'hall';
-    if (area < 220 && top <= 9) return pick(['plank', 'plankb', 'plankc', 'plankd'], h);
-    return pick(['brick', 'brickb', 'brickc'], h);
-  },
+// Which facade a building gets: [upper floors, ground floor], by size class and
+// a lattice value l that differs between neighbours, so a street never repeats.
+const FACADE_OF = {
+  block: { house: [['oak', 'door'], ['spruce', 'door'], ['birch', 'doorb'], ['oak', 'doorb']], mid: [['brick', 'shop'], ['sand', 'doorb'], ['terra', 'shop'], ['stone', 'door'], ['birch', 'shop']], hall: [['hall', 'hall']], tower: [['stone', 'shop'], ['quartz', 'shop'], ['terra', 'shop']], glass: [['glass', 'shop'], ['quartz', 'shop']] },
+  normal: { house: [['house', 'house']], mid: [['mid', 'shop'], ['midb', 'shop'], ['midc', 'shop']], hall: [['hall', 'hall']], tower: [['tower', 'shop']], glass: [['glass', 'shop']] },
+  la: { house: [['stucco', 'garage'], ['spanish', 'garage'], ['stuccob', 'garage'], ['spanish', 'garage'], ['stuccoc', 'garage']], mid: [['brick', 'shopb'], ['apart', 'shop'], ['deco', 'shop'], ['spanish', 'shop'], ['apartb', 'shopb']], hall: [['ware', 'ware'], ['wareb', 'wareb']], tower: [['office', 'lobby'], ['hotel', 'lobby'], ['brick', 'shopb'], ['deco', 'shop']], glass: [['glass', 'lobby'], ['glassb', 'lobby'], ['office', 'lobby']] },
+  souls: { house: [['timber', 'base'], ['cottage', 'base'], ['timberb', 'base'], ['cottage', 'base']], mid: [['gothic', 'arcade'], ['manor', 'base'], ['timber', 'base'], ['gothicb', 'arcade'], ['manorb', 'arcade']], hall: [['keep', 'keep']], tower: [['cath', 'arcade'], ['gothic', 'arcade'], ['gothicb', 'arcade']], glass: [['cath', 'arcade']] },
+  cyber: { house: [['flat', 'shop'], ['kitsch', 'gate'], ['flatb', 'shop']], mid: [['flat', 'shop'], ['kitsch', 'shop'], ['flatb', 'gate'], ['mega', 'shop'], ['kitschb', 'shop']], hall: [['hangar', 'gate'], ['mil', 'gate']], tower: [['mega', 'shop'], ['mil', 'gate'], ['megab', 'shop'], ['kitschb', 'shop']], glass: [['corp', 'gate'], ['mega', 'gate'], ['mil', 'gate']] },
+  west: { house: [['log', 'logdoor'], ['clap', 'clapdoor'], ['clapb', 'clapbdoor'], ['clapc', 'clapcdoor'], ['adobe', 'adobe']], mid: [['clap', 'store'], ['clapb', 'saloon'], ['brick', 'hotel'], ['clapc', 'general'], ['clapd', 'storeb']], hall: [['barn', 'barn'], ['barnb', 'barnb']], tower: [['brick', 'court'], ['stone', 'bank'], ['stone', 'jail'], ['brick', 'bank']], glass: [['brick', 'court']] },
+  kart: { house: [['cot', 'cotdoor'], ['cotb', 'cotbdoor'], ['cotc', 'cotdoor'], ['cotd', 'cotbdoor']], mid: [['cot', 'item'], ['cotc', 'itemb'], ['garage', 'garage'], ['cotb', 'item'], ['cotd', 'itemb']], hall: [['stand', 'stand']], tower: [['castle', 'castle'], ['castleb', 'castleb']], glass: [['glass', 'item'], ['castle', 'castle']] },
+  lego: { house: [['plank', 'shop'], ['plankb', 'shopb'], ['plankc', 'shopc'], ['plankd', 'shop']], mid: [['brick', 'shopb'], ['brickb', 'shop'], ['brickc', 'shopc'], ['plankd', 'shopb'], ['stoneb', 'shop']], hall: [['hall', 'shopc']], tower: [['stone', 'shop'], ['brickb', 'shopb'], ['stoneb', 'shopc']], glass: [['quartz', 'shopb'], ['stone', 'shopb']] },
+  stellar: { house: [['wall', 'base'], ['wallb', 'base']], mid: [['wall', 'base'], ['wallb', 'base'], ['rib', 'base']], hall: [['rib', 'base']], tower: [['core', 'base'], ['wallb', 'base'], ['rib', 'base']], glass: [['core', 'base']] },
 };
-
-// Roof material by size and a hash, per look.
-const ROOF_OF = {
-  kart: (top, h) => (top > 15 ? 'slate' : pick(['tile', 'tileb', 'tilec'], h)),
-};
+export { FACADE_OF };
+export function sizeClass(top, area, scale = 1) {
+  if (top > 36 * scale) return 'glass';
+  if (area >= 1500 && top <= 16 * scale) return 'hall';
+  if (top > 22 * scale) return 'tower';
+  if (area < 260 && top <= 9) return 'house';
+  return 'mid';
+}
 
 // ---- small geometry helpers (metres) ----
 const ccwRing = (m) => (ringArea(m) > 0 ? m : m.slice().reverse());
@@ -201,14 +186,8 @@ function edgeList(m) {
 const HEIGHT_SCALE = { west: 0.5 };
 
 const SHAPE = {
-  block: { inset: 1.4, rise: 1.1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2.6, pitchedMax: 30, snap: true },
-  normal: { inset: 0.6, rise: 0.4, eaves: 0.3, maxSteps: 10, slab: 0.3, box: 2.4, pitchedMax: 30 },
-  la: { inset: 1.0, rise: 0.3, eaves: 0.3, maxSteps: 4, slab: 0.3, box: 2.6, pitchedMax: 0, parapet: 0.5 }, // Californian: low clay-tile roofs on bungalows, flat stucco decks with parapets, rooftop plant and setback towers
-  souls: { storey: true, inset: 0.7, rise: 1.2, eaves: 0.4, maxSteps: 10, slab: 0.4, box: 2.6, pitchedMax: 9 }, // steep gabled roofs on huts; everything bigger is a keep or tower with battlements, turrets and spires
-  cyber: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.4, box: 3.4, pitchedMax: 0, parapet: 0.9 }, // flat roofs with a neon rim
-  west: { storey: true, inset: 0.45, rise: 0.22, eaves: 0.3, maxSteps: 12, slab: 0.3, box: 1.6, pitchedMax: 14, hallRoof: true, parapet: 0.6 }, // shallow shingle roofs, false fronts and porches
-  kart: { storey: true, inset: 1.2, rise: 0.9, eaves: 0.5, maxSteps: 3, slab: 0.5, box: 2.8, pitchedMax: 20, parapet: 1.0, parapetKind: 'check' }, // mushroom domes, cone towers, chequered grandstands
-  stellar: { inset: 1, rise: 0.5, eaves: 0.3, maxSteps: 0, slab: 0.35, box: 2.2, pitchedMax: 0, parapet: 0.5 }, // minimal flat blocks with a thin light rim
+  block: { storey: true, inset: 1.4, rise: 1, eaves: 0.5, maxSteps: 5, slab: 0.4, box: 2, pitchedMax: 24 },
+  normal: {}, la: { storey: true }, souls: { storey: true }, cyber: { storey: true }, west: { storey: true }, kart: { storey: true }, stellar: { storey: true },
   lego: { storey: true, inset: 1, rise: 0.4, eaves: 0.25, maxSteps: 0, slab: 0.4, box: 0, pitchedMax: 0 }, // flat studded brick tops
 };
 
@@ -221,29 +200,6 @@ function quadOn(e, s0, s1, d0, d1) {
   return [P(s0, d0), P(s1, d0), P(s1, d1), P(s0, d1)];
 }
 const longest = (edges) => edges.reduce((b, x) => (x.len > b.len ? x : b), edges[0]);
-
-// Little blocks along every edge: battlements, or broken wall tops.
-function teeth(ctx, o) {
-  let n = 0;
-  for (const e of ctx.edges) {
-    const cnt = Math.floor(e.len / o.period);
-    for (let k = 0; k < cnt && n < (o.max || 90); k++) {
-      if (ctx.rng() < o.skip) continue;
-      const s0 = (k + 0.5) * (e.len / cnt) - o.len / 2;
-      const hh = o.hmin + ctx.rng() * (o.hmax - o.hmin);
-      ctx.add(o.kind || 'edge', o.base, o.base + hh, [ctx.toLL(close(quadOn(e, s0, s0 + o.len, 0, o.thick)))]);
-      n++;
-    }
-  }
-}
-
-// Stack of shrinking copies of the outline: a cone or dome.
-function cone(ctx, c, z0, s0, steps, dz, kind, round = false) {
-  for (let i = 0; i < steps; i++) {
-    const s = round ? s0 * Math.sqrt(1 - (i / steps) ** 2) : s0 * (1 - i / steps);
-    ctx.add(kind, z0 + i * dz, z0 + (i + 1) * dz, [ctx.toLL(close(scaleRing(ctx.om, c, s)))]);
-  }
-}
 
 // How round a footprint is: far corner distance over the nearest edge distance
 // from the centre (1 for a circle, about 1.4 for a square, large for long strips).
@@ -258,199 +214,32 @@ function roundness(om, c) {
   return { far, ratio: far / Math.max(near, 0.5) };
 }
 
-// Round dome or cone: stacked 16-gons of shrinking radius.
-function disc(ctx, c, R, z0, steps, dz, kind, round) {
-  for (let i = 0; i < steps; i++) {
-    const r = R * (round ? Math.sqrt(1 - (i / steps) ** 2) : 1 - i / steps);
-    const ring = [];
-    for (let k = 0; k < 16; k++) ring.push([c[0] + Math.cos((k / 16) * 2 * Math.PI) * r, c[1] + Math.sin((k / 16) * 2 * Math.PI) * r]);
-    ctx.add(kind, z0 + i * dz, z0 + (i + 1) * dz, [ctx.toLL(close(ring))]);
-  }
-}
-
-// Gabled roof on a rectangular building: many thin steps across the short
-// side read as one smooth slope. e is the long edge (the ridge runs along it),
-// L and W the building's length and depth. Returns the ridge height.
-function gable(ctx, e, L, W, { ov, kind, maxH, slope, inset = 0 }) {
-  const { add, toLL, top } = ctx;
-  const q = (s0, s1, d0, d1) => [toLL(close(quadOn(e, s0, s1, d0, d1)))];
-  W -= 2 * inset; L -= 2 * inset; // the roof sits on a stepped-back tier
-  const half = W / 2 + ov;
-  const n = Math.max(4, Math.min(16, Math.round(half / 0.4)));
-  const stepD = half / n;
-  const rise = Math.min(stepD * slope, maxH / n);
-  let z = top;
-  for (let i = 0; i < n; i++) {
-    const d = -ov + stepD * i;
-    if (W - 2 * d < 0.3) break;
-    add(kind, z, z + rise, q(inset - ov, inset + L + ov, inset + d, inset + W - d));
-    z += rise;
-  }
-  return z - top;
-}
-
 const DECOR = {
-  // Ashen Kingdom: roofless ruins, crenellated keeps with corner turrets,
-  // towers with spires; houses keep their steep gabled roofs.
-  souls(ctx) {
-    const { add, om, toLL, top, area, c, S, wall, h1, simple } = ctx;
-    const house = wall === 'plank';
-    if (h1 < 0.16 && top <= 24 && wall !== 'hall') { // a ruin: no roof, broken wall tops
-      teeth(ctx, { period: 2.2, len: 1.3, thick: 0.9, base: top, hmin: 0.3, hmax: 2.8, skip: 0.4, kind: 'stone', max: 60 });
-      return true;
-    }
-    if (house) return false;
-    const zr = top + S.slab;
-    add('slab', top, zr, ctx.poly);
-    teeth(ctx, { period: 3.6, len: 2.1, thick: 1.1, base: zr, hmin: 1.9, hmax: 1.9, skip: 0.12 });
-    if (wall === 'hall' || area >= 500) { // corner turrets with pointed caps
-      const n = om.length, found = [];
-      for (let i = 0; i < n; i++) {
-        const a = om[(i + n - 1) % n], v = om[i], b = om[(i + 1) % n];
-        const d1 = [v[0] - a[0], v[1] - a[1]], d2 = [b[0] - v[0], b[1] - v[1]];
-        const l1 = Math.hypot(...d1), l2 = Math.hypot(...d2);
-        if (l1 < 1 || l2 < 1) continue;
-        const turn = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
-        if (turn < 0.9) continue; // only sharp convex corners
-        const nx = -d1[1] / l1 - d2[1] / l2, ny = d1[0] / l1 + d2[0] / l2, nl = Math.hypot(nx, ny) || 1;
-        found.push([turn, [v[0] + (nx / nl) * 1.6, v[1] + (ny / nl) * 1.6]]);
-      }
-      found.sort((x, y) => y[0] - x[0]);
-      for (const [, p] of found.slice(0, 6)) {
-        const sq = (h) => toLL(close([[p[0] - h, p[1] - h], [p[0] + h, p[1] - h], [p[0] + h, p[1] + h], [p[0] - h, p[1] + h]]));
-        add('stone', zr, zr + 6.5, [sq(1.7)]);
-        add('slate', zr + 6.5, zr + 8.0, [sq(2.2)]);
-        add('slate', zr + 8.0, zr + 9.5, [sq(1.6)]);
-        add('slate', zr + 9.5, zr + 11.0, [sq(1.0)]);
-        add('slate', zr + 11.0, zr + 12.5, [sq(0.45)]);
-      }
-    }
-    if (simple && c && wall !== 'hall' && fits(om, c, [0.55])) { // a spire in the middle
-      const tall = wall === 'quartz';
-      cone(ctx, c, zr, tall ? 0.45 : 0.55, tall ? 10 : 7, tall ? 1.7 : 1.5, 'slate');
-    }
-    return true;
-  },
-
-  // Wild West (frontier towns as in the Wild West games): rectangular houses get
-  // a gabled shingle roof, a porch on the long side and often a stone chimney
-  // on a gable end; stores get a false front. Everything else keeps the
-  // default shallow roof.
+  // Wild West: porches along the front and tall false fronts on the shops. The
+  // roof itself is built in roofs.js.
   west(ctx) {
-    const { add, toLL, top, area, wall, edges, h1, h2 } = ctx;
-    const house = /^plank(?!adobe)/.test(wall) || wall === 'plankadobe', store = /^brick/.test(wall);
+    const { add, toLL, top, area, wall, edges, h1, h2, cls } = ctx;
+    const house = cls === 'house', store = cls === 'mid';
     if ((!house && !store) || area < 25 || area > 2500 || !edges.length) return false;
-    const ei = edges.indexOf(longest(edges));
-    const e = edges[ei], L = e.len;
+    const e = longest(edges), L = e.len;
     if (L < 4.5) return false;
-    const rect = edges.length === 4 && edges.every((q, i) => {
-      const n = edges[(i + 1) % 4];
-      return Math.abs(q.ux * n.ux + q.uy * n.uy) < 0.3;
-    });
-    const end = edges[(ei + 1) % edges.length];
-    const W = rect ? end.len : 0;
     const q = (s0, s1, d0, d1) => [toLL(close(quadOn(e, s0, s1, d0, d1)))];
-
-    // Porch: a roof on posts along the front, level with the first floor.
-    if ((house && L >= 6 && area >= 40) || store) {
-      const pz = Math.max(3, Math.min(top - 0.5, 3.4));
-      add('edge', pz, pz + 0.3, q(0.1, L - 0.1, -0.15, -2.2));
-      const posts = L > 9 ? [0.5, L / 2, L - 0.5] : [0.5, L - 0.5];
-      for (const t of posts) add('edge', 0, pz, q(t - 0.15, t + 0.15, -2.0, -1.7));
+    if ((house && L >= 6 && area >= 40 && wall !== 'adobe') || store) { // a roof on posts along the boardwalk
+      const pz = 3.5;
+      add('deck', 0, 0.25, q(0, L, 0, -2.4));
+      add('edge', pz, pz + 0.22, q(0.1, L - 0.1, -0.1, -2.5));
+      const n = Math.max(2, Math.round(L / 4));
+      for (let i = 0; i < n; i++) { const t = 0.4 + ((L - 0.8) * i) / (n - 1); add('edge', 0, pz, q(t - 0.1, t + 0.1, -2.3, -2.1)); }
     }
-    // False front: a board above the roof edge, taller in the middle.
-    if (store || (house && h2 < 0.3 && area >= 80 && L >= 7)) {
-      const fk = pick(['front', 'frontb', 'frontc', 'frontd'], h2 * 0.999 + (wall === 'brick' ? 0 : 0.0));
-      add(fk, top, top + 2.2, q(0, L, -0.06, 0.5));
-      add(fk, top + 2.2, top + 3.4, q(L * 0.3, L * 0.7, -0.06, 0.5));
-    }
-    // Gabled roof on rectangular buildings: the ridge runs along the long side.
-    if (rect && top <= 12 && area <= 1500 && W >= 4) {
-      const hr = gable(ctx, e, L, W, { ov: 0.45, kind: pick(['tile', 'tile', 'tileb', 'tilec'], h1 * 0.97 + 0.01), maxH: 3.6, slope: 0.62 });
-      if (house && h1 > 0.35) { // stone chimney against a gable end
-        const m = end.len / 2;
-        add('chim', 0, top + hr + 1.2, [toLL(close(quadOn(end, m - 0.7, m + 0.7, -0.9, 0.3)))]);
-      }
-      return true;
-    }
-    return false;
-  },
-
-  // Los Santos: low clay-tile roofs on bungalows; everything else is a flat stucco
-  // deck with a parapet, rooftop air units, solar rows and water tanks; towers step back.
-  la(ctx) {
-    const { add, om, toLL, top, area, c, S, wall, h1, h2, rng, edges, simple, poly } = ctx;
-    if (!simple || !c || !edges.length || poly.length !== 1) return false;
-    const ei = edges.indexOf(longest(edges));
-    const e = edges[ei], L = e.len;
-    const rect = edges.length === 4 && edges.every((q, i) => {
-      const n = edges[(i + 1) % 4];
-      return Math.abs(q.ux * n.ux + q.uy * n.uy) < 0.3;
-    });
-    const W = rect ? edges[(ei + 1) % 4].len : 0;
-    const q = (s0, s1, d0, d1) => [toLL(close(quadOn(e, s0, s1, d0, d1)))];
-    const zr = top + S.slab;
-    // Bungalows: a gentle hipped-looking clay roof (many thin steps read as a smooth slope).
-    if (rect && top <= 9 && wall !== 'hall' && L >= 5 && W >= 4 && area <= 420 && h1 < 0.6) {
-      add('edge', top, top + 0.25, poly);
-      const hr = gable(ctx, e, L, W, { ov: 0.35, kind: h2 < 0.25 ? 'slate' : 'tile', maxH: 1.9, slope: 0.3 });
-      if (h2 > 0.6 && L > 8) add('box', top, top + hr + 1.1, q(L * 0.62, L * 0.62 + 0.9, W * 0.3, W * 0.3 + 0.9)); // chimney
-      return true;
-    }
-    add('slab', top, zr, poly);
-    const m = openRing(om);
-    const rim = offsetRing(ringArea(m) > 0 ? m : m.slice().reverse(), 0.5, [close(m)]);
-    if (rim) add('edge', zr, zr + 0.55, [poly[0], toLL(close(rim))]);
-    if (top > 16 && fits(om, c, [0.62])) { // setback tier, housing and a mast
-      add('edge', zr, zr + 3.2, [toLL(close(scaleRing(om, c, 0.62)))]);
-      if (fits(om, c, [0.3])) add('box', zr + 3.2, zr + 5.6, [toLL(close(scaleRing(om, c, 0.3)))]);
-      if (h2 > 0.55 && fits(om, c, [0.07])) add('box', zr + 5.6, zr + 11 + h1 * 6, [toLL(close(scaleRing(om, c, 0.06)))]);
-      return true;
-    }
-    if (rect && L >= 6 && W >= 4) {
-      const k = Math.min(wall === 'hall' ? 8 : 4, Math.floor(L / 4)); // air-conditioning units in a row
-      for (let i = 0; i < k; i++) {
-        const sx = (i + 0.5) * (L / k) + (rng() - 0.5) * 0.6, dd = W * (0.35 + rng() * 0.3);
-        add('box', zr, zr + 0.8 + rng() * 0.6, q(sx - 0.65, sx + 0.65, dd - 0.6, dd + 0.6));
-      }
-      if (h2 < 0.4 && W >= 6 && L >= 8) { // two rows of solar panels
-        add('slate', zr, zr + 0.55, q(1.5, L - 1.5, 1.1, 2.3));
-        add('slate', zr, zr + 0.55, q(1.5, L - 1.5, W - 2.3, W - 1.1));
-      } else if (h2 > 0.7 && area >= 200 && fits(om, c, [0.2])) { // a wooden-style water tank on legs
-        disc(ctx, c, 1.5, zr + 1.2, 4, 0.8, 'box', false);
-        add('box', zr, zr + 1.2, [toLL(close(scaleRing(om, c, 0.035)))]);
-      }
-    }
-    return true;
-  },
-
-  // Kart Circuit: mushroom caps on houses, striped cones on towers.
-  kart(ctx) {
-    const { add, poly, om, top, area, c, wall, h2, simple, toLL } = ctx;
-    if (!simple || !c) return false;
-    if (wall === 'plankd' && top <= 16) { // pit garage: flat roof with a chequered fascia and a rooftop box
-      add('check', top, top + 0.9, poly);
-      if (fits(om, c, [1.6])) { add('box', top + 0.9, top + 2.6, [toLL(close([[c[0] - 1.5, c[1] - 1.5], [c[0] + 1.5, c[1] - 1.5], [c[0] + 1.5, c[1] + 1.5], [c[0] - 1.5, c[1] + 1.5]]))]); }
-      return true;
-    }
-    if (/^(plank|brick)/.test(wall) && top <= 16) {
-      if (!fits(om, c, [0.5])) return false;
-      add('edge', top, top + 0.5, poly);
-      const R = Math.min(3.6, Math.max(2.2, Math.sqrt(area) * 0.22));
-      const rd = roundness(om, c);
-      // Squarish buildings get a round cap that overhangs like a mushroom's; long ones a scaled dome.
-      if (rd.ratio < 1.9) disc(ctx, c, rd.far * 0.92, top + 0.5, 5, R / 5, ROOF_OF.kart(top, h2), true);
-      else cone(ctx, c, top + 0.5, 1.12, 5, R / 5, ROOF_OF.kart(top, h2), true);
-      return true;
-    }
-    if (/^(stone|quartz)/.test(wall)) {
-      if (!fits(om, c, [0.9])) return false;
-      add('edge', top, top + 0.6, poly);
-      const tall = wall === 'quartz';
-      const rd = roundness(om, c);
-      if (rd.ratio < 1.9) disc(ctx, c, rd.far * 1.08, top + 0.6, tall ? 9 : 7, tall ? 1.7 : 1.4, 'slate', false);
-      else cone(ctx, c, top + 0.6, 1.0, tall ? 9 : 7, tall ? 1.7 : 1.4, 'slate');
-      return true;
+    if (store || (house && h2 < 0.3 && L >= 7)) {
+      const fk = pick(['front', 'frontb', 'frontc', 'frontd'], h1);
+      const plain = fk + 'p';
+      add(plain, top, top + 2.2, q(0, L, -0.1, 0.25)); add(plain, top + 2.2, top + 3.2, q(L * 0.3, L * 0.7, -0.1, 0.25));
+      // One sign in the middle, exactly one tile of the picture wide and thin, so the word is always complete.
+      const half = ctx.px19 * 32; // the picture is 64 CSS px wide at zoom 19
+      if (L >= half * 2 + 0.4) add(fk, top, top + 2.2, q(L / 2 - half, L / 2 + half, -0.22, -0.14));
+      add('edge', top + 2.2, top + 2.4, q(-0.1, L * 0.3, -0.25, 0.35)); add('edge', top + 2.2, top + 2.4, q(L * 0.7, L + 0.1, -0.25, 0.35)); add('edge', top + 3.2, top + 3.45, q(L * 0.3 - 0.1, L * 0.7 + 0.1, -0.25, 0.35));
+      ctx.front = true;
     }
     return false;
   },
@@ -459,7 +248,7 @@ const DECOR = {
   // leaving a studded ledge; the roof is a flat brick top covered in studs.
   lego(ctx) {
     const { add, toLL, top, area, wall, edges, om } = ctx;
-    if (!edges.length || wall === 'hall' || area > 1500 || ctx.poly.length !== 1) return false;
+    if (!edges.length || ctx.cls === 'hall' || area > 1500 || ctx.poly.length !== 1) return false;
     const ei = edges.indexOf(longest(edges));
     const e = edges[ei], L = e.len;
     const rect = edges.length === 4 && edges.every((q, i) => {
@@ -472,7 +261,7 @@ const DECOR = {
     const step = 1.6; // one stud pitch: the ledge shows a row of studs
     const tiers = Math.max(1, Math.min(n, 4, Math.floor((Math.min(L, W) / 2 - 1.6) / step) + 1));
     if (n < 2 || tiers < 2) return false; // plain flat roof
-    ctx.out[0].properties.top = ctx.base + STOREY;
+    ctx.out.length = 0; add(ctx.floor, ctx.base, ctx.base + STOREY, ctx.poly);
     const ringM = (d) => close(quadOn(e, d, L - d, d, W - d));
     const ring = (d) => toLL(ringM(d));
     for (let k = 1; k < n; k++) {
@@ -509,7 +298,7 @@ function wallInset(poly, toM, toLL) {
 
 // look 'lego+' is Brick Town with raised studs (when zoomed in); plain 'lego'
 // keeps the studs painted on the roof texture, which is much lighter to draw.
-export function blockFeatures(poly, props, look = 'block') {
+export function blockFeatures(poly, props, look = 'block', clipped = false) {
   const withStuds = look === 'lego+';
   if (withStuds) look = 'lego';
   const S = SHAPE[look] || SHAPE.normal;
@@ -637,33 +426,69 @@ export function blockFeatures(poly, props, look = 'block') {
       out.push({ type: 'Feature', properties: { t: 'stud', k: k + 6, base: z1, top: z1 + BRICK_H + STUD_HEIGHT }, geometry: { type: 'Polygon', coordinates: [toLL(close(ring))] } });
     }
   };
+  // The roof as sloped geometry (roofs.js), made when the scenery asks for it.
+  function roof() {
+    const mesh = new Mesh(), props = [];
+    build(mesh, props);
+    return { mesh, props };
+  }
+  function build(mesh, props) {
+    const rings = poly.map((r, i) => { const m = openRing(toM(r)); return (i === 0) === (ringArea(m) > 0) ? m : m.reverse(); }).filter((r) => r.length >= 3);
+    if (!rings.length) return;
+    mesh.tint(0.83 + h2 * 0.28);
+    if (clipped || poly.length > 30 || rings[0].length > 90) { cap({ mesh }, rings, top + 0.05, 'flat'); return; }
+    const closedM = rings.map(close), edges = edgeList(rings[0]);
+    if (!edges.length) return;
+    const long = longest(edges), li = edges.indexOf(long);
+    const isRect = rings.length === 1 && edges.length === 4 && edges.every((q, i) => Math.abs(q.ux * edges[(i + 1) % 4].ux + q.uy * edges[(i + 1) % 4].uy) < 0.25);
+    const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]);
+    crown(look, {
+      mesh, rings, edges, long, top: top + h1 * 0.12, /* so roofs of overlapping buildings never share a plane */ area, kind: cls, wall, h1, h2, rng: rngOf(h1), front, c,
+      half: (2 * area) / closedM.reduce((q, r) => q + ringPerimeter(r), 0),
+      rect: isRect ? { e: long, L: long.len, W: edges[(li + 1) % 4].len } : null,
+      round: c ? roundness(rings[0], c) : null,
+      minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys),
+      inside: (p) => insidePoly(p, closedM),
+      inset: (d, from = rings) => { const q = from.map((r) => offsetRing(r, d, from === rings ? closedM : from.map(close))); return q.some((r) => !r) ? null : q; },
+      halfOf: (rs) => { const cl = rs.map(close); return (2 * cl.reduce((q, r) => q + ringArea(r), 0)) / cl.reduce((q, r) => q + ringPerimeter(r), 0); },
+      prop: (k, x, y, z, a, s) => props.push([k, x, y, z, a, s]),
+    });
+  }
   const h1 = hash01(outer[0][0], outer[0][1], 1), h2 = hash01(outer[0][0], outer[0][1], 2);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of outer) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
-  const clipped = tileX(minX) !== tileX(maxX) || tileY(minY) !== tileY(maxY);
   // Neighbouring buildings share their party walls exactly. Two walls in the same place with
   // different textures fight over the pixel (the windows flicker between them as you pan or
   // zoom), so each wall sits a few centimetres inside the outline; roofs keep the full outline.
   const cellOf = (m) => Math.floor(m / 8);
   const gx = cellOf(lon0 * kx), gy = cellOf(lat0 * M_PER_DEG_LAT), g = (((gx + 2 * gy) % 5) + 5) % 5 / 5 + 0.1 + h1 * 0.05;
-  add((KIND_OF[look] || wallKind)(top, area, h1, g), base, top, clipped ? poly : (wallInset(poly, toM, toLL) || poly));
+  const cls = sizeClass(top, area, hs), set = FACADE_OF[look][cls];
+  const [wall, floor] = pick(set, (g + h1 * 0.02) % 1);
+  out.info = { top, base, kind: cls, h1, h2, at: [lon0, lat0] };
+  const walls = clipped ? poly : (wallInset(poly, toM, toLL) || poly);
+  if (S.storey && base === 0 && floor !== wall) { // shopfronts and doors on the street, other floors above
+    add(floor, 0, STOREY, walls);
+    if (top > STOREY) add(wall, STOREY, top, walls);
+  } else add(wall, base, top, walls);
   const simple = poly.length === 1 && !clipped && outer.length <= 40;
   const c = simple ? centroid(om) : null;
 
   // Pitched roofs on houses and blocks of flats: rings of roof tiles, each
   // set further in and one step higher, up to the ridge. Courtyard blocks
   // work too: their courtyard edges step inward into the building as well.
-  const wall = out[0].properties.t;
   // Look-specific pieces and roofs (battlements, false fronts, domes, ...).
   const dec = DECOR[look];
+  let front = false;
   if (dec && !clipped && outer.length <= 60) {
     const m = ccwRing(openRing(om));
     if (m.length >= 3) {
-      const done = dec({ add, poly, om: m, toLL, top, area, c, S, wall, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m), out, base, plate });
-      if (done) return out;
+      const ctx = { add, poly, om: m, toLL, top, area, c, S, wall, floor, cls, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m), out, base, plate, px19: (40075016.7 / 512 / 2 ** 19) * Math.cos((lat0 * Math.PI) / 180) };
+      if (dec(ctx)) return out;
+      front = !!ctx.front;
     }
   }
-  if (!clipped && top <= S.pitchedMax && (wall !== 'hall' || S.hallRoof) && poly.length <= 30) {
+  if (CROWN_LOOKS.includes(look)) { out.roof = roof; return out; }
+  if (!clipped && top <= S.pitchedMax && cls !== 'hall' && poly.length <= 30) {
     const rings = poly.map((r, i) => {
       const m = openRing(toM(r));
       const ccw = ringArea(m) > 0;
@@ -673,7 +498,7 @@ export function blockFeatures(poly, props, look = 'block') {
     const half = (2 * area) / closedM.reduce((s, r) => s + ringPerimeter(r), 0);
     const maxSteps = Math.min(S.maxSteps, Math.floor(half / S.inset));
     if (rings.every((r) => r.length >= 3) && maxSteps >= 1) {
-      const roofT = ROOF_OF[look] ? ROOF_OF[look](top, h2) : top > 15 ? 'slate' : 'tile';
+      const roofT = top > 15 || h2 > 0.75 ? 'slate' : 'tile';
       const dh = S.rise;
       add('edge', top, top + S.eaves, poly); // eaves
       let z = top + S.eaves;
@@ -692,12 +517,6 @@ export function blockFeatures(poly, props, look = 'block') {
   // Everything else: a flat roof with a parapet line, plus a stair or lift
   // housing on top of mid-size and large buildings.
   if (look === 'lego') plate(top, top + S.slab, poly, om, poly.slice(1).map(toM)); else add('slab', top, top + S.slab, poly);
-  if (S.parapet && c && poly.length === 1) {
-    // A rim around the roof edge (neon trim): outline ring with the inside cut out.
-    const m = openRing(om);
-    const rim = offsetRing(ringArea(m) > 0 ? m : m.slice().reverse(), 0.9, [close(m)]);
-    if (rim) add(S.parapetKind || 'edge', top + S.slab, top + S.slab + S.parapet, [outer, toLL(close(rim))]);
-  }
   if (S.box > 0 && c && area >= 300 && fits(om, c, [0.2])) {
     const s = Math.min(0.3, Math.sqrt(60 / area)); // about 60 m² of housing
     add('box', top + S.slab, top + S.slab + S.box, [toLL(scaleRing(om, c, s))]);
@@ -705,11 +524,58 @@ export function blockFeatures(poly, props, look = 'block') {
   return out;
 }
 
+// Map tiles overlap a little, so a building on their border comes twice, often cut
+// off differently in each copy. Drawing both puts two walls with shifted windows in the
+// same place, which flicker. The complete copy wins; if there is none, each
+// tile's copy ends exactly at the border.
+// list: [{ poly, props, z, x, y }] (tile of each copy) -> the same list without doubles, `cut` set on trimmed ones.
+const lonOf = (x, n) => (x / n) * 360 - 180;
+const latOf = (y, n) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+export function joinTiles(list) {
+  const out = [], border = [];
+  for (const it of list) {
+    if (!Number.isFinite(it.z)) { out.push(it); continue; }
+    const n = 2 ** it.z, w = lonOf(it.x, n), e = lonOf(it.x + 1, n), t = latOf(it.y, n), b = latOf(it.y + 1, n);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of it.poly[0]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x0 >= w && x1 <= e && y0 >= b && y1 <= t) { out.push(it); continue; }
+    it.box = [x0, y0, x1, y1]; it.rect = [w, b, e, t];
+    // How far the copy reaches past its tile: the tiles' overlap ends at 1/64 of a tile.
+    const reach = Math.max((w - x0) / (e - w), (x1 - e) / (e - w), (b - y0) / (t - b), (y1 - t) / (t - b));
+    it.whole = reach < 0.0154;
+    border.push(it);
+  }
+  const whole = border.filter((it) => it.whole), eps = 4e-6; // under half a metre
+  out.push(...whole);
+  for (const it of border) {
+    if (it.whole) continue;
+    const [x0, y0, x1, y1] = it.box, h = it.props.render_height;
+    if (whole.some((k) => k.props.render_height === h && k.box[0] <= x0 + eps && k.box[1] <= y0 + eps && k.box[2] >= x1 - eps && k.box[3] >= y1 - eps && k.poly[0].some((p) => it.poly[0].some((q) => p[0] === q[0] && p[1] === q[1])))) continue;
+    const poly = it.poly.map((ring) => clipRing(ring, it.rect)).filter((ring, i) => i === 0 || ring.length >= 4);
+    if (poly[0].length >= 4) out.push({ ...it, poly, cut: true });
+  }
+  return out;
+}
+function clipRing(ring, [w, b, e, t]) {
+  let pts = ring.slice(0, -1);
+  for (const [axis, lim, sign] of [[0, w, 1], [0, e, -1], [1, b, 1], [1, t, -1]]) {
+    const next = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length], dp = (p[axis] - lim) * sign, dq = (q[axis] - lim) * sign;
+      if (dp >= 0) next.push(p);
+      if ((dp > 0 && dq < 0) || (dp < 0 && dq > 0)) { const f = dp / (dp - dq), c = [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; c[axis] = lim; next.push(c); }
+    }
+    pts = next;
+  }
+  return pts.length >= 3 ? [...pts, pts[0]] : [];
+}
+
 // Buildings are sent to the map in chunks, one GeoJSON source per map tile
 // (z14) of buildings, so a newly loaded tile only uploads its own buildings
 // instead of everything on screen again. Each chunk gets a copy of the
 // style's 'building-3d' layer (which itself stays on an empty source).
 const MAX_SLOTS = 32;
+const STUD_REACH = 140; // metres
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 // look() tells which look the map shows (a key of SHAPE).
@@ -718,17 +584,21 @@ export function createBlocks(map, look = () => 'block') {
   const tiles = new Map(); // tile key -> { slot, sig, data, look, used }
   let slots = []; // slot index -> tile key or null
   let template = null; // the style's building-3d layer, as JSON
-  let studsOn = false;
+  let studsOn = false, studsAt = null;
   let studTemplate = null; // and its raised-stud layer (Brick Town), if any
   let dirty = true;
   let timer = 0;
   let tick = 0;
+  const scenery = createScenery(map, look);
 
   function slotIds(i) { return { source: `${SOURCE}-${i}`, layer: `building-3d-${i}` }; }
 
   function ensureSlot(i) {
     const { source, layer } = slotIds(i);
-    if (!map.getSource(source)) map.addSource(source, { type: 'geojson', data: EMPTY, tolerance: 0.2 });
+    // buffer 0: with an overlap every wall near the source's inner tile borders is drawn twice, with
+    // shifted windows (flicker), at twice the cost. maxzoom 16: from there on the borders, and so the
+    // windows, stay where they are at every zoom (5 cm grid).
+    if (!map.getSource(source)) map.addSource(source, { type: 'geojson', data: EMPTY, tolerance: 0.2, buffer: 0, maxzoom: 16 });
     if (!map.getLayer(layer)) map.addLayer({ ...template, id: layer, source }, 'building-3d');
     const sl = `building-studs-${i}`;
     if (studTemplate && !map.getLayer(sl)) map.addLayer({ ...studTemplate, id: sl, source }, 'building-3d');
@@ -743,30 +613,36 @@ export function createBlocks(map, look = () => 'block') {
     const z = map.getZoom();
     if (z >= 18.4) studsOn = true; else if (z < 18) studsOn = false;
     const mode = look() === 'lego' && studsOn ? 'lego+' : look();
+    // Raised studs are thousands of little cylinders: only the houses around you carry them, the rest keep painted ones.
+    const cc = map.getCenter(), kx = M_PER_DEG_LON * Math.cos((cc.lat * Math.PI) / 180);
+    const nearStuds = (p) => Math.hypot((p[0] - cc.lng) * kx, (p[1] - cc.lat) * M_PER_DEG_LAT) < STUD_REACH;
+    const moved = mode === 'lego+' && (!studsAt || Math.hypot((studsAt[0] - cc.lng) * kx, (studsAt[1] - cc.lat) * M_PER_DEG_LAT) > STUD_REACH * 0.35);
+    if (moved) studsAt = [cc.lng, cc.lat];
+    if (mode !== 'lego+') studsAt = null;
     tick++;
     // Group the polygons by the tile their first corner lies in.
     const groups = new Map();
-    const seen = new Set();
+    const seen = new Set(), copies = [];
     for (const f of feats) {
       const g = f.geometry;
       if (!g) continue;
       const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
       // A building that has parts in the data is drawn from its parts; drawing its outline as well puts two solids in the same place.
       if (f.properties.hide_3d === true || f.properties.hide_3d === 'true' || f.properties.hide_3d === 1) continue;
-      const ph = f.properties.render_height, pm = f.properties.render_min_height;
-      for (const poly of polys) {
-        const r = poly[0];
-        if (!r || !r.length) continue;
-        // Copies of a building from neighbouring tiles share every coordinate.
-        const key = `${mode}|${ph}|${pm}|${r.length}|${r[0][0]},${r[0][1]}|${r[r.length >> 1][0]}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const tk = tileX(r[0][0]) * 100000 + tileY(r[0][1]);
-        let grp = groups.get(tk);
-        if (!grp) { grp = { keys: [], polys: [], props: [], hash: 0 }; groups.set(tk, grp); }
-        grp.keys.push(key); grp.polys.push(poly); grp.props.push(f.properties);
-        for (let i = 0; i < key.length; i += 3) grp.hash = (grp.hash * 31 + key.charCodeAt(i)) | 0;
-      }
+      for (const poly of polys) if (poly[0] && poly[0].length >= 4) copies.push({ poly, props: f.properties, z: f._z, x: f._x, y: f._y });
+    }
+    for (const { poly, props, cut } of joinTiles(copies)) {
+      const r = poly[0], ph = props.render_height, pm = props.render_min_height;
+      // Copies of a building from neighbouring tiles share every coordinate.
+      const own = mode === 'lego+' && !nearStuds(r[0]) ? 'lego' : mode;
+      const key = `${own}|${cut ? 'c' : ''}${ph}|${pm}|${r.length}|${r[0][0]},${r[0][1]}|${r[r.length >> 1][0]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const tk = tileX(r[0][0]) * 100000 + tileY(r[0][1]);
+      let grp = groups.get(tk);
+      if (!grp) { grp = { keys: [], modes: [], polys: [], props: [], cuts: [], hash: 0 }; groups.set(tk, grp); }
+      grp.keys.push(key); grp.modes.push(own); grp.polys.push(poly); grp.props.push(props); grp.cuts.push(!!cut);
+      for (let i = 0; i < key.length; i += 3) grp.hash = (grp.hash * 31 + key.charCodeAt(i)) | 0;
     }
     if (cache.size > MAX_CACHE) cache.clear();
 
@@ -776,12 +652,13 @@ export function createBlocks(map, look = () => 'block') {
       // A tile's group also picks up edge pieces from whichever neighbours
       // are loaded, so it wobbles a little as the view moves. Only upload it
       // again when it really grew (more detailed tiles came in).
-      if (t && t.mode === mode && (t.sig === sig || grp.keys.length <= t.count * 1.05 + 10)) { t.used = tick; continue; }
-      const features = [];
+      if (t && t.mode === mode && scenery.has(tk) && (t.sig === sig || (!moved && grp.keys.length <= t.count * 1.05 + 10))) { t.used = tick; continue; }
+      const features = [], items = [];
       for (let i = 0; i < grp.keys.length; i++) {
         let made = cache.get(grp.keys[i]);
-        if (!made) { made = blockFeatures(grp.polys[i], grp.props[i], mode); cache.set(grp.keys[i], made); }
+        if (!made) { made = blockFeatures(grp.polys[i], grp.props[i], grp.modes[i], grp.cuts[i]); cache.set(grp.keys[i], made); }
         for (const m of made) features.push(m);
+        items.push([grp.polys[i], made]);
       }
       if (!t) {
         let slot = slots.indexOf(null);
@@ -792,7 +669,7 @@ export function createBlocks(map, look = () => 'block') {
           for (const [k, v] of tiles) if (v.used < tick && (!oldest || v.used < oldest[1].used)) oldest = [k, v];
           if (!oldest) continue; // more tiles on screen than slots: skip this one
           slot = oldest[1].slot;
-          tiles.delete(oldest[0]);
+          tiles.delete(oldest[0]); scenery.drop(oldest[0]);
         }
         t = { slot };
         tiles.set(tk, t);
@@ -802,13 +679,22 @@ export function createBlocks(map, look = () => 'block') {
       t.data = { type: 'FeatureCollection', features };
       ensureSlot(t.slot);
       map.getSource(slotIds(t.slot).source).setData(t.data);
+      scenery.chunk(tk, items);
     }
+    scenery.populate();
   }
 
-  // Rebuild once the map has settled, and only after new tiles came in.
-  const schedule = () => { clearTimeout(timer); timer = setTimeout(rebuild, 120); };
-  map.on('sourcedata', (e) => { if (e.sourceId === 'omt' && e.tile) dirty = true; });
-  map.on('idle', () => { if (dirty) schedule(); });
+  // Rebuild once the map has settled, and only after new tiles came in. While
+  // driving the camera never settles, so new tiles also get a rebuild on their own.
+  const schedule = (ms = 120) => { clearTimeout(timer); timer = setTimeout(rebuild, ms); };
+  let last = 0;
+  map.on('sourcedata', (e) => {
+    if (e.sourceId !== 'omt' || !e.tile) return;
+    dirty = true;
+    if (map.isMoving() && Date.now() - last > 1500) { last = Date.now(); schedule(500); }
+  });
+  map.on('idle', () => { if (dirty) schedule(); else scenery.populate(); });
+  map.on('moveend', () => { if (studsOn && studsAt) { const c = map.getCenter(); if (Math.hypot((studsAt[0] - c.lng) * M_PER_DEG_LON * Math.cos((c.lat * Math.PI) / 180), (studsAt[1] - c.lat) * M_PER_DEG_LAT) > STUD_REACH * 0.35) schedule(); } });
   map.on('zoomend', () => { // crossing the stud zoom needs a rebuild even when no new tile came in
     if (look() !== 'lego') return;
     const z = map.getZoom();
@@ -822,7 +708,7 @@ export function createBlocks(map, look = () => 'block') {
     const mode = look();
     // Put back the chunks we still have for this look; drop the rest.
     for (const [tk, t] of [...tiles]) {
-      if (!template || !t.data || !t.sig.startsWith(mode)) { tiles.delete(tk); continue; }
+      if (!template || !t.data || !t.sig.startsWith(mode)) { tiles.delete(tk); scenery.drop(tk); continue; }
       t.slot = slots.length;
       slots.push(tk);
       ensureSlot(t.slot);
@@ -831,5 +717,5 @@ export function createBlocks(map, look = () => 'block') {
     dirty = true;
     schedule();
   });
-  return { rebuild };
+  return { rebuild, scenery };
 }
