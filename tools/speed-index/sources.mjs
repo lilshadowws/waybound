@@ -30,22 +30,51 @@ const newestWkd = async (_, fetch) => {
   return `${WKD}${days[0]}.zip`;
 };
 
+// Compass direction of travel ("North East") against the way a line is drawn: 1 along it, -1 against it,
+// undefined (both) when it says nothing or runs across.
+const COMPASS = { north: 0, 'north east': 45, east: 90, 'south east': 135, south: 180, 'south west': 225, west: 270, 'north west': 315 };
+export function compassDir(name, geometry) {
+  const want = COMPASS[String(name || '').toLowerCase()];
+  const pts = geometry?.type === 'MultiLineString' ? geometry.coordinates.flat() : geometry?.coordinates;
+  if (want == null || !pts || pts.length < 2) return undefined;
+  const [a, b] = [pts[0], pts[pts.length - 1]];
+  const brg = (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI;
+  const off = Math.abs(((brg - want + 540) % 360) - 180);
+  return off < 75 ? 1 : off > 105 ? -1 : undefined;
+}
+
+const FYLKER = [3, 11, 15, 18, 31, 32, 33, 34, 39, 40, 42, 46, 50, 55, 56]; // Norway's counties
+
 export const DOWNLOADS = {
   no: {
-    get: { kind: 'nvdb', url: 'https://nvdbapiles.atlas.vegvesen.no/vegobjekter/api/v4', type: 105 },
+    get: FYLKER.map((fylke) => ({ kind: 'nvdb', url: 'https://nvdbapiles.atlas.vegvesen.no/vegobjekter/api/v4', type: 105, filter: { fylke: String(fylke) } })),
+    parallel: 4,
     read: (p) => ({ value: p[2021] }),
-    min: 50000,
+    min: 500000,
   },
   fi: {
     get: { kind: 'wfs', url: 'https://avoinapi.vaylapilvi.fi/vaylatiedot/ows', type: 'digiroad:dr_nopeusrajoitus', sort: 'id' },
     read: (p) => ({ value: p.arvo, dir: { 2: 1, 3: -1 }[p.vaik_suunt] }), // 1 both, 2 along, 3 against
     min: 100000,
   },
-  nl: { get: { kind: 'file', url: newestWkd }, read: (p) => ({ value: p.maxshd ?? p.MAXSHD }), min: 100000 },
+  nl: {
+    get: { kind: 'file', url: newestWkd },
+    step: 5, // 15 in a woonerf
+    // Not on cycleways, footpaths and busways, nor values marked as half certain. KENM_RICHT: H along, T
+    // against, B both. Motorways with 100 by day and more by night keep the day's limit.
+    read: (p) => (/^(FP|VP|VZ|BUS|TRB|BVP|VD|OVB|CADO)$/.test(p.BST_CODE) || p.BETRWBHEID === '50%' || p.MAXSHD === '5' ? null : { value: p.MAXSHD, dir: { H: 1, T: -1 }[p.KENM_RICHT] }),
+    min: 300000,
+  },
   hk: {
-    get: { kind: 'file', url: 'https://static.data.gov.hk/td/road-network-v2/SPEED_LIMIT.gml', srs: 'EPSG:2326' },
-    read: (p) => ({ value: p.SPEED_LIMIT }), // the exceptions to the general 50 km/h
-    min: 300,
+    get: { kind: 'file', url: 'https://static.data.gov.hk/td/road-network-v2/RdNet_IRNP.gdb.zip', layer: 'SPEED_LIMIT' },
+    read: (p) => ({ value: p.SPEED_LIMIT, dir: p.BOUND || undefined }), // the exceptions to the general 50 km/h
+    min: 2000,
+  },
+  jp: {
+    // Limits decided by the prefectural police. 112: on a stretch; 113 varies and 114 is an area (zone 30).
+    get: { kind: 'jartic', page: 'https://www.jartic.or.jp/service/opendata/', link: /typeD_(?!kisei_73).*\.(zip|csv)$|_k_2\.\d\.(zip|csv)$/i },
+    read: (p) => (p['共通規制種別コード'] === '112' ? { value: p['速度'] } : null),
+    min: 20000,
   },
   nz: {
     get: { kind: 'arcgis', url: 'https://services.arcgis.com/CXBb7LAjgIIdcsPt/ArcGIS/rest/services/SpeedLimitZoneFull__View/FeatureServer/0', where: "speedCategoryName='Permanent'", fields: ['speedLimitZoneValue', 'speedCategoryName', 'speedLimitZoneLanePurposeName'], page: 200 },
@@ -55,13 +84,16 @@ export const DOWNLOADS = {
   },
   'au-vic': {
     get: { kind: 'file', url: ckan('https://opendata.transport.vic.gov.au', 'speed-zones', /geojson/i) },
-    read: (p) => ({ value: p.speed_limit }),
-    min: 50000,
+    // School zones and the like only hold at times, and the value given is the lowest of the day.
+    read: (p, g) => ([].concat(p.zone_conditions || 'Normal Operation').join() === 'Normal Operation' ? { value: p.speed_limit, dir: compassDir(p.direction, g) } : null),
+    step: 5,
+    min: 200000,
   },
   'au-nsw': {
     get: { kind: 'file', url: 'https://opendata.transport.nsw.gov.au/data/dataset/4253a054-b377-4b5b-83d1-71385bb6ff33/resource/bc2da977-65d2-4caa-a73a-48d0c8bf1100/download/speed_zones.geojson' },
-    read: (p) => ({ value: p.speed_limit }),
-    min: 20000,
+    read: (p) => (/^(Default|Ordinary Permanent|High Pedestrian|Shared|Local Traffic)$/.test(p.Type) && p.Status === 'Existing' ? { value: p.Speed } : null),
+    step: 5,
+    min: 200000,
   },
   us: {
     get: { kind: 'arcgis', url: 'https://geo.dot.gov/server/rest/services/Hosted/FHWA__2022_Speed_Limit_Study_Results__All_States/FeatureServer/0', where: 'speed_limit > 0', fields: ['speed_limit'], page: 2000 },
@@ -70,14 +102,28 @@ export const DOWNLOADS = {
     min: 50000,
   },
   'be-bru': {
-    get: { kind: 'file', url: 'https://data.mobility.brussels/geoserver/bm_network/wfs?service=wfs&version=1.1.0&request=GetFeature&typeName=bm_network:ville30&outputFormat=json&srsName=EPSG:4326' },
+    get: { kind: 'wfs', url: 'https://data.mobility.brussels/geoserver/bm_network/wfs', type: 'bm_network:ville30' },
     read: (p) => ({ value: p.speed }),
     min: 1000,
   },
-  'de-be': { get: { kind: 'wfs', url: 'https://gdi.berlin.de/services/wfs/tempolimits', type: 'tempolimits:tempolimits' }, read: (p) => (p.zeit_t ? null : { value: p.wert_ves }), min: 5000 },
+  'de-be': { get: { kind: 'wfs', url: 'https://gdi.berlin.de/services/wfs/tempolimits', type: /tempo/i }, read: (p) => (p.zeit_t ? null : { value: p.wert_ves }), min: 5000 },
   'de-hh': {
     get: { kind: 'ogcapi', url: 'https://api.hamburg.de/datasets/v1/zulaessige_hoechstgeschwindigkeiten/collections/zulaessige_hoechstgeschwindigkeiten' },
     read: (p) => ({ fwd: p.geschwindigkeit_in, bwd: p.geschwindigkeit_gegen }),
     min: 5000,
   },
+  'ch-zh': { get: { kind: 'wfs', url: 'https://maps.zh.ch/wfs/TBAGeschZHWFS', type: /./, format: 'application/json; subtype=geojson' }, read: () => null, min: 500 },
+  'ch-be': { get: { kind: 'arcgis', url: 'https://map.bern.ch/arcgis/rest/services/Geoportal/Signalisierte_Hoechstgeschwindigkeit/MapServer/0' }, read: (p) => ({ value: p.V_SIG }), min: 500 },
+  'fr-01': {
+    get: { kind: 'arcgis', url: 'https://geodata.ain.fr/server/rest/services/Hosted/externe_BDR_RD_AXE/FeatureServer/15' },
+    read: (p) => ({ fwd: p.sens_croissant_PR ?? p.sens_croissant_pr, bwd: p.sens_decroissant_PR ?? p.sens_decroissant_pr }),
+    min: 500,
+  },
+  'fr-06': {
+    get: { kind: 'file', url: 'https://www.data.gouv.fr/api/1/datasets/r/018b73f4-3575-4286-bcc5-d01ad8b3402e' },
+    read: (p) => ({ value: p.limitation }),
+    min: 500,
+  },
+  'fr-48': { get: { kind: 'file', url: 'https://www.data.gouv.fr/api/1/datasets/r/7f46806d-aa70-462e-9265-55537538015d' }, read: (p) => ({ value: p.vitesse ?? p.limitation }), min: 100 },
+  'fr-nantes': { get: { kind: 'file', url: 'https://www.data.gouv.fr/api/1/datasets/r/043c0db6-ba9c-4384-a423-a2e2aebd5c1e' }, read: (p) => ({ value: p.vitesse ?? p.vitesse_max }), min: 500 },
 };
