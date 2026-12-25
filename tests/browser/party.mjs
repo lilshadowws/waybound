@@ -1,7 +1,11 @@
 // Three phones in one party, in real browsers against the real Supabase services on this machine:
 //   tests/supabase/up.sh && node tests/browser/party.mjs          (needs Docker and Playwright, about a minute)
+<<<<<<< HEAD
 //   WB_URL, WB_KEY, WB_RUN and WB_PASS run it against the shared project, see tests/party.live.mjs (anna, ben, cleo)
 //   SHOTS=folder also saves pictures of the screens
+=======
+//   SHOTS=folder also saves pictures of the screens, LOOK=block THEME=day picks the map style for them
+>>>>>>> origin/test
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import http from 'node:http';
@@ -45,9 +49,10 @@ async function phone(name, opts = {}) {
     const sum = (k) => legs.reduce((x, l) => x + l[k], 0);
     return r.fulfill({ json: { code: 'Ok', waypoints: [], routes: [{ duration: sum('duration'), distance: sum('distance'), geometry: { coordinates: line }, legs }] }, headers: { 'access-control-allow-origin': '*' } });
   });
-  await page.addInitScript(({ supabase, KX }) => {
+  await page.addInitScript(({ supabase, KX, look, theme }) => {
     localStorage.setItem('wb.supabase', JSON.stringify(supabase));
     localStorage.setItem('wb.uiLang', '"auto"');
+    if (look && !localStorage.getItem('wb.look')) { localStorage.setItem('wb.look', JSON.stringify(look)); localStorage.setItem('wb.themeMode', JSON.stringify(theme || 'auto')); }
     window.toasts = [];
     addEventListener('DOMContentLoaded', () => new MutationObserver(() => window.toasts.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true, subtree: true, characterData: true }));
     const w = new Map(); let id = 0;
@@ -59,7 +64,7 @@ async function phone(name, opts = {}) {
     setInterval(() => { const x = window.where(); if (x) w.forEach((f) => f({ timestamp: Date.now(), coords: { longitude: x.p[0], latitude: x.p[1], speed: x.d.speed, heading: x.d.speed ? x.d.heading : null, accuracy: 5, altitude: null, altitudeAccuracy: null } })); }, 1000);
     window.voiceBytes = async () => Promise.all([...(window.waybound?.party.voice.peers.values() || [])].filter((p) => p.up).map(async (p) => { let n = 0; (await p.pc.getStats()).forEach((x) => { if (x.type === 'inbound-rtp') n = x.bytesReceived; }); return n; }));
     const f = Element.prototype.requestFullscreen; if (f) Element.prototype.requestFullscreen = () => Promise.resolve();
-  }, { supabase: { url: API, key }, KX });
+  }, { supabase: { url: API, key }, KX, look: process.env.LOOK, theme: process.env.THEME });
   const P = {
     name: `${name}_${run}`, page, ctx, errors, mail: `${name}-${run}@example.com`,
     go: async (q = '') => { await page.goto(`${HOME}?debug${q}`); await page.waitForFunction(() => window.gpsReady()); },

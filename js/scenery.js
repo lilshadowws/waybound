@@ -162,10 +162,11 @@ export function createScenery(map, getLook) {
     if (c.gpu) return c.gpu;
     const n = c.cells.reduce((k, q) => k + q.capN, 0), g = { buf: [], vao: [] };
     const buf = new ArrayBuffer(n * VB), f = new Float32Array(buf), u = new Uint8Array(buf);
+    const lift = getLook() === 'lego' ? 0.46 : 0.06; // Brick Town has a brick plate on top of the walls
     let o = 0;
     for (const q of c.cells) {
       q.cap0 = o / VB;
-      for (const it of q.items) if (it.mat >= 0) for (const i of it.tris) { const x = it.flat[i * 2], y = it.flat[i * 2 + 1], w = o >> 2; f[w] = x; f[w + 1] = y; f[w + 2] = it.top + 0.06 + it.h * 0.12; u[o + 14] = 127; f[w + 4] = x - q.x; f[w + 5] = y - q.y; u[o + 24] = it.mat; u[o + 25] = 106 + it.h * 36; o += VB; }
+      for (const it of q.items) if (it.mat >= 0) for (const i of it.tris) { const x = it.flat[i * 2], y = it.flat[i * 2 + 1], w = o >> 2; f[w] = x; f[w + 1] = y; f[w + 2] = it.top + lift + it.h * 0.12; u[o + 14] = 127; f[w + 4] = x - q.x; f[w + 5] = y - q.y; u[o + 24] = it.mat; u[o + 25] = 106 + it.h * 36; o += VB; }
     }
     const v = upload(gl, buf); g.buf.push(v); g.caps = solidVao(gl, v, null); g.vao.push(g.caps);
     c.gpu = g; return g;
@@ -316,7 +317,9 @@ export function createScenery(map, getLook) {
     const p0 = items[0][0][0][0];
     if (!O || Math.hypot(mercX(p0[0]) - O.x, mercY(p0[1]) - O.y) / O.k > 25000) { // far from the old origin: start again there
       O = originAt(mercX(p0[0]), mercY(p0[1])); props = null; placed = '';
-      const old = [...chunks]; chunks.clear(); for (const [k, c] of old) { release(c); chunk(k, c.items); }
+      // Tiles that are still close are placed again; those far away are forgotten (blocks.js brings them back when needed).
+      const old = [...chunks]; chunks.clear();
+      for (const [k, c] of old) { release(c); const q = c.items[0][0][0][0]; if (Math.hypot(mercX(q[0]) - O.x, mercY(q[1]) - O.y) / O.k <= 25000) chunk(k, c.items); }
     }
     const X = (lon) => (mercX(lon) - O.x) / O.k, Y = (lat) => (O.y - mercY(lat)) / O.k, cells = new Map();
     for (const [poly, made] of items) {
@@ -471,5 +474,5 @@ export function createScenery(map, getLook) {
   let tick = 0;
   map.on('move', () => { judge(); const n = Date.now(); if (n - tick > 700) { tick = n; populate(); } }); // while driving the map never settles
   const stats = () => { let near = 0, all = 0; for (const c of chunks.values()) for (const q of c.cells) { all += q.items.length; if (q.near) near += q.items.length; } return { chunks: chunks.size, buildings: all, near, tris: Math.round(drawn), props: props ? props.n : 0, ms: Math.round(spent), quality, busy: !!refining }; };
-  return { chunk, drop, populate, stats };
+  return { chunk, drop, has: (key) => !refreshWorld() || chunks.has(key), populate, stats };
 }
