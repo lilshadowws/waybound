@@ -1,7 +1,7 @@
 // Speed trap alerts: community reports (police, mobile cameras, fixed cameras)
-// shared live through Firebase, plus fixed speed cameras from OpenStreetMap.
+// shared live through Supabase, plus fixed speed cameras from OpenStreetMap.
 //
-// Reports live under reports/{geohash4}/{id} so each phone only listens to the
+// Reports belong to a map cell (geohash, 4 letters), so each phone only listens to the
 // cells around it. A report shows for 2 hours after the last "still there"
 // confirmation (fixed cameras reported by users: 30 days) and disappears early
 // when more people say it is gone than confirm it.
@@ -92,92 +92,77 @@ function cellsAround(lat, lon) {
   return [...out];
 }
 
-// ---------- Firebase reports ----------
-
-const subs = new Map();
-
-function fb() { return social.handles(); }
+// ---------- Community reports ----------
+// A report: { id, cell, type, lat, lon, dir, t, last, yes, no, mine }. Who reported it is never told to others.
 
 export function watch(here) {
-  const f = fb();
-  if (!f || !social.state.user || !here) return;
+  if (!social.state.profile || !here) return;
   const cells = cellsAround(here[1], here[0]);
   if (cells.join() === state.cells.join()) return;
+  for (const cell of state.cells) if (!cells.includes(cell)) { social.unlisten(`reports:${cell}`); dropCell(cell); }
   state.cells = cells;
-  for (const [cell, unsub] of subs) if (!cells.includes(cell)) { unsub(); subs.delete(cell); dropCell(cell); }
+  // Opened again after a lost connection, a cell is loaded again too.
   for (const cell of cells) {
-    if (subs.has(cell)) continue;
-    subs.set(cell, f.D.onValue(f.D.ref(f.db, `reports/${cell}`), (snap) => {
-      dropCell(cell);
-      const v = snap.val() || {};
-      for (const [id, r] of Object.entries(v)) state.reports.set(id, { id, cell, source: 'user', confirms: {}, gone: {}, ...r });
-      saveReports();
-      render();
-    }, (err) => console.warn('reports', err.message)));
+    social.listen(`reports:${cell}`, {
+      report: (r) => { state.reports.set(r.id, { mine: state.reports.get(r.id)?.mine, ...r, source: 'user' }); saveReports(); render(); },
+      gone: ({ id }) => { state.reports.delete(id); saveReports(); render(); },
+    }, () => load(cell));
   }
 }
 
+let toLoad = new Set(), loadTimer = 0;
+function load(cell) { // the cells of one move in one request
+  toLoad.add(cell);
+  clearTimeout(loadTimer);
+  loadTimer = setTimeout(async () => {
+    const cells = [...toLoad]; toLoad = new Set();
+    try {
+      const list = await social.rpc('reports_in', { p_cells: cells });
+      for (const c of cells) dropCell(c);
+      for (const r of list) state.reports.set(r.id, { ...r, source: 'user' });
+      saveReports(); render();
+    } catch (err) { console.warn('reports', err.message); }
+  }, 300);
+}
+
 export function stopWatching() {
-  for (const unsub of subs.values()) unsub();
-  subs.clear(); state.cells = []; state.reports.clear(); saveReports(); render();
+  if (!state.cells.length) return;
+  for (const cell of state.cells) social.unlisten(`reports:${cell}`);
+  state.cells = []; state.reports.clear(); saveReports(); render();
 }
 
 function dropCell(cell) {
   for (const [id, r] of state.reports) if (r.cell === cell) state.reports.delete(id);
 }
 
-function lastSeen(r) {
-  return Math.max(r.t, ...Object.values(r.confirms || {}));
-}
+const lastSeen = (r) => r.last || r.t;
 
 function isLive(r, now = Date.now()) {
   const ttl = TYPES[r.type]?.ttl || TYPES.police.ttl;
   if (now - lastSeen(r) > ttl) return false;
-  const yes = Object.keys(r.confirms || {}).length + 1; // the reporter counts as a yes
-  const no = Object.keys(r.gone || {}).length;
+  const yes = (r.yes || 0) + 1; // the reporter counts as a yes
+  const no = r.no || 0;
   // Hidden once more people say it's gone than confirm it (at least two to tie).
   return !(no > yes || (no >= 2 && no === yes));
 }
 
+function keep(r) { if (r) { state.reports.set(r.id, { mine: state.reports.get(r.id)?.mine, ...r, source: 'user' }); saveReports(); render(); } return r; }
+
 export async function report(type, here, course) {
-  const f = fb();
-  if (!f || !social.state.profile) throw new Error(tr('Sign in under Friends to report'));
+  if (!social.state.profile) throw new Error(tr('Sign in under Friends to report'));
   if (!here) throw new Error(tr('Your location is not known yet'));
-  const cell = geohash(here[1], here[0]);
-  const ref = f.D.push(f.D.ref(f.db, `reports/${cell}`));
-  await f.D.set(ref, {
-    type, lat: +here[1].toFixed(6), lon: +here[0].toFixed(6), t: f.D.serverTimestamp(), by: social.state.user.id,
-    ...(Number.isFinite(course) ? { dir: Math.round(course) } : {}),
-  });
-  cleanupOld(cell);
+  return keep(await social.rpc('report_add', { p_cell: geohash(here[1], here[0]), p_type: type, p_lat: +here[1].toFixed(6), p_lon: +here[0].toFixed(6), p_dir: Number.isFinite(course) ? Math.round(course) : null }));
 }
 
 export async function vote(h, stillThere) {
-  const f = fb();
-  if (!f || !social.state.user || h.source !== 'user') return;
-  const me = social.state.user.id;
-  const base = `reports/${h.cell}/${h.id}`;
-  await f.D.update(f.D.ref(f.db), {
-    [`${base}/confirms/${me}`]: stillThere ? f.D.serverTimestamp() : null,
-    [`${base}/gone/${me}`]: stillThere ? null : f.D.serverTimestamp(),
-  });
+  if (!social.state.profile || h.source !== 'user') return;
+  keep(await social.rpc('report_vote', { p_id: h.id, p_yes: stillThere }));
 }
 
 export async function remove(h) {
-  const f = fb();
-  if (!f || h.source !== 'user') return;
-  await f.D.remove(f.D.ref(f.db, `reports/${h.cell}/${h.id}`));
-}
-
-// Delete reports that expired long ago, so the database stays small.
-function cleanupOld(cell) {
-  const f = fb();
-  const cutoff = Date.now() - 6 * 3600e3;
-  for (const r of state.reports.values()) {
-    if (r.cell === cell && r.type !== 'camera' && lastSeen(r) < cutoff && r.t < cutoff) {
-      f.D.remove(f.D.ref(f.db, `reports/${cell}/${r.id}`)).catch(() => {});
-    }
-  }
+  if (h.source !== 'user') return;
+  await social.rpc('report_remove', { p_id: h.id });
+  state.reports.delete(h.id); saveReports(); render();
 }
 
 // ---------- Fixed cameras from OpenStreetMap (Overpass API) ----------
