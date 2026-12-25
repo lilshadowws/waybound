@@ -209,8 +209,19 @@ function wdoor(g, t, x, y, w, h, fine) {
 export const SMOOTH = {
   // Brick Town
   lwall(g, t) { // two courses a storey, the roof's bricks and colours, a white four-pane window per storey and bay
-    bricks(g, t, 64, 32, 0.3);
+    bricks(g, t, 64, 32, 0.86); // mostly the house's own colour, a few bricks from the box
     for (const x of [10, 42]) for (const y of [2.2, 18.2]) lwindow(g, t, x, y, 12, 10.4);
+  },
+  lshop(g, t) { // ground floor: striped awning, shop window with goods, a door, all in bricks
+    const { rr, rect, glass, WHITE, fix } = t;
+    bricks(g, t, 64, 16, 0.9);
+    for (const x of [3, 35]) {
+      rr(x, 4.4, 16, 9.8, 0.5, WHITE); glass(x + 1, 5.4, 14, 7.8, true);
+      for (let i = 0; i < 4; i++) rr(x + 2 + i * 3.4, 10.2, 2.2, 2.8, 0.3, [fix(201, 26, 9), fix(242, 205, 55), fix(0, 85, 191), fix(35, 120, 65)][i]);
+      for (let i = 0; i < 8; i++) rr(x - 1 + i * 2.25, 2.4, 2.25, 3.2, 0.7, i % 2 ? WHITE : fix(201, 26, 9));
+      rr(x + 20, 3.4, 8.4, 12.6, 0.5, WHITE); rr(x + 21, 4.4, 6.4, 11.6, 0.3, fix(108, 62, 36)); glass(x + 22, 5.4, 4.4, 5, true); rr(x + 25.6, 11.2, 1, 1, 0.5, fix(242, 205, 55));
+    }
+    rect(0, 15.2, 64, 0.8, 'rgba(0,0,0,0.22)');
   },
   lmosaic(g, t) { // roof: a mosaic of bricks; painted studs unless 3D studs stand on it
     mosaic(g, t, !(t.level >= 18)); // map patterns cross-fade between zoom levels: plain by zoom 19, where the 3D bricks and studs are fully shown
@@ -526,7 +537,7 @@ export const SMOOTH = {
 // Names the painter needs beyond colour (the sign word).
 const WORD_OF = {
   weststore: 'STORE', weststoreb: 'MERCANTILE', westgeneral: 'GENERAL', westsaloon: 'SALOON', westhotel: 'HOTEL', westbank: 'BANK',
-  westjail: 'JAIL', westcourt: 'COURT', kartitem: 'ITEMS', westfront: 'SALOON', westfrontb: 'BARBER', westfrontc: 'DINER', westfrontd: 'SMITH',
+  westjail: 'JAIL', westcourt: 'COURT', kartitem: 'ITEMS', westfront: 'SALOON', westfrontb: 'BARBER', westfrontc: 'DINER', westfrontd: 'SMITH', 
 };
 export function wordFor(name) {
   if (WORD_OF[name]) return WORD_OF[name];

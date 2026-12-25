@@ -43,7 +43,7 @@ The logic lives in `js/nav/` (no DOM, tested in `tests/nav.test.mjs`); `js/app.j
 ## Stack
 
 - **Web app (PWA)**: plain HTML, CSS and JavaScript modules, no build step. Hosted on GitHub Pages and installable on iPhone via Share → Add to Home Screen.
-- **Map renderer**: [MapLibre GL JS](https://maplibre.org/) 5 (bundled in `vendor/`). The bundled copy is patched in three ways (keep them when updating MapLibre): (1) the building wall pattern shader (`fillExtrusionPattern`) and the ground pattern shader use full float precision, because phones otherwise compute texture coordinates in half precision and windows wobble at close zoom; (2) building patterns are drawn at a fixed ground size (texel = 1 CSS px at zoom 19) instead of being fixed in screen pixels within a zoom level, so windows keep their size and place at every zoom (`Xi(...,19)` in the extrusion uniforms); (3) both pattern shaders average several texture samples along the slant (`wbAA`), since map textures have no mipmaps and thin lines otherwise shimmer on walls seen at a grazing angle.
+- **Map renderer**: [MapLibre GL JS](https://maplibre.org/) 5 (bundled in `vendor/`). The bundled copy is patched in three ways (keep them when updating MapLibre): (1) the building wall pattern shader (`fillExtrusionPattern`) and the ground pattern shader use full float precision, because phones otherwise compute texture coordinates in half precision and windows wobble at close zoom; (2) building patterns are drawn at a fixed ground size (texel = 1 CSS px at zoom 19) instead of being fixed in screen pixels within a zoom level, so windows keep their size and place at every zoom (`Xi(...,19)` in the extrusion uniforms); (3) both pattern shaders average several texture samples along the slant (`wbAA`), since map textures have no mipmaps and thin lines otherwise shimmer on walls seen at a grazing angle; far away they fade to the average of 16 spread-out samples.
 - **Map data**: [OpenFreeMap](https://openfreemap.org/) vector tiles from [OpenStreetMap](https://www.openstreetmap.org/copyright). Free, no API key.
 - **Search**: [Photon](https://photon.komoot.io/) by komoot. Free, no key.
 - **Places by kind (POIs)**: OpenStreetMap through the [Overpass API](https://overpass-api.de/), cached per map tile on the phone (IndexedDB) and kept with an offline area. Worldwide, no key. See [Places worldwide](#places-worldwide).
@@ -70,6 +70,16 @@ js/palettes.js        colours of the Classic looks
 js/smoothart.js       smooth painted textures for Brick Town, Wild West and Kart Circuit (toy cottages, item shops, pit garages, castles, grandstands)
 js/brickgrid.js       Brick Town's shared stud grid and brick mosaic (texture and 3D studs line up)
 js/locmark.js         the 3D "you are here" marker, one design per look, with a heading glow
+js/facades.js         painted house fronts in metres (windows, balconies, shops) per look
+js/voxelart.js        house fronts of the Block look, built from blocks
+js/groundart.js       seamless ground: lawns, forest, sand, paving, water, map paper
+js/roadart.js         road surfaces close up (asphalt, cobbles, ruts, wet neon, road plates)
+js/roads.js           real road widths in metres
+js/roofs.js           sloped roofs, battlements, spires, false-front gables per look
+js/mesh.js, props.js  small meshes: trees, lamps, benches, signs, and which look has which
+js/worldmats.js       colours, surfaces, sun and night light of the 3D scenery
+js/scenery.js         draws roofs, trees, lamps, shadows and night light on the map
+js/mapfonts.js        each look's own lettering (vendor/fonts, SIL Open Font License)
 js/themes.js          the game-inspired looks: palettes, walls, labels, menu groups (Game worlds, then Classic)
 js/previews.js        a drawn picture of each look, for when its still is not there (offline)
 js/stills.js          real pictures of each look at a place in your part of the world (stills/), and which one you see
@@ -177,12 +187,15 @@ The themes are original art in the mood of each game; they use no logos, charact
 
 | Look | Mood |
 |---|---|
-| Los Santos | sunset-bright city with sand, teal water, flat-colour buildings and radar-style blips |
-| Ashen Kingdom | ash and ember palette; ruined fortress buildings: dark ashlar stone, battlements, corner turrets, slate spires, hovels and broken roofless walls; gold diamond markers |
-| Neon City | dark streets with neon outlines, lit windows and glowing hexagon markers |
-| Wild West | parchment map; painted (not pixel) weathered timber: log cabins and clapboard houses with shuttered windows, doors, porches, stone chimneys and gabled shingle roofs; stores with sign boards and false fronts; brick halls, red barns; ink-stamp markers |
-| Kart Circuit | saturated toy-track colours, kerbs on roads; colourful houses with round mushroom-style caps, striped cone towers, chequered grandstand tops, item-box markers |
-| Brick Town | glossy plastic bricks in red, blue, yellow, green, orange and white: the same 1 to 4 stud bricks and palette as the roofs, laid in staggered courses, white-framed windows, buildings stacked from storeys that step back leaving studded ledges, flat roofs built from real fixed-size bricks with raised cylindrical studs in the colour of the brick beneath (3D geometry from zoom 18.6, painted mosaic below that and on very large roofs), studded baseplate ground, brick-shaped markers |
+| Los Santos | sun-bleached atlas; close up asphalt with double yellow lines, stucco, brick and glass, tiled roofs, palms, billboards |
+| Ashen Kingdom | washed ink map in golden light; cobbled streets, gothic halls, slate roofs and spires, braziers, golden trees |
+| Neon City | smoggy dusk by day, deep night after dark; wet streets, neon rims and signs, holo trees |
+| Wild West | inked chart on old paper; rutted dirt streets, clapboard houses with porches and false fronts, shingle roofs, telegraph poles |
+| Kart Circuit | toy-bright race world; red and white kerbs, toy cottages, castles, mushrooms, item boxes |
+| Brick Town | studded baseplates, grey road plates, glossy bricks with 3D studs, brick trees and little figures |
+| Stellar Ruins | slate-blue hologram map with light outlines, dark blocks, pins and orange accents |
+
+Every look has the same features: textured ground and water, hill shading, streets at their real width with surfaces, markings and pavements, varied house fronts with shops on the ground floor, shaped roofs, trees and street furniture, building shadows by day and pools of light at night. Trees and lamps are placed from the map data on a grid fixed to the world, so everyone in a party sees the same ones. The nearest 1,500 houses get full detail; if pictures come slower than about 30 a second while the map moves, the scenery is reduced by itself. `tests/themes.test.mjs` checks that no look misses a piece.
 
 ## Satellite imagery
 
