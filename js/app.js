@@ -1,5 +1,5 @@
 // Waybound: app glue. Map, search, routing, navigation, speed, theme, friends.
-import { CONFIG, parseFirebaseConfig } from './config.js';
+import { CONFIG } from './config.js';
 import { buildStyle, imageFromId, imageIds, palette } from './style.js';
 import { search, reverse } from './search.js';
 import * as poi from './poi.js';
@@ -13,10 +13,12 @@ import {
   distance, bearing, nearestOnLine, cumulative, fmtDistance, fmtDuration, fmtClock, fmtAgo, sunAltitude, escapeHtml,
 } from './geo.js';
 import * as social from './social.js';
+import { createPartyUI } from './party/ui.js';
 import * as hazards from './hazards.js';
 import * as offline from './offline.js';
 import * as limits from './limits.js';
 import * as speedIndex from './speedindex.js';
+import { SOURCES as LIMIT_SOURCES } from './limitsources.js';
 import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
@@ -107,7 +109,6 @@ const S = {
   results: {},        // mode -> routes | Error | 'loading'
   selected: null,     // { mode, alternative }
   nav: null,          // active navigation
-  trails: new Map(),  // friend id -> [[lon, lat], ...]
   panel: null,        // which sheet is open
 };
 
@@ -164,6 +165,7 @@ new ResizeObserver(() => {
   if (!document.body.classList.contains('searching')) document.documentElement.style.setProperty('--top-h', `${Math.round($('top-stack').getBoundingClientRect().bottom)}px`);
 }).observe($('top-stack'));
 
+const topH = () => Math.round($('top-stack').getBoundingClientRect().bottom);
 // The look's own lettering has to be there before the map draws its first names; without a connection it goes on without.
 const fontsReady = (look) => Promise.race([loadMapFonts(look), new Promise((r) => setTimeout(r, 900))]).catch(() => {});
 await fontsReady(S.look);
@@ -485,7 +487,7 @@ function onPosition(pos, raw = pos) {
   else if (S.drive && !S.driveFree) driveCamera();
   paceFree();
   driveWatch(); // after the camera, so ending drive mode can reset it
-  social.publishLocation(pos).catch(() => {});
+  sharePosition();
   hazards.check({ here, course: S.course, speed: S.speed, nav: S.nav });
 }
 
@@ -882,8 +884,8 @@ function searchKind(id) {
 }
 const placeRow = (p, ic, title, sub) => {
   const li = document.createElement('li');
-  const d = p && S.here ? ` · ${fmtDistance(distance(S.here, p.coord), S.imperial)}` : '';
-  li.innerHTML = `<span class="r-icon">${ic}</span><div><div class="r-title">${escapeHtml(title)}</div><div class="r-sub">${escapeHtml(sub)}${d}</div></div>`;
+  const d = p && S.here ? fmtDistance(distance(S.here, p.coord), S.imperial) : '';
+  li.innerHTML = `<span class="r-icon">${ic}</span><div><div class="r-title">${escapeHtml(title)}</div><div class="r-sub">${escapeHtml([sub, d].filter(Boolean).join(' · '))}</div></div>`;
   return li;
 };
 // The empty search: home and work, starred and recent places, and the kinds of places.
@@ -930,6 +932,7 @@ q.addEventListener('input', () => {
   $('q-clear').classList.toggle('hidden', !q.value);
   clearTimeout(searchTimer);
   if (q.value.trim().length < 2) { searchSeq++; if (!q.value.trim()) showQuickKinds(); else $('results').classList.add('hidden'); return; }
+  if ($('results').querySelector('.r-head')) $('results').innerHTML = `<li class="r-empty">${tr('Searching…')}</li>`; // the start list makes way
   searchTimer = setTimeout(runSearch, 250);
 });
 q.addEventListener('focus', () => {
@@ -1054,20 +1057,22 @@ function showPlaceSheet() {
   const p = S.place;
   const d = S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, p.coord), S.imperial) }) : '';
   const signedIn = social.state.profile;
-  const party = social.state.party;
-  const role = saved.roleOf(p);
+  const inParty = social.state.party;
+  const role = saved.roleOf(p), isParking = /^parking$/i.test(p.kind || '');
   openSheet('place', `
     <h2>${escapeHtml(p.title)}</h2>
     <div class="sub">${escapeHtml([p.kind && tr(p.kind), p.subtitle].filter(Boolean).join(' · '))}</div>
     ${d ? `<div class="sub">${d}</div>` : ''}
     <div class="row">
       <button class="btn primary" id="pl-go">${icon('directions', 20)}${tr('Directions')}</button>
-      ${signedIn ? `<button class="btn" id="pl-party">${icon('flag', 20)}${tr(party ? 'Set as party destination' : 'Start a party here')}</button>` : ''}
+      ${signedIn ? `<button class="btn" id="pl-party">${icon('flag', 20)}${tr(inParty ? 'Share with the party' : 'Start a party here')}</button>` : ''}
       <button class="btn" id="pl-save" aria-expanded="false">${icon(role ? 'starred' : 'star', 20)}${tr(role ? 'Saved' : 'Save')}</button>
+      ${isParking ? '' : `<button class="btn" id="pl-park">${icon('parking', 20)}${tr('Parking')}</button>`}
       <button class="btn" id="pl-share">${icon('share', 20)}${tr('Share')}</button>
     </div>
     <div class="row hidden" id="pl-roles">${[['home', 'home', 'Home'], ['work', 'work', 'Work'], ['star', 'star', 'Favourite']].map(([r, ic, l]) => `<button class="btn small${role === r ? ' primary' : ''}" data-role="${r}" aria-pressed="${role === r}">${icon(ic, 18)}${tr(l)}</button>`).join('')}</div>
     ${placeInfoHtml(p.info)}`);
+  if ($('pl-park')) $('pl-park').onclick = () => showParking(p, showPlaceSheet);
   $('pl-save').onclick = () => { const hid = $('pl-roles').classList.toggle('hidden'); $('pl-save').setAttribute('aria-expanded', String(!hid)); };
   document.querySelectorAll('[data-role]').forEach((b) => {
     b.onclick = () => {
@@ -1083,6 +1088,26 @@ function showPlaceSheet() {
     if (navigator.share) navigator.share({ title: p.title, text: p.title, url }).catch(() => {});
     else navigator.clipboard?.writeText(url).then(() => toast(tr('Link copied')));
   };
+}
+
+// Car parks around a place, nearest to it first (also offered in the trip panel while driving there).
+async function showParking(place, back = null) {
+  const title = `<h2>${escapeHtml(tr('Parking near {place}', { place: place.title }))}</h2>`;
+  openSheet('parking', `${title}<p class="sub">${tr('Loading…')}</p>`);
+  let found;
+  try { found = await poi.nearby('parking', place.coord); } catch { found = { pois: [], offline: true }; }
+  if (S.panel !== 'parking') return;
+  const pois = found.pois.filter((p) => distance(place.coord, [p.lon, p.lat]) < 3000);
+  openSheet('parking', `${title}${found.offline ? `<p class="sub">${tr('No connection: showing what is stored on this phone.')}</p>` : ''}
+    ${pois.length ? '<ul class="results route-poi" id="pk-list"></ul>' : `<p class="sub">${tr('No places found')}</p>`}
+    ${back ? `<div class="row"><button class="btn" id="pk-back">${tr('Back')}</button></div>` : ''}`);
+  if (back) $('pk-back').onclick = back;
+  for (const p of pois) {
+    const d = poi.describe(p), li = document.createElement('li');
+    li.innerHTML = `<span class="r-icon">${icon('parking', 20)}</span><div><div class="r-title">${escapeHtml(d.title)}</div><div class="r-sub">${escapeHtml(tr('{d} from there', { d: fmtDistance(distance(place.coord, [p.lon, p.lat]), S.imperial) }))}</div></div>`;
+    li.onclick = () => choosePlace({ title: d.title, subtitle: d.subtitle, kind: d.kind, icon: d.icon, coord: [p.lon, p.lat], osm: p.id, info: { hours: p.hours || '', phone: p.phone || '', web: p.web || '' } });
+    $('pk-list').appendChild(li);
+  }
 }
 
 // Opening hours, phone and website of a place from OpenStreetMap, when it has them.
@@ -1299,7 +1324,7 @@ function renderRoutes() {
     const tag = active === fastest && i === 0 ? `<span class="m-tag">${tr('Fastest')}</span>` : '';
     return `<button class="route ${sel ? 'selected' : ''}" data-mode="${active}" data-alt="${i}">
       
-      <div><div class="m-time">${fmtDuration(r.duration)}${tag ? ` ${tag}` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
+      <div><div class="m-time">${fmtDuration(r.duration)}${tag ? ` ${tag}` : i && r.duration - res[0].duration >= 60 ? ` <small class="sub">${tr('+{n} min', { n: Math.round((r.duration - res[0].duration) / 60) })}</small>` : ''}</div><div class="m-sub">${routeSub(r)}</div></div>
       <div class="m-side"><span class="m-go" role="button" tabindex="0" data-go>${tr('Start')}</span></div></button>`;
   }).join('');
   const sel = selectedRoute();
@@ -1374,8 +1399,8 @@ function drawSelected(fit) {
     S.drawnOnce = true;
     const b = new maplibregl.LngLatBounds(r.geometry[0], r.geometry[0]);
     all.forEach((x) => x.geometry.forEach((c) => b.extend(c))); // zoomed out to take in every option
-    const mobile = window.innerWidth < 760;
-    map.fitBounds(b, { padding: mobile ? { top: 80, bottom: window.innerHeight * 0.5, left: 40, right: 90 } : { top: 80, bottom: 60, left: 460, right: 90 }, maxZoom: 17, duration: 900 });
+    const mobile = window.innerWidth < 760 && window.innerHeight > 480;
+    map.fitBounds(b, { padding: mobile ? { top: topH() + 55, bottom: Math.min(window.innerHeight * 0.62, $('sheet').offsetHeight + 24), left: 40, right: 80 } : { top: 80, bottom: 60, left: Math.min(460, window.innerWidth * 0.55), right: 90 }, maxZoom: 17, duration: 900 });
   }
 }
 
@@ -1421,11 +1446,12 @@ function startNav(resume = null) {
   if (!route) return;
   cancelAutoStart();
   startGeolocation();
-  S.nav = { ...prepareNav(route), mode: route.mode, dest: S.place, custom: S.pendingCustom || null };
+  S.nav = { ...prepareNav(route), mode: route.mode, dest: S.place, custom: S.pendingCustom || (route.via ? { points: route.via } : null) };
   S.pendingCustom = null;
   if (S.nav.custom) S.nav.custom.along = customAlongs(S.nav, S.nav.custom.points);
   if (resume && resume.along > 0) S.nav.progress.along = resume.along;
   trips.save(S.nav); tripSavedAt = Date.now();
+  if (!resume) party.navStarted(S.nav);
   rally.reset(); // a new trip: nothing has been read yet
   S.follow = true;
   document.body.classList.add('navigating');
@@ -1759,7 +1785,7 @@ function renderNavSteps(i = 0, extra = 0) {
     const rest = n.route.steps.slice(i + 1);
     html = `<h3>${tr('On your route')}</h3>${kindChips(ROUTE_KINDS, 'data-routekind')}<h3>${tr('Coming up')}</h3><ol class="walk-steps open">${stepsHtml(rest)}</ol>`;
   }
-  html = `<div class="nav-tools"><button class="btn small" data-navtool="settings">${icon('settings', 18)}${tr('Settings')}</button><button class="btn small" data-navtool="overview">${icon('route-overview', 18)}${tr('Whole route')}</button></div>${html}`;
+  html = `<div class="nav-tools"><button class="btn small" data-navtool="settings">${icon('settings', 18)}${tr('Settings')}</button><button class="btn small" data-navtool="overview">${icon('route-overview', 18)}${tr('Whole route')}</button></div>${n.mode === 'car' ? `<div class="nav-tools"><button class="btn small" data-navtool="parking">${icon('parking', 18)}${tr('Parking at the destination')}</button></div>` : ''}${html}`;
   html += handOver(n);
   if (n.mode === 'car') html = `<div class="setting rally-row"><span>${icon('rally', 22)}${tr('Rally pace notes')}</span>${switchBtn('navrally', S.rally, tr('Rally pace notes'))}</div>${html}`;
   const keep = box.scrollTop;
@@ -1775,6 +1801,7 @@ $('nav-steps').addEventListener('click', (e) => {
   if (!t) return;
   $('nav-more').onclick(); // close the panel first
   if (t.dataset.navtool === 'settings') renderSettings('home');
+  else if (t.dataset.navtool === 'parking') { if (S.nav) showParking(S.nav.dest); }
   else if (S.nav) { // the whole way that is left; the driving view comes back by itself, or with the locate button
     S.nav.free = true; lastHandCam = Date.now();
     $('btn-locate').classList.remove('following');
@@ -1966,296 +1993,37 @@ function offerTrip() {
 }
 
 // ---------------------------------------------------------------------------
-// Friends and parties
+// Friends and parties (js/party/ui.js; the connection is in js/social.js)
 // ---------------------------------------------------------------------------
-const friendMarkers = new Map(); // id -> { marker, el }
-let partyMarker = null;
-let lastPartyDest = null;
-
-function initials(name) { return (name || '?').slice(0, 2).toUpperCase(); }
-
-function renderFriendsOnMap(st) {
-  const me = st.user?.id;
-  const seen = new Set();
-  const visibleIds = new Set([...st.friends.map((f) => f.id), ...st.members.map((m) => m.id)]);
-  for (const [id, loc] of st.locations) {
-    if (id === me || !visibleIds.has(id)) continue;
-    const prof = social.profileOf(id);
-    if (!prof) continue;
-    seen.add(id);
-    const coord = [loc.lon, loc.lat];
-    let fm = friendMarkers.get(id);
-    if (!fm) {
-      const el = document.createElement('div');
-      el.className = 'friend-marker';
-      el.onclick = (e) => { e.stopPropagation(); showFriend(id); };
-      fm = { el, marker: new maplibregl.Marker({ element: el, anchor: 'top' }).setLngLat(coord).addTo(map) };
-      friendMarkers.set(id, fm);
-    }
-    const age = Date.now() - new Date(loc.updated_at).getTime();
-    fm.el.classList.toggle('stale', age > 10 * 60000);
-    fm.el.innerHTML = `<div class="avatar" style="background:${prof.color}">${escapeHtml(initials(prof.username))}</div><div class="name">${escapeHtml(prof.username)}</div>`;
-    fm.marker.setLngLat(coord);
-    // Trails: the way each friend has travelled while the app is open.
-    const trail = S.trails.get(id) || [];
-    const last = trail[trail.length - 1];
-    if (!last || distance(last, coord) > 5) { trail.push(coord); if (trail.length > 400) trail.shift(); }
-    S.trails.set(id, trail);
-  }
-  for (const [id, fm] of friendMarkers) if (!seen.has(id)) { fm.marker.remove(); friendMarkers.delete(id); }
-
-  setOverlay('wb-trails', {
-    type: 'FeatureCollection',
-    features: [...S.trails].filter(([id, t]) => seen.has(id) && t.length > 1).map(([id, t]) => ({
-      type: 'Feature', properties: { color: social.profileOf(id)?.color || '#888' }, geometry: { type: 'LineString', coordinates: t },
-    })),
-  });
-
-  // Party: destination flag and a dashed line from every member to it.
-  const p = st.party;
-  if (p && p.dest_lat != null) {
-    const dest = [p.dest_lon, p.dest_lat];
-    if (!partyMarker) {
-      const el = document.createElement('div');
-      el.className = 'place-marker';
-      el.textContent = '🚩';
-      el.onclick = (e) => { e.stopPropagation(); openFriends(); };
-      partyMarker = new maplibregl.Marker({ element: el, anchor: 'bottom-left' });
-    }
-    partyMarker.setLngLat(dest).addTo(map);
-    const feats = [];
-    for (const m of st.members) {
-      const loc = m.id === me ? (S.here ? { lon: S.here[0], lat: S.here[1] } : st.locations.get(m.id)) : st.locations.get(m.id);
-      if (loc) feats.push({ type: 'Feature', properties: { color: m.color }, geometry: { type: 'LineString', coordinates: [[loc.lon, loc.lat], dest] } });
-    }
-    setOverlay('wb-party', { type: 'FeatureCollection', features: feats });
-    const key = `${p.id}:${p.dest_lat}:${p.dest_lon}`;
-    if (lastPartyDest && lastPartyDest !== key && p.owner !== me && !S.nav) {
-      toast(tr('Party destination: {place}', { place: p.dest_name || tr('new place') }), { label: tr('Route'), run: () => routeToParty() });
-    }
-    lastPartyDest = key;
-  } else {
-    partyMarker?.remove();
-    setOverlay('wb-party', EMPTY);
-    lastPartyDest = p ? `${p.id}:none` : null;
-  }
-
-  const badge = $('friends-badge');
-  badge.textContent = st.incoming.length;
-  badge.classList.toggle('hidden', !st.incoming.length);
-}
-
-function showFriend(id) {
-  const prof = social.profileOf(id);
-  const loc = social.state.locations.get(id);
-  if (!prof || !loc) return;
-  const coord = [loc.lon, loc.lat];
-  const age = Date.now() - new Date(loc.updated_at).getTime();
-  const sp = loc.speed != null ? `${Math.round(loc.speed * (S.imperial ? 2.236936 : 3.6))} ${S.imperial ? 'mph' : 'km/h'}` : '';
-  openSheet('friend', `
-    <h2>${escapeHtml(prof.username)}</h2>
-    <div class="sub">${fmtAgo(age)}${sp ? ' · ' + sp : ''}${S.here ? ' · ' + tr('{d} away', { d: fmtDistance(distance(S.here, coord), S.imperial) }) : ''}</div>
-    <div class="row"><button class="btn primary" id="fr-go">${escapeHtml(tr('Go to {place}', { place: prof.username }))}</button><button class="btn" id="fr-show">${tr('Show')}</button></div>`);
-  $('fr-go').onclick = () => { S.place = { title: prof.username, subtitle: tr('Friend'), kind: 'friend', coord }; directions(); };
-  $('fr-show').onclick = () => map.flyTo({ center: coord, zoom: 16 });
-}
-
-function routeToParty() {
-  const p = social.state.party;
-  if (!p || p.dest_lat == null) return;
-  S.place = { title: p.dest_name || tr('Party destination'), subtitle: p.name, kind: 'party', coord: [p.dest_lon, p.dest_lat] };
-  placeMarker.setLngLat(S.place.coord).addTo(map);
-  directions();
-}
-
-async function partyHere() {
-  const st = social.state;
-  try {
-    if (st.party) { await social.setPartyDestination(S.place); toast(tr('Party destination updated')); }
-    else { await social.createParty(tr("{name}'s party", { name: st.profile?.username || tr('My') }), S.place); toast(tr('Party started. Invite friends from the Friends panel.')); }
-    openFriends();
-  } catch (err) { toast(err.message); }
-}
-
-function openFriends() {
-  if (!social.configured()) return renderSetup();
-  if (!social.state.ready) { openSheet('friends', `<h2>${tr('Friends')}</h2><p class="sub">${tr('Connecting…')}</p>`); return; }
-  if (!social.state.user) return renderAuth();
-  if (social.state.needsUsername) return renderUsername();
-  if (!social.state.profile) { openSheet('friends', `<h2>${tr('Friends')}</h2><p class="sub">${tr('Loading…')}</p>`); return; }
-  renderFriendsPanel();
-}
-$('btn-friends').onclick = () => (S.panel === 'friends' ? closeSheet() : openFriends());
-
-function renderSetup() {
-  openSheet('friends', `
-    <h2>${tr('Friends and parties')}</h2>
-    <p class="note">${tr('Friends, live locations and parties need a free Firebase project. Follow "Set up friends and parties" in the README, then paste the <code>firebaseConfig</code> snippet here (saved on this device only), or put it in <code>js/config.js</code> so it works for everyone.')}</p>
-    <label class="field">Firebase config<textarea id="fb-config" rows="7" placeholder="${tr('const firebaseConfig = {&#10;  apiKey: &quot;…&quot;,&#10;  authDomain: &quot;…&quot;,&#10;  databaseURL: &quot;…&quot;,&#10;  …&#10;};')}"></textarea></label>
-    <div class="row"><button class="btn primary" id="fb-save">${tr('Save and connect')}</button></div>`);
-  $('fb-save').onclick = () => {
-    const cfg = parseFirebaseConfig($('fb-config').value);
-    if (!cfg.apiKey || !cfg.databaseURL) { toast(tr('The config needs at least apiKey and databaseURL')); return; }
-    localStorage.setItem('wb.firebase', JSON.stringify(cfg));
-    location.reload();
-  };
-}
-
-function renderAuth(msg = '', emailMode = false) {
-  const err = msg ? `<p class="error">${escapeHtml(msg)}</p>` : '';
-  if (emailMode) {
-    openSheet('friends', `
-      <h2>${tr('Sign in with email')}</h2>
-      <form id="auth-form">
-        <label class="field">${tr('Email')}<input id="au-email" type="email" autocomplete="email" required></label>
-        <label class="field">${tr('Password')}<input id="au-pass" type="password" autocomplete="current-password" required minlength="6"></label>
-        ${err}
-        <div class="row"><button class="btn primary" type="submit" id="au-in">${tr('Sign in')}</button>
-        <button class="btn" type="button" id="au-up">${tr('Create account')}</button>
-        <button class="btn" type="button" id="au-back">${tr('Back')}</button></div>
-      </form>`);
-    const go = async (create) => {
-      try { await social.emailSignIn($('au-email').value.trim(), $('au-pass').value, create); }
-      catch (e) { renderAuth(e.message, true); }
-    };
-    $('auth-form').onsubmit = (e) => { e.preventDefault(); go(false); };
-    $('au-up').onclick = () => { if ($('auth-form').reportValidity()) go(true); };
-    $('au-back').onclick = () => renderAuth();
-    return;
-  }
-  openSheet('friends', `
-    <h2>${tr('Join Waybound')}</h2>
-    <p class="note">${tr('Sign in, pick a username, and your friends can add you. Your location is only shared with friends and party members, and only while sharing is on.')}</p>
-    <div class="auth-buttons">
-      <button class="btn auth google" id="au-google"><span class="g-logo">G</span> ${tr('Continue with Google')}</button>
-      ${social.canUseApple() ? `<button class="btn auth apple" id="au-apple"> ${tr('Continue with Apple')}</button>` : ''}
-      <button class="btn auth" id="au-email-btn">${tr('✉ Use email and password')}</button>
-    </div>
-    ${err}`);
-  $('au-google').onclick = () => social.signInWith('google').catch((e) => renderAuth(e.message));
-  if ($('au-apple')) $('au-apple').onclick = () => social.signInWith('apple').catch((e) => renderAuth(e.message));
-  $('au-email-btn').onclick = () => renderAuth('', true);
-}
-
-function renderUsername(msg = '') {
-  const suggestion = (social.state.user?.name || social.state.user?.email || '').split(/[@\s]/)[0].replace(/[^A-Za-z0-9_]/g, '').slice(0, 20);
-  openSheet('friends', `
-    <h2>${tr('Pick a username')}</h2>
-    <p class="note">${tr('This is how friends find you. 3 to 20 letters, numbers or _.')}</p>
-    <form class="inline-form" id="un-form"><input id="un-name" value="${escapeHtml(suggestion)}" autocapitalize="none" autocomplete="off" maxlength="20" required><button class="btn primary" type="submit">${tr('Save')}</button></form>
-    ${msg ? `<p class="error">${escapeHtml(msg)}</p>` : ''}
-    <div class="row"><button class="btn small" id="un-out">${tr('Sign out')}</button></div>`);
-  $('un-form').onsubmit = async (e) => {
-    e.preventDefault();
-    try { await social.chooseUsername($('un-name').value); toast(tr('Welcome to Waybound')); }
-    catch (err) { renderUsername(err.message); }
-  };
-  $('un-out').onclick = () => social.signOut();
-}
-
-function renderFriendsPanel() {
-  const st = social.state;
-  const me = st.user.id;
-  const person = (p, extra = '') => `<li><div class="avatar" style="background:${p.color}">${escapeHtml(initials(p.username))}</div><div class="who"><b>${escapeHtml(p.username)}</b>${extra}</div>`;
-  const friendRows = st.friends.map((f) => {
-    const loc = st.locations.get(f.id);
-    const where = loc ? `<small>${fmtAgo(Date.now() - new Date(loc.updated_at).getTime())}${S.here ? ' · ' + fmtDistance(distance(S.here, [loc.lon, loc.lat]), S.imperial) : ''}</small>` : `<small>${tr('not sharing location')}</small>`;
-    return `${person(f, where)}${loc ? `<button class="btn small" data-show="${f.id}">${tr('Show')}</button>` : ''}<button class="icon-btn" data-remove="${f.id}" aria-label="${tr('Remove friend')}">✕</button></li>`;
-  }).join('');
-  const incoming = st.incoming.map((f) => `${person(f, `<small>${tr('wants to be friends')}</small>`)}<button class="btn small primary" data-accept="${f.id}">${tr('Accept')}</button><button class="btn small" data-decline="${f.id}">${tr('Decline')}</button></li>`).join('');
-  const outgoing = st.outgoing.map((f) => `${person(f, `<small>${tr('request sent')}</small>`)}</li>`).join('');
-
-  let party = '';
-  if (st.party) {
-    const p = st.party;
-    party = `<div class="party-card">
-      <b>${escapeHtml(p.name)}</b>
-      <div class="sub">${tr('Destination: {place}', { place: p.dest_name ? escapeHtml(p.dest_name) : tr('not set yet (search a place and tap "Set as party destination")') })}</div>
-      <div style="margin-top:8px">${tr('Code')} <span class="code">${escapeHtml(p.code)}</span></div>
-      <ul class="people" style="margin-top:8px">${st.members.map((m) => `${person(m, m.id === p.owner ? `<small>${tr('host')}</small>` : '')}</li>`).join('')}</ul>
-      <div class="row">
-        ${p.dest_lat != null ? `<button class="btn primary" id="pt-route">${tr('Route me there')}</button>` : ''}
-        <button class="btn" id="pt-invite">${tr('Invite')}</button>
-        <button class="btn" id="pt-leave">${tr('Leave')}</button>
-      </div></div>`;
-  } else {
-    const joinable = st.friendParties.map((p) => {
-      const host = social.profileOf(p.owner);
-      return `<li><div class="avatar" style="background:${host?.color || '#888'}">🚩</div><div class="who"><b>${escapeHtml(p.name)}</b><small>${p.dest_name ? tr('to {place}', { place: escapeHtml(p.dest_name) }) : tr('no destination yet')}</small></div><button class="btn small primary" data-join="${escapeHtml(p.code)}">${tr('Join')}</button></li>`;
-    }).join('');
-    party = `
-      ${joinable ? `<ul class="people">${joinable}</ul>` : ''}
-      <form class="inline-form" id="pt-join-form"><input id="pt-code" placeholder="${tr('Party code')}" maxlength="6" autocapitalize="characters"><button class="btn" type="submit">${tr('Join')}</button></form>
-      <div class="row"><button class="btn" id="pt-new">${tr('New party')}</button></div>
-      <p class="note">${tr('A party has one destination. Everyone in it sees each other live and can route there.')}</p>`;
-  }
-
-  openSheet('friends', `
-    <h2>${escapeHtml(st.profile?.username || tr('You'))}</h2>
-    <div class="setting"><span>${tr('Share my location with friends')}</span>
-      <button id="sh-toggle" class="switch${st.sharing ? ' on' : ''}" role="switch" aria-checked="${st.sharing ? 'true' : 'false'}" aria-label="${tr('Share my location with friends')}"><i></i></button></div>
-    <h3>${tr('Party')}</h3>${party}
-    ${incoming ? `<h3>${tr('Requests')}</h3><ul class="people">${incoming}</ul>` : ''}
-    <h3>${tr('Friends')}</h3>
-    <form class="inline-form" id="add-form"><input id="add-name" placeholder="${tr('Add by username')}" autocapitalize="none" autocomplete="off"><button class="btn primary" type="submit">${tr('Add')}</button></form>
-    <ul class="people">${friendRows}${outgoing}</ul>
-    ${!st.friends.length && !outgoing ? `<p class="note">${tr('No friends yet. Ask them for their Waybound username.')}</p>` : ''}
-    <div class="row"><button class="btn small" id="sign-out">${tr('Sign out')}</button></div>`);
-
-  $('sh-toggle').onclick = () => { social.setSharing(!st.sharing); };
-  $('add-form').onsubmit = async (e) => {
-    e.preventDefault();
-    const name = $('add-name').value.trim();
-    if (!name) return;
-    try { const r = await social.addFriend(name); toast(r === 'accepted' ? tr('You and {name} are now friends', { name }) : tr('Request sent to {name}', { name })); }
-    catch (err) { toast(err.message); }
-  };
-  $('sign-out').onclick = () => social.signOut();
-  document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { const l = st.locations.get(b.dataset.show); map.flyTo({ center: [l.lon, l.lat], zoom: 16 }); showFriend(b.dataset.show); }; });
-  document.querySelectorAll('[data-remove]').forEach((b) => { b.onclick = () => social.removeFriend(b.dataset.remove).catch((e) => toast(e.message)); });
-  document.querySelectorAll('[data-accept]').forEach((b) => { b.onclick = () => social.respond(b.dataset.accept, true).catch((e) => toast(e.message)); });
-  document.querySelectorAll('[data-decline]').forEach((b) => { b.onclick = () => social.respond(b.dataset.decline, false).catch((e) => toast(e.message)); });
-  document.querySelectorAll('[data-join]').forEach((b) => { b.onclick = () => joinParty(b.dataset.join); });
-  if ($('pt-join-form')) $('pt-join-form').onsubmit = (e) => { e.preventDefault(); joinParty($('pt-code').value); };
-  if ($('pt-new')) $('pt-new').onclick = () => social.createParty(tr("{name}'s party", { name: st.profile?.username || tr('My') }), S.place).catch((e) => toast(e.message));
-  if ($('pt-route')) $('pt-route').onclick = () => routeToParty();
-  if ($('pt-leave')) $('pt-leave').onclick = () => social.leaveParty().catch((e) => toast(e.message));
-  if ($('pt-invite')) $('pt-invite').onclick = () => {
-    const url = `${location.origin}${location.pathname}?party=${st.party.code}`;
-    const text = tr('Join my Waybound party with code {code}', { code: st.party.code });
-    if (navigator.share) navigator.share({ title: tr('Waybound party'), text, url }).catch(() => {});
-    else navigator.clipboard?.writeText(`${text}: ${url}`).then(() => toast(tr('Invite link copied')));
-  };
-  void me;
-}
-
-async function joinParty(code) {
-  try {
-    const p = await social.joinParty(code);
-    toast(tr('Joined {name}', { name: p.name }), p.dest_lat != null ? { label: tr('Route'), run: () => routeToParty() } : null);
-  } catch (err) { toast(err.message); }
-}
-
-// Share the latest position as soon as we are signed in, and keep it fresh while
-// standing still (the device only reports new fixes when you move).
-function sharePosition() { if (S.pos) social.publishLocation(S.pos).catch(() => {}); }
-setInterval(sharePosition, 30000);
-
-social.onChange((st) => {
-  renderFriendsOnMap(st);
-  if (st.profile && st.sharing) sharePosition();
-  if (st.profile) hazards.watch(S.here); else hazards.stopWatching();
-  if (S.panel === 'friends') {
-    // Don't wipe what the person is typing.
-    const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && $('sheet').contains(document.activeElement);
-    if (!typing) openFriends();
-  }
-  if (st.profile && pendingPartyCode) { const c = pendingPartyCode; pendingPartyCode = null; joinParty(c); }
+const party = createPartyUI({
+  S, $, map, social, toast, mixer, openSheet, closeSheet, setOverlay, directions, planOne, planVia, isLook,
+  emailLogin: CONFIG.supabase.email,
+  freeMap: () => { S.follow = false; S.driveFree = true; if (S.nav) S.nav.free = true; handCam(); },
+  // Routes through given points (stops, or somebody else's roads), shown before they start.
+  async previewVia(place, points, mode) {
+    if (!S.here) { startGeolocation(); toast(tr('Waiting for your location…')); return; }
+    toast(tr('Preparing {name}…', { name: place.title }));
+    try {
+      const route = await planVia(mode, [S.here, ...points]);
+      route.via = points;
+      S.place = place; placeMarker.setLngLat(place.coord).addTo(map);
+      cancelAutoStart();
+      S.results = { [mode]: [route] }; S.selected = { mode, alternative: 0 }; S.tabOnly = null; S.userPicked = true;
+      renderRoutes(); drawSelected(true);
+    } catch (e) { toast(e.message); }
+  },
+  // The party's map style: shown, but your own choice stays saved.
+  showLook(look, theme) { S.look = look; S.themeMode = theme; S.theme = effectiveTheme(); applyStyle(); },
+  speakText(text, id) { if (S.sound !== 'all') return; say({ id, text: sayable(text), lang: uiLang() === 'de' ? 'de-DE' : 'en-US', maxAge: 20000 }); },
 });
+const openFriends = () => party.openFriends('home');
+const partyHere = () => party.partyHere();
 
-// ?party=CODE invite links
-let pendingPartyCode = new URLSearchParams(location.search).get('party');
-if (pendingPartyCode) history.replaceState(null, '', location.pathname);
+// Share the latest position as soon as we are signed in, and keep it fresh while standing still or in a tunnel
+// (the device only reports new fixes when you move).
+function sharePosition() { if (S.pos) social.publishLocation(S.pos, { speed: S.speed, course: S.course }); }
+setInterval(sharePosition, 5000);
+social.onChange((st) => { if (st.profile) hazards.watch(S.here); else hazards.stopWatching(); });
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -2356,7 +2124,7 @@ function settingsPageHtml(page) {
     <div class="setting"><span>${tr('Share reports with my party')}</span>${switchBtn('sharealerts', S.shareAlerts, tr('Share reports with my party'))}</div>
     <div class="setting"><span>${tr('Average speed in section control')}</span>${switchBtn('section', S.sectionOn, tr('Average speed in section control'))}</div>
     <div class="setting"><span>${tr('Fixed cameras from OpenStreetMap')}</span>${switchBtn('osm', S.osmCams, tr('Fixed cameras from OpenStreetMap'))}</div>
-    <p class="note">${tr('The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and, in Austria and Germany, from a speed index served with the app that also works offline and adds the Austrian authorities\' official limits (GIP). The small label above the number says where it came from: OSM, GIP, "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.')}</p>
+    <p class="note">${tr('The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and from the official speed limits that authorities publish in several countries, which are served with the app and can be saved for offline use. The small label above the number says where it came from: OSM, the name of the official source (such as GIP in Austria), "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.')}</p>
     <p class="note">${tr('Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.')}</p>
 `;
     case 'battery': return `
@@ -2369,9 +2137,9 @@ function settingsPageHtml(page) {
     case 'offline': return `
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
-    <p class="note">${tr('Saves the map, place names, the shops, petrol stations, restaurants and other places (with their opening hours, for search by name or kind), fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, search still finds places, the cameras still warn and the limit still shows with a weak or no connection. Works in every country. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.')}</p>
+    <p class="note">${tr('Saves the map, place names, the shops, petrol stations, restaurants and other places (with their opening hours, for search by name or kind), fixed speed cameras and (in countries with official data) speed limits around you on this phone, so the map still draws, search still finds places, the cameras still warn and the limit still shows with a weak or no connection. Works in every country. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.')}</p>
     <h3>${tr('Speed limits offline')}</h3>
-    <p class="note">${tr('Saves the speed limits of a whole state on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.')}</p>
+    <p class="note">${tr('Saves the speed limits of a whole state or country on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.')}</p>
     <div id="lim-regions" class="lim-regions"><p class="note">${tr('Loading the list…')}</p></div>
     <div class="row"><button class="btn small" id="cache-clear">${tr('Clear map cache and reload')}</button></div>
     <p class="note">${tr('Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area, saved speed limits and downloaded natural voices stay.')}</p>
@@ -2389,9 +2157,9 @@ function settingsPageHtml(page) {
     <h3>${tr('About')}</h3>
     <p class="note">${tr('Long-press the map to drop a pin. Tap the speed to switch units.')}</p>
     <p class="note" id="scr-info"></p>
-    ${localStorage.getItem('wb.firebase') ? `<div class="row"><button class="btn small" id="sb-reset">${tr('Forget Firebase settings on this device')}</button></div>` : ''}
     <h3>${tr('Credits')}</h3>
-    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Austrian speed limits: Datenquelle: <a href="https://www.gip.gv.at/" target="_blank" rel="noopener">gip.gv.at</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>).</p>`;
+    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). </p>
+    <p class="note">${tr('Official speed limits')}: ${Object.values(LIMIT_SOURCES).map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${escapeHtml(s.credit)}</a> (${escapeHtml(s.licence)})`).join('; ')}. ${tr('Changed for the app: joined, simplified and cut into tiles.')}</p>`;
     default: return '';
   }
 }
@@ -2411,7 +2179,7 @@ function changeUiLang(choice) {
   updateFabs(); renderSpeed(); renderLimit(true);
   navKey = '';
   if (S.nav && S.here) navUpdate();
-  renderFriendsOnMap(social.state);
+  party.relabel();
   renderSettings();
 }
 
@@ -2474,7 +2242,6 @@ function renderSettings(page = S.setPage || 'home') {
     } catch { /* nothing to clear here */ }
     location.reload();
   };
-  if ($('sb-reset')) $('sb-reset').onclick = () => { localStorage.removeItem('wb.firebase'); location.reload(); };
   if (page === 'offline') { renderOffline(); renderLimitRegions(); }
   if (page === 'rally') renderCustomRoutes();
   document.querySelectorAll('[data-rally]').forEach((b) => { b.onclick = () => { S.rally = b.dataset.rally === '1'; store.set('rally', S.rally); paintRallyButton(); if (!S.rally) { speaker.cancel((q) => String(q.id).startsWith('pn:')); renderPaceStrip(); } renderSettings(); }; });
@@ -2576,7 +2343,11 @@ async function renderLimitRegions() {
   if (!list.length && !Object.keys(saved).length) { box.innerHTML = `<p class="note">${tr('No list of states available right now (it needs a connection once).')}</p>`; return; }
   const rows = list.length ? list : Object.entries(saved).map(([id, r]) => ({ id, name: r.name, c: r.c, bytes: r.bytes }));
   rows.sort((a, b) => (!!saved[b.id] - !!saved[a.id]) || a.c.localeCompare(b.c) || a.name.localeCompare(b.name));
-  const country = { AT: 'Austria', DE: 'Germany' };
+  let names = null;
+  try { names = new Intl.DisplayNames([uiLang()], { type: 'region' }); } catch { /* codes then */ }
+  const country = (cc) => { try { return names?.of(cc) || cc; } catch { return cc; } };
+  // A whole country's official limits are listed under the country's name alone.
+  const nameOf = (r) => (LIMIT_SOURCES[r.id] && !r.id.includes('-') ? country(r.c) : r.name);
   box.innerHTML = (regErr ? `<p class="note">${escapeHtml(regErr)}</p>` : '') + rows.map((r) => {
     const sv = saved[r.id];
     const busy = regJob && regJob.id === r.id;
@@ -2584,7 +2355,7 @@ async function renderLimitRegions() {
     const btns = busy ? `<button class="btn small" data-regcancel="1">${tr('Cancel')}</button>`
       : (sv ? `${sv.outdated ? `<button class="btn small" data-regsave="${escapeHtml(r.id)}">${tr('Update')}</button>` : ''}<button class="btn small" data-regremove="${escapeHtml(r.id)}">${tr('Remove')}</button>`
         : `<button class="btn small" data-regsave="${escapeHtml(r.id)}"${regJob ? ' disabled' : ''}>${tr('Save')}</button>`);
-    return `<div class="setting lim-region"><span>${escapeHtml(r.name)} <small>${escapeHtml(country[r.c] ? tr(country[r.c]) : r.c)} · <span data-regstate="${escapeHtml(r.id)}">${state}</span></small></span><span class="row">${btns}</span></div>`;
+    return `<div class="setting lim-region"><span>${escapeHtml(nameOf(r))} <small>${escapeHtml(nameOf(r) === country(r.c) ? tr('official limits') : country(r.c))} · <span data-regstate="${escapeHtml(r.id)}">${state}</span></small></span><span class="row">${btns}</span></div>`;
   }).join('');
   box.querySelectorAll('[data-regsave]').forEach((b) => { b.onclick = () => startRegionSave(b.dataset.regsave); });
   box.querySelectorAll('[data-regremove]').forEach((b) => { b.onclick = async () => { await speedIndex.removeRegion(b.dataset.regremove); regErr = ''; renderLimitRegions(); }; });
@@ -2660,7 +2431,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Handy for debugging in the console.
-window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, speaker, neural, hazards };
+window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, speaker, neural, hazards, party };
 
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports
@@ -2724,11 +2495,10 @@ function hzClear(askAbout) {
 
 function hzDetails(h) {
   const t = hazards.TYPES[h.type];
-  const mine = h.by && h.by === social.state.user?.id;
-  const reporter = h.by ? social.profileOf(h.by)?.username : null;
+  const mine = h.mine;
   const when = h.source === 'osm'
     ? tr('From OpenStreetMap') + (h.maxspeed ? ` · ${tr('limit {n}', { n: escapeHtml(h.maxspeed) })}` : '')
-    : `${tr('Reported {when}', { when: fmtAgo(Date.now() - h.t) })}${reporter ? ' ' + tr('by {name}', { name: escapeHtml(reporter) }) : ''} · ${tr('{n} confirmed', { n: Object.keys(h.confirms || {}).length })}`;
+    : `${tr('Reported {when}', { when: fmtAgo(Date.now() - h.t) })} · ${tr('{n} confirmed', { n: h.yes || 0 })}`;
   openSheet('hazard', `
     <h2>${hazards.iconHtml(h.type, 28)} ${escapeHtml(tr(t.label))}</h2>
     <div class="sub">${when}</div>

@@ -1,18 +1,15 @@
 // Waybound configuration.
 //
 // Every map, search and routing service below is free and needs no API key.
-// Friends and parties need a free Firebase project: paste its web app config
-// below (see README, "Set up friends and parties"). These values are meant to be
-// public; access is protected by the rules in firebase/database.rules.json.
+// Friends and parties run on one Supabase project for everybody (see README, "Friends and parties").
+// Its address and publishable key are meant to be public; the rules in supabase/migrations decide
+// who may see what. Secret keys never belong in this file.
 
 export const CONFIG = {
-  firebase: {
-    apiKey: '',
-    authDomain: '',
-    databaseURL: '',   // e.g. 'https://waybound-1234-default-rtdb.europe-west1.firebasedatabase.app'
-    projectId: '',
-    appId: '',
-    apple: false,      // set to true once "Sign in with Apple" is set up (needs an Apple developer account)
+  supabase: {
+    url: '',     // https://<project>.supabase.co
+    key: '',     // the publishable (or anon) key
+    email: true, // offer email and password besides Google
   },
 
   // OpenFreeMap: OpenStreetMap vector tiles, fonts and icons.
@@ -45,7 +42,7 @@ export const CONFIG = {
   overpass: 'https://overpass-api.de/api/interpreter',
   overpassFallback: ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'], // tried when the first fails
 
-  // Static speed index (Austria, Germany): OpenStreetMap limits plus the Austrian GIP limits, built
+  // Static speed index: official speed limits (js/limitsources.js) and OpenStreetMap limits of Austria and Germany, built
   // monthly by .github/workflows/pages.yml and served next to the app. '' switches it off.
   speedIndex: 'speed-index/',
 
@@ -53,17 +50,5 @@ export const CONFIG = {
   start: { center: [10.0, 51.0], zoom: 5 },
 };
 
-// A config pasted in the app (Friends panel) is stored on this device only and
-// used when the file above is empty.
-try {
-  const saved = JSON.parse(localStorage.getItem('wb.firebase') || 'null');
-  if (saved && saved.apiKey && !CONFIG.firebase.apiKey) Object.assign(CONFIG.firebase, saved);
-} catch { /* ignore */ }
-
-// Turns the `const firebaseConfig = { ... }` snippet from the Firebase console
-// (or plain JSON) into an object.
-export function parseFirebaseConfig(text) {
-  const out = {};
-  for (const m of text.matchAll(/["']?(\w+)["']?\s*:\s*["']([^"']+)["']/g)) out[m[1]] = m[2];
-  return out;
-}
+// Another server for testing, on this device only: localStorage['wb.supabase'] = '{"url":"http://127.0.0.1:54321","key":"…"}'
+try { Object.assign(CONFIG.supabase, JSON.parse(localStorage.getItem('wb.supabase') || '{}')); } catch { /* ignore */ }

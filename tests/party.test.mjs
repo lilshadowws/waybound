@@ -1,0 +1,62 @@
+// The rules of live positions, status, arrival times and voice settings, without network or browser.
+import assert from 'node:assert/strict';
+import { shouldSend, guess, RemoteTrack, statusOf, etaList, targetOf, viaPoints, encodeLine, thin, packLine } from '../js/party/live.js';
+import { tuneSdp } from '../js/party/voice.js';
+import { decodePolyline, distance } from '../js/geo.js';
+
+const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180);
+const at = (e, n = 0) => ({ lon: O[0] + e / KX, lat: O[1] + n / 110540 });
+
+{ // a straight motorway needs few messages, a parked phone nearly none, a turn is told at once
+  const count = (pos, secs, people) => { let last = null, n = 0; for (let t = 0; t < secs * 1000; t += 1000) { const c = { ...pos(t / 1000), a: 5 }; if (shouldSend(last, c, t, people)) { last = { ...c, t }; n++; } } return n; };
+  const straight = count((s) => ({ ...at(33 * s), s: 33, h: 90 }), 300);
+  assert.ok(straight >= 58 && straight <= 65, `motorway: ${straight} in 5 minutes`);
+  const parked = count((s) => ({ ...at(Math.sin(s) * 6, Math.cos(s * 1.7) * 6), s: 0, h: null }), 300);
+  assert.ok(parked <= 16, `parked: ${parked} in 5 minutes`);
+  const last = { ...at(0), s: 14, h: 90, t: 0 };
+  assert.equal(shouldSend(last, { ...at(14), s: 14, h: 90, a: 5 }, 1000), false, 'as expected');
+  assert.equal(shouldSend(last, { ...at(14), s: 14, h: 130, a: 5 }, 1000), true, 'turning');
+  assert.equal(shouldSend(last, { ...at(14), s: 14, h: 130, a: 5 }, 1000, 10), false, 'big party: at most every 2 s');
+  assert.equal(shouldSend(last, { ...at(1), s: 0, h: null, a: 5 }, 2000), true, 'braked');
+  assert.ok(distance(guess(last, 60000), [last.lon, last.lat]) < 100, 'never guesses far ahead');
+}
+{ // drawn where the car is now, late and repeated messages ignored
+  const t = new RemoteTrack();
+  assert.ok(t.add({ ...at(0), s: 20, h: 90, t: 1000 }, 1100));
+  assert.ok(!t.add({ ...at(-20), s: 20, h: 90, t: 500 }, 1200), 'older');
+  const p = t.at(3000).pos;
+  assert.ok(distance(p, [at(40).lon, at(40).lat]) < 6, `2 s later 40 m further: ${distance(p, [at(40).lon, at(40).lat]).toFixed(1)} m off`);
+  t.add({ ...at(45, 10), s: 20, h: 60, t: 3000 }, 3050); // a correction is blended in, not jumped to
+  assert.ok(distance(t.at(3050).pos, [at(41).lon, at(41).lat]) < 1.5); assert.ok(Math.abs(t.at(3050).course - 90) < 1);
+  assert.ok(distance(t.at(5000).pos, [at(45 + 40 * Math.sin(Math.PI / 3), 10 + 20).lon, at(0, 30).lat]) < 1); assert.ok(Math.abs(t.at(5000).course - 60) < 2);
+  assert.ok(t.moving(3000)); assert.ok(!t.moving(20000), 'stops by itself when nothing comes');
+}
+{ // status
+  const now = 1e9;
+  assert.equal(statusOf(now - 1000, now), 'online'); assert.equal(statusOf(now - 1000, now, 'away'), 'away');
+  assert.equal(statusOf(now - 60000, now), 'reconnecting'); assert.equal(statusOf(now - 200000, now), 'offline'); assert.equal(statusOf(now, now, 'bye'), 'offline');
+}
+{ // arrival list
+  const T = { id: 'x' }, now = 1e9, m = (id, trip, status = 'online') => ({ id, username: id, trip, status });
+  const l = etaList([m('late', { to: 'x', eta: now + 9e5 }), m('none', null), m('soon', { to: 'x', eta: now + 1e5, st: 'nav', left: 900 }), m('there', { to: 'x', st: 'arrived' }), m('old', { to: 'y', eta: now }), m('gone', { to: 'x', eta: now + 5e5 }, 'offline')], T, now);
+  assert.deepEqual(l.map((e) => e.id), ['there', 'soon', 'gone', 'late', 'none', 'old']);
+  assert.equal(l.find((e) => e.id === 'old').eta, null, 'an ETA to another place does not count'); assert.equal(l[2].late, true); assert.equal(l[1].late, false);
+  assert.equal(targetOf({ dest: T, meet: { id: 'm' } }).id, 'm'); assert.equal(targetOf({ dest: T }), T); assert.equal(targetOf(null), null);
+}
+{ // shared routes
+  const line = Array.from({ length: 4000 }, (_, i) => { const a = at(i * 25, Math.sin(i / 40) * 800); return [a.lon, a.lat]; });
+  const back = decodePolyline(encodeLine(line), 5);
+  assert.equal(back.length, line.length); assert.ok(distance(back[2222], line[2222]) < 1.2);
+  const small = thin(line, 10); assert.ok(small.length < 900 && small.length > 50); assert.deepEqual(small.at(-1), line.at(-1));
+  assert.ok(packLine(line, 2000).length <= 2000, 'always fits');
+  const via = viaPoints(line, line[2000]);
+  assert.ok(via.length > 2 && via.length <= 21); assert.deepEqual(via.at(-1), line.at(-1));
+  assert.ok(via.every((p) => p[0] >= line[2000][0]), 'nobody is sent back');
+}
+{ // voice: narrow, repairs lost packets, silent when nobody talks
+  const sdp = 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=x\r\n', out = tuneSdp(sdp);
+  assert.match(out, /a=fmtp:111 [^\r]*usedtx=1[^\r]*\r\na=x/); assert.match(out, /minptime=10/); assert.match(out, /maxaveragebitrate=\d+/);
+  assert.match(tuneSdp(sdp.replace(/a=fmtp.*\r\n/, '')), /a=rtpmap:111 opus\/48000\/2\r\na=fmtp:111 /);
+  assert.equal(tuneSdp('m=video'), 'm=video');
+}
+console.log('party: all tests passed');

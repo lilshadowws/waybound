@@ -1,0 +1,20 @@
+# Supabase pauses free projects after a week without use. One small call a day keeps friends and parties awake;
+# the call also clears out old data. Runs from the default branch only.
+name: Keep the party server awake
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping
+        run: |
+          read -r URL KEY < <(node --input-type=module -e "import { CONFIG } from './js/config.js'; console.log(CONFIG.supabase.url || '-', CONFIG.supabase.key || '-')")
+          if [ "$URL" = - ]; then echo "No project configured yet."; exit 0; fi
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 20 -X POST "$URL/rest/v1/rpc/ping" -H "apikey: $KEY" -H 'content-type: application/json' -d '{}'

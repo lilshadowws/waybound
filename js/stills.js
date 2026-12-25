@@ -4,22 +4,22 @@
 
 // at: where the camera looks [lon, lat]; the first place of a country is the one its people see.
 export const PLACES = [
-  { id: 'vienna', name: 'Karlskirche, Vienna', cc: ['AT'], at: [16.3719, 48.1987], zoom: 16.4, bearing: 160, pitch: 60 },
-  { id: 'salzburg', name: 'Salzburg', cc: ['AT'], at: [13.0457, 47.7985], zoom: 16.1, bearing: 165, pitch: 60 },
-  { id: 'munich', name: 'Marienplatz, Munich', cc: ['DE'], at: [11.5755, 48.1378], zoom: 16.3, bearing: 20, pitch: 60 },
-  { id: 'berlin', name: 'Museum Island, Berlin', cc: ['DE'], at: [13.3985, 52.5185], zoom: 15.9, bearing: 330, pitch: 60 },
-  { id: 'zurich', name: 'Old town, Zurich', cc: ['CH', 'LI'], at: [8.5425, 47.3705], zoom: 16.1, bearing: 350, pitch: 60 },
-  { id: 'prague', name: 'Old Town, Prague', cc: ['CZ', 'SK', 'PL', 'HU'], at: [14.4175, 50.0868], zoom: 16.1, bearing: 270, pitch: 60 },
-  { id: 'venice', name: 'Grand Canal, Venice', cc: ['IT', 'SI', 'HR', 'MT'], at: [12.3345, 45.4365], zoom: 16, bearing: 30, pitch: 60 },
-  { id: 'paris', name: 'Île de la Cité, Paris', cc: ['FR', 'BE', 'LU', 'MC'], at: [2.3470, 48.8553], zoom: 15.9, bearing: 300, pitch: 60 },
-  { id: 'barcelona', name: 'Eixample, Barcelona', cc: ['ES', 'PT', 'AD'], at: [2.1700, 41.3990], zoom: 15.9, bearing: 45, pitch: 60 },
-  { id: 'amsterdam', name: 'Canals, Amsterdam', cc: ['NL'], at: [4.8860, 52.3700], zoom: 16, bearing: 20, pitch: 60 },
-  { id: 'london', name: 'Westminster, London', cc: ['GB', 'IE'], at: [-0.1235, 51.5010], zoom: 15.8, bearing: 20, pitch: 60 },
-  { id: 'stockholm', name: 'Gamla Stan, Stockholm', cc: ['SE', 'NO', 'DK', 'FI', 'IS', 'EE', 'LV', 'LT'], at: [18.0705, 59.3255], zoom: 15.8, bearing: 340, pitch: 60 },
-  { id: 'newyork', name: 'Lower Manhattan, New York', cc: ['US', 'CA'], at: [-74.0105, 40.7065], zoom: 15.6, bearing: 30, pitch: 62 },
-  { id: 'rio', name: 'Botafogo, Rio de Janeiro', cc: ['BR', 'AR', 'CL', 'UY', 'PY', 'CO', 'PE', 'MX'], at: [-43.1825, -22.9480], zoom: 15.4, bearing: 60, pitch: 60 },
-  { id: 'tokyo', name: 'Ginza, Tokyo', cc: ['JP', 'KR', 'CN', 'TW', 'HK', 'SG', 'TH', 'VN', 'MY', 'ID', 'PH', 'IN'], at: [139.7650, 35.6715], zoom: 15.8, bearing: 45, pitch: 60 },
-  { id: 'sydney', name: 'Circular Quay, Sydney', cc: ['AU', 'NZ'], at: [151.2110, -33.8590], zoom: 15.7, bearing: 10, pitch: 60 },
+  { id: 'vienna', name: 'Karlskirche, Vienna', cc: ['AT'], at: [16.3719, 48.1987], zoom: 17.1, bearing: 160, pitch: 60 },
+  { id: 'salzburg', name: 'Salzburg', cc: ['AT'], at: [13.0457, 47.7985], zoom: 17, bearing: 165, pitch: 60 },
+  { id: 'munich', name: 'Marienplatz, Munich', cc: ['DE'], at: [11.5755, 48.1378], zoom: 17.1, bearing: 20, pitch: 60 },
+  { id: 'berlin', name: 'Museum Island, Berlin', cc: ['DE'], at: [13.3985, 52.5185], zoom: 16.8, bearing: 330, pitch: 60 },
+  { id: 'zurich', name: 'Old town, Zurich', cc: ['CH', 'LI'], at: [8.5425, 47.3705], zoom: 16.9, bearing: 350, pitch: 60 },
+  { id: 'prague', name: 'Old Town, Prague', cc: ['CZ', 'SK', 'PL', 'HU'], at: [14.4175, 50.0868], zoom: 16.9, bearing: 270, pitch: 60 },
+  { id: 'venice', name: 'Grand Canal, Venice', cc: ['IT', 'SI', 'HR', 'MT'], at: [12.3345, 45.4365], zoom: 17, bearing: 30, pitch: 60 },
+  { id: 'paris', name: 'Île de la Cité, Paris', cc: ['FR', 'BE', 'LU', 'MC'], at: [2.3470, 48.8553], zoom: 16.8, bearing: 300, pitch: 60 },
+  { id: 'barcelona', name: 'Eixample, Barcelona', cc: ['ES', 'PT', 'AD'], at: [2.1700, 41.3990], zoom: 16.9, bearing: 45, pitch: 60 },
+  { id: 'amsterdam', name: 'Canals, Amsterdam', cc: ['NL'], at: [4.8860, 52.3700], zoom: 17.1, bearing: 20, pitch: 60 },
+  { id: 'london', name: 'Westminster, London', cc: ['GB', 'IE'], at: [-0.1235, 51.5010], zoom: 16.8, bearing: 20, pitch: 60 },
+  { id: 'stockholm', name: 'Gamla Stan, Stockholm', cc: ['SE', 'NO', 'DK', 'FI', 'IS', 'EE', 'LV', 'LT'], at: [18.0705, 59.3255], zoom: 16.8, bearing: 340, pitch: 60 },
+  { id: 'newyork', name: 'Lower Manhattan, New York', cc: ['US', 'CA'], at: [-74.0105, 40.7065], zoom: 16.6, bearing: 30, pitch: 62 },
+  { id: 'rio', name: 'Botafogo, Rio de Janeiro', cc: ['BR', 'AR', 'CL', 'UY', 'PY', 'CO', 'PE', 'MX'], at: [-43.1825, -22.9480], zoom: 16.7, bearing: 60, pitch: 60 },
+  { id: 'tokyo', name: 'Ginza, Tokyo', cc: ['JP', 'KR', 'CN', 'TW', 'HK', 'SG', 'TH', 'VN', 'MY', 'ID', 'PH', 'IN'], at: [139.7650, 35.6715], zoom: 16.9, bearing: 45, pitch: 60 },
+  { id: 'sydney', name: 'Circular Quay, Sydney', cc: ['AU', 'NZ'], at: [151.2110, -33.8590], zoom: 16.7, bearing: 10, pitch: 60 },
 ];
 export const DEFAULT_PLACE = 'vienna';
 export const STILL = { w: 480, h: 360 }; // px of the files, 4:3

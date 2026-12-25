@@ -176,6 +176,9 @@ body.block .results .r-icon { border-radius: 0; }
 body.night .report, body.t-souls .report, body.t-cyber .report, body.t-stellar .report { color: #fbbf24; }
 .locate.following { color: var(--accent); }
 .locate.following .ic path { fill: currentColor; }
+/* On the road everything you tap is bigger. */
+body.navigating .corner .fab, body.driving .corner .fab { width: 64px; height: 64px; border-radius: min(var(--radius-btn), 32px); }
+body.navigating .fabs .fab, body.driving .fabs .fab { width: 54px; height: 54px; border-radius: min(var(--radius-btn), 27px); }
 #nav-voice { display: none; }
 body.navigating #nav-voice { display: grid; }
 body.navigating #btn-theme { display: none; }
@@ -449,10 +452,10 @@ body.has-limit .nav-steps { left: calc(128px + var(--lb-w, 22px) + 8px + var(--s
   .fabs .fab { width: 44px; height: 44px; }
   body.navigating #btn-friends { display: none; }
   .corner { gap: 8px; }
-  .corner .fab { width: 50px; height: 50px; }
+  .corner .fab, body.navigating .corner .fab, body.driving .corner .fab { width: 54px; height: 54px; }
 }
 
-@media (max-height: 620px) { body.navigating #btn-look { display: none; } }
+@media (max-height: 620px) { body.navigating #btn-look, body.navigating #btn-friends { display: none; } }
 
 /* ---------- Markers ---------- */
 .me-marker { width: 26px; height: 26px; position: relative; pointer-events: none; --glow: 37, 99, 235; }
@@ -477,13 +480,6 @@ body.t-stellar .me-marker { --glow: 111, 194, 255; }
 @keyframes pulse { 0% { transform: scale(0.6); opacity: 1; } 100% { transform: scale(1.3); opacity: 0; } }
 
 .place-marker { font-size: 34px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); cursor: pointer; }
-.friend-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
-.friend-marker .avatar { border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
-.friend-marker .name {
-  margin-top: 2px; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--bg); color: var(--fg); white-space: nowrap;
-}
-.friend-marker.stale { opacity: 0.55; }
-body.block .friend-marker .name { border-radius: 0; background: rgba(0,0,0,.6); color: #fff; }
 
 /* ---------- Drive mode ---------- */
 .drive-pill {

@@ -165,7 +165,7 @@ export function createScenery(map, getLook) {
     let o = 0;
     for (const q of c.cells) {
       q.cap0 = o / VB;
-      for (const it of q.items) if (it.mat >= 0) for (const i of it.tris) { const x = it.flat[i * 2], y = it.flat[i * 2 + 1], w = o >> 2; f[w] = x; f[w + 1] = y; f[w + 2] = it.top + 0.06; u[o + 14] = 127; f[w + 4] = x - q.x; f[w + 5] = y - q.y; u[o + 24] = it.mat; u[o + 25] = 106 + it.h * 36; o += VB; }
+      for (const it of q.items) if (it.mat >= 0) for (const i of it.tris) { const x = it.flat[i * 2], y = it.flat[i * 2 + 1], w = o >> 2; f[w] = x; f[w + 1] = y; f[w + 2] = it.top + 0.06 + it.h * 0.12; u[o + 14] = 127; f[w + 4] = x - q.x; f[w + 5] = y - q.y; u[o + 24] = it.mat; u[o + 25] = 106 + it.h * 36; o += VB; }
     }
     const v = upload(gl, buf); g.buf.push(v); g.caps = solidVao(gl, v, null); g.vao.push(g.caps);
     c.gpu = g; return g;

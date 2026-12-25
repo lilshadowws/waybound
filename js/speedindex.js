@@ -1,14 +1,14 @@
-// The static speed index: OpenStreetMap roads of Austria and Germany with their limits, and in
-// Austria the authorities' GIP speed limits, cut into small tiles (js/speedtiles.js) that are
+// The static speed index: OpenStreetMap roads of Austria and Germany with their limits, and the speed
+// limits that authorities publish themselves (GIP in Austria and the others in js/limitsources.js), cut into small tiles (js/speedtiles.js) that are
 // built once a month and served with the app (see tools/speed-index/README.md).
 //
 // It answers when the Overpass service does not (no signal, service down), adds the official
-// Austrian limits, and is kept on the phone for a saved offline area.
+// limits, and is kept on the phone for a saved offline area.
 // Tiles are read cache first: the saved offline area, then tiles fetched before, then the network.
 
 import { tr } from './i18n.js';
 import { CONFIG } from './config.js';
-import { Z, tileX, tileY, tileBounds, decodeTile, toWay, SRC_GIP } from './speedtiles.js';
+import { Z, tileX, tileY, tileBounds, decodeTile, toWay } from './speedtiles.js';
 
 export const CACHE = 'wb-speed-index';
 export const REGION_CACHE = 'wb-speed-regions'; // states saved on purpose (saveRegion), never trimmed
@@ -17,7 +17,7 @@ const KEEP = 300;          // tiles kept in CACHE besides a saved area
 const NEAR_EDGE = 0.003;   // degrees: also load the next tile when this close to an edge (about 200-300 m)
 const RETRY = 10 * 60e3;   // ms before asking again for a tile that failed (a missing tile is final)
 
-const tiles = new Map();   // "x/y" -> { osm: [ways], gip: [ways], c } | { failedAt } | 'loading'
+const tiles = new Map();   // "x/y" -> { osm: [ways], official: [ways], c } | { failedAt } | 'loading'
 let manifest;              // undefined: not asked yet, null: no index, object: index.json
 let manifestTry = 0;
 
@@ -27,7 +27,8 @@ export const baseUrl = () => {
   if (!b) return null;
   try { return new URL(b, globalThis.location?.href).href.replace(/\/?$/, '/'); } catch { return b.replace(/\/?$/, '/'); }
 };
-export const tileUrl = (x, y) => `${baseUrl()}${Z}/${x}/${y}.json`;
+const plainUrl = (x, y) => `${baseUrl()}${Z}/${x}/${y}.json`;
+export const tileUrl = (x, y) => plainUrl(x, y) + (manifest?.gz ? '.gz' : '');
 export const info = () => manifest || null;
 
 async function trim(cache) {
@@ -35,11 +36,19 @@ async function trim(cache) {
   for (let i = 0; i < keys.length - KEEP; i++) await cache.delete(keys[i]);
 }
 
-// JSON from the caches or the network; null for a missing file. Throws on network errors.
-async function getJson(url) {
+// The JSON in a response, unpacked when the file is gzipped.
+const canUnpack = () => typeof DecompressionStream !== 'undefined';
+const readJson = (res, url) => (url.endsWith('.gz') ? new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json() : res.json());
+
+// A tile from the caches or the network; null for a missing file. Throws on network errors.
+async function getTile(x, y) {
+  const url = tileUrl(x, y);
   if (hasCaches()) {
-    const hit = await caches.match(url).catch(() => null);
-    if (hit) return hit.json();
+    // The plain name too: states saved before the tiles were gzipped.
+    for (const u of new Set([url, plainUrl(x, y)])) {
+      const hit = await caches.match(u).catch(() => null);
+      if (hit) return readJson(hit, u);
+    }
   }
   const res = await fetch(url);
   if (res.status === 404) return null;
@@ -48,7 +57,7 @@ async function getJson(url) {
     const copy = res.clone();
     caches.open(CACHE).then((c) => c.put(url, copy).then(() => trim(c))).catch(() => {});
   }
-  return res.json();
+  return readJson(res, url);
 }
 
 async function loadManifest() {
@@ -64,6 +73,7 @@ async function loadManifest() {
     manifest = hit ? await hit.json().catch(() => undefined) : undefined;
     return;
   }
+  if (manifest?.gz && !canUnpack()) { manifest = null; return; } // browsers before 2023
   if (manifest && hasCaches()) {
     // A new month's index: the tiles kept from the old one are thrown away (saved states are kept
     // until you update them, see regionsSaved).
@@ -116,7 +126,7 @@ export async function saveRegion(id, onProgress = () => {}, signal) {
       const url = queue.shift();
       try {
         const res = await fetch(url, { cache: 'no-cache', signal });
-        if (res.ok) await cache.put(url, res); else if (res.status !== 404) failed++;
+        if (res.ok) { await cache.put(url, res); if (url.endsWith('.gz')) await cache.delete(url.slice(0, -3)); } else if (res.status !== 404) failed++;
       } catch (err) { if (err.name === 'AbortError') return; failed++; }
       onProgress(++done, total);
     }
@@ -144,18 +154,18 @@ export async function removeRegion(id) {
   const listOf = async (rid) => { const r = await cache.match(regionListUrl(rid)); return r ? r.json() : []; };
   const keep = new Set();
   for (const rid of Object.keys(saved)) for (const [x, y] of await listOf(rid)) keep.add(`${x}/${y}`);
-  for (const [x, y] of await listOf(id)) if (!keep.has(`${x}/${y}`)) await cache.delete(tileUrl(x, y));
+  for (const [x, y] of await listOf(id)) if (!keep.has(`${x}/${y}`)) { await cache.delete(plainUrl(x, y)); await cache.delete(`${plainUrl(x, y)}.gz`); }
   await cache.delete(regionListUrl(id));
   if (!Object.keys(saved).length) await caches.delete(REGION_CACHE);
 }
 
 function decode(json, x, y) {
-  const osm = [], gip = [];
+  const osm = [], official = [];
   decodeTile(json || {}, x, y).forEach((l, i) => {
     const way = toWay(l, `idx/${x}/${y}/${i}`);
-    (l.src === SRC_GIP ? gip : osm).push(way);
+    (l.official ? official : osm).push(way);
   });
-  return { osm, gip, c: json?.c || null };
+  return { osm, official, c: json?.c || null };
 }
 
 async function loadTile(x, y) {
@@ -163,7 +173,7 @@ async function loadTile(x, y) {
   const t = tiles.get(key);
   if (t === 'loading' || (t && !t.failedAt) || (t?.failedAt && Date.now() - t.failedAt < RETRY)) return;
   tiles.set(key, 'loading');
-  try { tiles.set(key, decode(await getJson(tileUrl(x, y)), x, y)); }
+  try { tiles.set(key, decode(await getTile(x, y), x, y)); }
   catch { tiles.set(key, { failedAt: Date.now() }); }
 }
 
@@ -188,14 +198,14 @@ export function ensure(here) {
   for (const [x, y] of keysFor(here)) loadTile(x, y);
 }
 
-// The roads of the index around a position: { osm: [ways], gip: [ways], country }.
+// The roads of the index around a position: { osm: [ways], official: [ways], country }.
 export function nearby(here) {
-  const out = { osm: [], gip: [], country: null };
+  const out = { osm: [], official: [], country: null };
   if (!here) return out;
   for (const [x, y] of keysFor(here)) {
     const t = tiles.get(`${x}/${y}`);
     if (!t || t === 'loading' || t.failedAt) continue;
-    out.osm.push(...t.osm); out.gip.push(...t.gip);
+    out.osm.push(...t.osm); out.official.push(...t.official);
     out.country = out.country || t.c;
   }
   return out;
@@ -211,7 +221,7 @@ export function tilesAround(center, radiusKm) {
 }
 
 // Keeps the index tiles of an offline area in `cache` (the saved area's cache). Missing tiles
-// (outside Austria and Germany) are skipped. Resolves with the number of tiles saved.
+// (where the index has nothing) are skipped. Resolves with the number of tiles saved.
 export async function saveArea(cache, center, radiusKm, signal) {
   await loadManifest();
   if (!manifest) return 0;

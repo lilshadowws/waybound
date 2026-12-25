@@ -439,7 +439,7 @@ export function blockFeatures(poly, props, look = 'block') {
     const isRect = rings.length === 1 && edges.length === 4 && edges.every((q, i) => Math.abs(q.ux * edges[(i + 1) % 4].ux + q.uy * edges[(i + 1) % 4].uy) < 0.25);
     const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]);
     crown(look, {
-      mesh, rings, edges, long, top, area, kind: cls, wall, h1, h2, rng: rngOf(h1), front, c,
+      mesh, rings, edges, long, top: top + h1 * 0.12, /* so roofs of overlapping buildings never share a plane */ area, kind: cls, wall, h1, h2, rng: rngOf(h1), front, c,
       half: (2 * area) / closedM.reduce((q, r) => q + ringPerimeter(r), 0),
       rect: isRect ? { e: long, L: long.len, W: edges[(li + 1) % 4].len } : null,
       round: c ? roundness(rings[0], c) : null,
