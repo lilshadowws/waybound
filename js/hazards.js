@@ -1,7 +1,7 @@
 // Speed trap alerts: community reports (police, mobile cameras, fixed cameras)
-// shared live through Firebase, plus fixed speed cameras from OpenStreetMap.
+// shared live through Supabase, plus fixed speed cameras from OpenStreetMap.
 //
-// Reports live under reports/{geohash4}/{id} so each phone only listens to the
+// Reports belong to a map cell (geohash, 4 letters), so each phone only listens to the
 // cells around it. A report shows for 2 hours after the last "still there"
 // confirmation (fixed cameras reported by users: 30 days) and disappears early
 // when more people say it is gone than confirm it.
@@ -10,6 +10,7 @@ import { CONFIG } from './config.js';
 import { distance, bearing, nearestOnLine } from './geo.js';
 import * as social from './social.js';
 import { hazardImage, hazardURL } from './hazicons.js';
+import { LEAD } from './nav/alerts.js';
 
 export const TYPES = {
   police: { label: 'Police', icon: '👮', color: '#2563eb', ttl: 2 * 3600e3 },
@@ -18,9 +19,11 @@ export const TYPES = {
 };
 
 const state = {
-  reports: new Map(),  // id -> { id, cell, type, lat, lon, t, by, confirms, gone, source: 'user' }
+  reports: new Map(),  // id -> { id, cell, type, lat, lon, dir, t, last, yes, no, mine, source: 'user' }
   osm: [],             // [{ id, lat, lon, maxspeed, direction, source: 'osm' }]
   osmCenter: null,
+  sections: [],        // section control: [{ id, from, to, limit }]
+  shared: new Map(),   // alerts sent by people in your session: id -> hazard (source: 'party')
   cells: [],
   alerted: new Map(),  // hazard id -> time of alert
   alertSpots: [],      // where recent alerts were given, to treat two reports of one trap as one
@@ -31,6 +34,8 @@ let map = null;
 let ui = null; // { banner(h, dist), clear(), beep(), speak(text) }
 let enabled = () => true;
 let osmEnabled = () => true;
+let typeEnabled = () => true;  // is this kind of trap wanted
+let lead = () => 'normal';     // how early: a key of LEAD
 let getLook = () => 'block';
 
 // Icon markup for the banner and sheets, in the look that is active.
@@ -62,6 +67,8 @@ export function setup(m, hooks) {
   ui = hooks.ui;
   enabled = hooks.enabled;
   osmEnabled = hooks.osmEnabled;
+  if (hooks.typeEnabled) typeEnabled = hooks.typeEnabled;
+  if (hooks.lead) lead = hooks.lead;
   if (hooks.look) getLook = hooks.look;
   map.on('click', 'wb-hazards', (e) => {
     const id = e.features[0].properties.id;
@@ -92,92 +99,77 @@ function cellsAround(lat, lon) {
   return [...out];
 }
 
-// ---------- Firebase reports ----------
-
-const subs = new Map();
-
-function fb() { return social.handles(); }
+// ---------- Community reports ----------
+// A report: { id, cell, type, lat, lon, dir, t, last, yes, no, mine }. Who reported it is never told to others.
 
 export function watch(here) {
-  const f = fb();
-  if (!f || !social.state.user || !here) return;
+  if (!social.state.profile || !here) return;
   const cells = cellsAround(here[1], here[0]);
   if (cells.join() === state.cells.join()) return;
+  for (const cell of state.cells) if (!cells.includes(cell)) { social.unlisten(`reports:${cell}`); dropCell(cell); }
   state.cells = cells;
-  for (const [cell, unsub] of subs) if (!cells.includes(cell)) { unsub(); subs.delete(cell); dropCell(cell); }
+  // Opened again after a lost connection, a cell is loaded again too.
   for (const cell of cells) {
-    if (subs.has(cell)) continue;
-    subs.set(cell, f.D.onValue(f.D.ref(f.db, `reports/${cell}`), (snap) => {
-      dropCell(cell);
-      const v = snap.val() || {};
-      for (const [id, r] of Object.entries(v)) state.reports.set(id, { id, cell, source: 'user', confirms: {}, gone: {}, ...r });
-      saveReports();
-      render();
-    }, (err) => console.warn('reports', err.message)));
+    social.listen(`reports:${cell}`, {
+      report: (r) => { state.reports.set(r.id, { mine: state.reports.get(r.id)?.mine, ...r, source: 'user' }); saveReports(); render(); },
+      gone: ({ id }) => { state.reports.delete(id); saveReports(); render(); },
+    }, () => load(cell));
   }
 }
 
+let toLoad = new Set(), loadTimer = 0;
+function load(cell) { // the cells of one move in one request
+  toLoad.add(cell);
+  clearTimeout(loadTimer);
+  loadTimer = setTimeout(async () => {
+    const cells = [...toLoad]; toLoad = new Set();
+    try {
+      const list = await social.rpc('reports_in', { p_cells: cells });
+      for (const c of cells) dropCell(c);
+      for (const r of list) state.reports.set(r.id, { ...r, source: 'user' });
+      saveReports(); render();
+    } catch (err) { console.warn('reports', err.message); }
+  }, 300);
+}
+
 export function stopWatching() {
-  for (const unsub of subs.values()) unsub();
-  subs.clear(); state.cells = []; state.reports.clear(); saveReports(); render();
+  if (!state.cells.length) return;
+  for (const cell of state.cells) social.unlisten(`reports:${cell}`);
+  state.cells = []; state.reports.clear(); saveReports(); render();
 }
 
 function dropCell(cell) {
   for (const [id, r] of state.reports) if (r.cell === cell) state.reports.delete(id);
 }
 
-function lastSeen(r) {
-  return Math.max(r.t, ...Object.values(r.confirms || {}));
-}
+const lastSeen = (r) => r.last || r.t;
 
 function isLive(r, now = Date.now()) {
   const ttl = TYPES[r.type]?.ttl || TYPES.police.ttl;
   if (now - lastSeen(r) > ttl) return false;
-  const yes = Object.keys(r.confirms || {}).length + 1; // the reporter counts as a yes
-  const no = Object.keys(r.gone || {}).length;
+  const yes = (r.yes || 0) + 1; // the reporter counts as a yes
+  const no = r.no || 0;
   // Hidden once more people say it's gone than confirm it (at least two to tie).
   return !(no > yes || (no >= 2 && no === yes));
 }
 
+function keep(r) { if (r) { state.reports.set(r.id, { mine: state.reports.get(r.id)?.mine, ...r, source: 'user' }); saveReports(); render(); } return r; }
+
 export async function report(type, here, course) {
-  const f = fb();
-  if (!f || !social.state.profile) throw new Error(tr('Sign in under Friends to report'));
+  if (!social.state.profile) throw new Error(tr('Sign in under Friends to report'));
   if (!here) throw new Error(tr('Your location is not known yet'));
-  const cell = geohash(here[1], here[0]);
-  const ref = f.D.push(f.D.ref(f.db, `reports/${cell}`));
-  await f.D.set(ref, {
-    type, lat: +here[1].toFixed(6), lon: +here[0].toFixed(6), t: f.D.serverTimestamp(), by: social.state.user.id,
-    ...(Number.isFinite(course) ? { dir: Math.round(course) } : {}),
-  });
-  cleanupOld(cell);
+  return keep(await social.rpc('report_add', { p_cell: geohash(here[1], here[0]), p_type: type, p_lat: +here[1].toFixed(6), p_lon: +here[0].toFixed(6), p_dir: Number.isFinite(course) ? Math.round(course) : null }));
 }
 
 export async function vote(h, stillThere) {
-  const f = fb();
-  if (!f || !social.state.user || h.source !== 'user') return;
-  const me = social.state.user.id;
-  const base = `reports/${h.cell}/${h.id}`;
-  await f.D.update(f.D.ref(f.db), {
-    [`${base}/confirms/${me}`]: stillThere ? f.D.serverTimestamp() : null,
-    [`${base}/gone/${me}`]: stillThere ? null : f.D.serverTimestamp(),
-  });
+  if (!social.state.profile || h.source !== 'user') return;
+  keep(await social.rpc('report_vote', { p_id: h.id, p_yes: stillThere }));
 }
 
 export async function remove(h) {
-  const f = fb();
-  if (!f || h.source !== 'user') return;
-  await f.D.remove(f.D.ref(f.db, `reports/${h.cell}/${h.id}`));
-}
-
-// Delete reports that expired long ago, so the database stays small.
-function cleanupOld(cell) {
-  const f = fb();
-  const cutoff = Date.now() - 6 * 3600e3;
-  for (const r of state.reports.values()) {
-    if (r.cell === cell && r.type !== 'camera' && lastSeen(r) < cutoff && r.t < cutoff) {
-      f.D.remove(f.D.ref(f.db, `reports/${cell}/${r.id}`)).catch(() => {});
-    }
-  }
+  if (h.source !== 'user') return;
+  await social.rpc('report_remove', { p_id: h.id });
+  state.reports.delete(h.id); saveReports(); render();
 }
 
 // ---------- Fixed cameras from OpenStreetMap (Overpass API) ----------
@@ -212,18 +204,81 @@ export function cameraDirection(v) {
   return s in POINTS ? POINTS[s] : null;
 }
 
+// What Overpass answered, as cameras and section control zones.
+//
+// The `direction` tag of a camera is the way the camera looks, which can be with or against the traffic it
+// checks, so it only tells the road's axis (`facing`). An enforcement relation names the point drivers come
+// from, which gives the direction of travel for certain (`dir`).
+export function parseCameras(elements) {
+  const coord = (m) => (Number.isFinite(m?.lon) && Number.isFinite(m?.lat) ? [m.lon, m.lat] : null);
+  const known = new Map(), sections = [];
+  for (const e of elements) {
+    if (e.type !== 'relation' || !e.tags) continue;
+    const nodes = (role) => (e.members || []).filter((m) => m.type === 'node' && m.role === role && coord(m));
+    const from = nodes('from')[0], to = nodes('to')[0];
+    if (e.tags.enforcement === 'average_speed') {
+      const line = (e.members || []).filter((m) => m.type === 'way' && m.role === 'section' && m.geometry?.length > 1).flatMap((m) => m.geometry);
+      const a = coord(from || line[0]), b = coord(to || line[line.length - 1]);
+      if (a && b && distance(a, b) > 200) sections.push({ id: `sec${e.id}`, from: a, to: b, limit: speedOf(e.tags.maxspeed) });
+      continue;
+    }
+    for (const d of nodes('device')) {
+      const a = coord(from), far = a && distance(a, coord(d)) > 15;
+      const old = known.get(d.ref) || { dirs: [], open: false };
+      if (far) old.dirs.push(Math.round(bearing(a, coord(d)))); else old.open = true;
+      known.set(d.ref, { ...old, at: coord(d), maxspeed: e.tags.maxspeed || old.maxspeed || null });
+    }
+  }
+  const cams = new Map();
+  for (const e of elements) {
+    if (e.type !== 'node' || cams.has(e.id)) continue;
+    const k = known.get(e.id);
+    cams.set(e.id, {
+      id: `osm${e.id}`, source: 'osm', type: 'camera', lat: e.lat, lon: e.lon,
+      maxspeed: e.tags?.maxspeed || k?.maxspeed || null,
+      // one certain direction only: a camera checked from both sides warns both ways
+      dir: k && !k.open && k.dirs.length === 1 ? k.dirs[0] : null,
+      facing: cameraDirection(e.tags?.direction ?? e.tags?.['camera:direction']),
+    });
+  }
+  for (const [ref, k] of known) if (!cams.has(ref)) cams.set(ref, { id: `osm${ref}`, source: 'osm', type: 'camera', lat: k.at[1], lon: k.at[0], maxspeed: k.maxspeed, dir: !k.open && k.dirs.length === 1 ? k.dirs[0] : null, facing: null });
+  return { cams: [...cams.values()], sections };
+}
+// '80', '50 mph' -> km/h
+export function speedOf(v) {
+  const m = /^\s*(\d+)\s*(mph)?/i.exec(v || '');
+  return m ? Math.round(Number(m[1]) * (m[2] ? 1.609344 : 1)) : null;
+}
+// Lists saved before relations were read kept the camera's view as if it were the direction of travel.
+function useCams(e, here) {
+  state.osm = e.v === 2 ? e.cams : e.cams.map((c) => ({ ...c, facing: c.dir ?? null, dir: null }));
+  state.sections = e.sections || [];
+  state.osmCenter = here;
+  render();
+}
+export const sections = () => state.sections;
+
+// Whether a trap concerns someone travelling along `course`.
+export function facesYou(h, course) {
+  if (course === null || course === undefined) return true;
+  const off = (d) => Math.abs(((d - course + 540) % 360) - 180);
+  if (h.dir != null) return off(h.dir) <= 60;
+  if (h.facing != null) { const d = off(h.facing); return d <= 55 || d >= 125; } // looks along the road, not across it
+  return true;
+}
+
 // Fixed cameras around `here` from OpenStreetMap. `force` (saving an area for offline use) skips the cache.
 export async function loadOsm(here, { force = false, radiusKm = 25 } = {}) {
   if (!here || osmLoading) return false;
   if (!force && !osmEnabled()) return false;
   if (!force && Date.now() - osmFailedAt < 60e3) { // offline or failing: use what is saved
-    if (!state.osm.length) { const c = cachedCams(here); if (c) { state.osm = c.cams; state.osmCenter = here; render(); } }
+    if (!state.osm.length) { const c = cachedCams(here); if (c) useCams(c, here); }
     return false;
   }
   if (!force && state.osmCenter && distance(state.osmCenter, here) < 8000) return true;
   if (!force) {
     const fresh = cachedCams(here, 7 * 24 * 3600e3);
-    if (fresh) { state.osm = fresh.cams; state.osmCenter = here; render(); return true; }
+    if (fresh && fresh.v === 2) { useCams(fresh, here); return true; }
   }
   osmLoading = true;
   try {
@@ -231,7 +286,7 @@ export async function loadOsm(here, { force = false, radiusKm = 25 } = {}) {
     const bbox = [here[1] - r, here[0] - r * 1.6, here[1] + r, here[0] + r * 1.6].map((x) => x.toFixed(4)).join(',');
     // Speed cameras are mapped three ways: highway=speed_camera, enforcement=maxspeed (also on
     // gantries and poles) and enforcement=average_speed (the ends of section control).
-    const query = `[out:json][timeout:25];(node["highway"="speed_camera"](${bbox});node["enforcement"="maxspeed"](${bbox});node["enforcement"="average_speed"](${bbox});node["device"="speed_camera"](${bbox}););out body;`;
+    const query = `[out:json][timeout:25];(node["highway"="speed_camera"](${bbox});node["enforcement"="maxspeed"](${bbox});node["enforcement"="average_speed"](${bbox});node["device"="speed_camera"](${bbox}););out body;rel["type"="enforcement"]["enforcement"~"^(maxspeed|average_speed)$"](${bbox});out body geom;`;
     let json = null, lastErr = null;
     for (const host of [CONFIG.overpass, ...(CONFIG.overpassFallback || [])]) {
       try {
@@ -241,21 +296,15 @@ export async function loadOsm(here, { force = false, radiusKm = 25 } = {}) {
       } catch (e) { lastErr = e; }
     }
     if (!json) throw lastErr || new Error(tr('Overpass unavailable'));
-    const seen = new Set();
-    const cams = json.elements.filter((e) => e.type === 'node' && !seen.has(e.id) && seen.add(e.id)).map((e) => ({
-      id: `osm${e.id}`, source: 'osm', type: 'camera', lat: e.lat, lon: e.lon,
-      maxspeed: e.tags?.maxspeed || null,
-      dir: cameraDirection(e.tags?.direction ?? e.tags?.['camera:direction']),
-    }));
-    state.osm = cams; state.osmCenter = here;
-    try { localStorage.setItem(`${OSM_PREFIX}${here[1].toFixed(2)},${here[0].toFixed(2)}`, JSON.stringify({ t: Date.now(), center: here, radiusKm, cams })); } catch { /* full */ }
-    render();
+    const found = { v: 2, ...parseCameras(json.elements) };
+    try { localStorage.setItem(`${OSM_PREFIX}${here[1].toFixed(2)},${here[0].toFixed(2)}`, JSON.stringify({ t: Date.now(), center: here, radiusKm, ...found })); } catch { /* full */ }
+    useCams(found, here);
     return true;
   } catch (err) {
     osmFailedAt = Date.now();
     console.warn('Speed cameras from OpenStreetMap unavailable:', err.message);
     const c = cachedCams(here); // fall back to the last list for this area
-    if (c && !state.osm.length) { state.osm = c.cams; state.osmCenter = here; render(); }
+    if (c && !state.osm.length) useCams(c, here);
     return false;
   } finally { osmLoading = false; }
 }
@@ -270,7 +319,9 @@ export function forgetSavedCameras() {
 function all() {
   const now = Date.now();
   const user = [...state.reports.values()].filter((r) => isLive(r, now));
-  return osmEnabled() ? [...user, ...state.osm] : user;
+  // The community report of the same trap may arrive after your party's: the report stays, because it can be voted on.
+  const party = [...state.shared.values()].filter((r) => isLive(r, now) && !user.some((u) => u.type === r.type && distance([u.lon, u.lat], [r.lon, r.lat]) < 100));
+  return [...user, ...party, ...(osmEnabled() ? state.osm : [])].filter((h) => typeEnabled(h.type));
 }
 
 export function restoreLayers() {
@@ -312,6 +363,27 @@ setInterval(render, 60000); // expire old reports on screen
 
 // ---------- Alerts while driving ----------
 
+// An alert from someone in your session. The same place told twice is kept once.
+export function receive(h, from = null) {
+  if (!h || !TYPES[h.type] || !Number.isFinite(h.lat) || !Number.isFinite(h.lon)) return false;
+  const at = [h.lon, h.lat];
+  // An expired one does not count: somebody may well be standing there again.
+  if ([...state.reports.values(), ...state.shared.values()].some((x) => isLive(x) && x.type === h.type && distance([x.lon, x.lat], at) < 100)) return false;
+  const id = `party:${h.type}:${h.lat.toFixed(4)},${h.lon.toFixed(4)}`;
+  state.shared.set(id, { id, type: h.type, lat: h.lat, lon: h.lon, dir: Number.isFinite(h.dir) ? h.dir : null, t: Date.now(), from, source: 'party' });
+  if (state.shared.size > 100) state.shared.delete(state.shared.keys().next().value);
+  render();
+  return true;
+}
+export function forgetShared() { state.shared.clear(); render(); }
+export function refresh() { render(); } // a setting changed
+
+// How far ahead a trap is announced: 250 m at 65 km/h or less, about 30 s ahead on faster roads, times your setting.
+export function warnDistance(speed, setting = 'normal') {
+  const base = speed !== null && speed <= 65 / 3.6 ? 250 : Math.max(500, Math.min(1500, (speed || 14) * 30));
+  return base * (LEAD[setting] || 1);
+}
+
 // Called on every position fix. `nav` is the active navigation (or null).
 export function check({ here, course, speed, nav }) {
   if (!enabled() || !here) return;
@@ -320,28 +392,25 @@ export function check({ here, course, speed, nav }) {
   const moving = speed !== null && speed > 4; // above ~15 km/h
   if (!moving && !nav) { if (state.active) { ui.clear(); state.active = null; } return; }
 
-  // 250 m ahead at 65 km/h or less; about 30 s ahead on faster roads.
-  const lookahead = speed !== null && speed <= 65 / 3.6 ? 250 : Math.max(500, Math.min(1500, (speed || 14) * 30));
+  const lookahead = warnDistance(speed, lead());
+  const onRoute = nav && nav.geometry && nav.progress && !nav.off;
   let best = null;
   for (const h of all()) {
     const p = [h.lon, h.lat];
-    const d = distance(here, p);
+    let d = distance(here, p);
     if (d > lookahead) continue;
     let ahead;
-    if (nav && nav.geometry) {
-      const me = nearestOnLine(nav.geometry, nav.cum, here);
+    if (onRoute) {
       const it = nearestOnLine(nav.geometry, nav.cum, p);
-      ahead = it.dist < 40 && it.along > me.along;
+      const road = it.along - nav.progress.along; // metres still to drive, round every bend
+      ahead = it.dist < 40 && road > 0 && road <= lookahead * 1.3;
+      if (ahead) d = Math.max(d, road);
     } else {
       if (course === null) continue;
       const diff = Math.abs(((bearing(here, p) - course + 540) % 360) - 180);
       ahead = diff < 40 || (d < 120 && diff < 80);
     }
-    // Fixed cameras with a known direction only count when you drive that way.
-    if (ahead && h.dir != null && course !== null) {
-      const dd = Math.abs(((h.dir - course + 540) % 360) - 180);
-      if (dd > 60) ahead = false;
-    }
+    if (ahead && !facesYou(h, course)) ahead = false; // it checks the other direction
     if (ahead && (!best || d < best.d)) best = { h, d };
   }
 
@@ -354,7 +423,7 @@ export function check({ here, course, speed, nav }) {
       state.alertSpots.push({ lon: h.lon, lat: h.lat, t: Date.now() });
       if (!twin) {
         ui.beep();
-        ui.speak(`${TYPES[h.type].label} ahead`, h.type);
+        ui.speak(`${TYPES[h.type].label} ahead`, h.type, h);
       }
     }
     state.active = h;

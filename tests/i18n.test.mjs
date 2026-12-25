@@ -10,6 +10,10 @@ import { VOICES } from '../js/neural/catalog.js';
 import { MODES, stepText } from '../js/routing.js';
 import { noteShort } from '../js/rally/phrases.js';
 
+globalThis.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
+const { QUICK, EVENTS, STATUS } = await import('../js/party/ui.js');
+const { TEXT } = await import('../js/social.js');
+
 const root = new URL('../', import.meta.url);
 const read = (f) => fs.readFileSync(new URL(f, root), 'utf8');
 const need = new Map(); // text -> where
@@ -32,6 +36,14 @@ for (const m of read('js/hazards.js').matchAll(/label: '([^']+)'/g)) add(m[1], '
 for (const x of Object.values(MODES)) add(x.label, 'routing');
 for (const g of LOOK_GROUPS) { add(g.title, 'themes'); for (const id of g.looks) add(LOOKS[id].blurb, 'themes'); }
 for (const v of VOICES) add(v.note, 'voices');
+for (const x of Object.values(QUICK)) add(x[1], 'quick messages');
+for (const x of [...Object.values(EVENTS), ...Object.values(STATUS), ...Object.values(TEXT)]) add(x, 'party');
+// tr({ a: 'x', b: 'y' }[key]) and the sign-in errors
+for (const f of ['js/party/ui.js', 'js/social.js']) {
+  for (const m of read(f).matchAll(/\btr\(\{([^}]*)\}\[/g)) for (const x of m[1].matchAll(/: '([^']+)'/g)) add(x[1], f);
+  for (const m of read(f).matchAll(/\btr\([^()'"]*(?:\([^()]*\)[^()'"]*)*\? (?:\([^?]*\? )?'([^']+)' : '([^']+)'/g)) { add(m[1], f); add(m[2], f); }
+}
+for (const m of (/const map = \{([\s\S]*?)\n  \};/.exec(read('js/social.js'))[1]).matchAll(/: '([^']+)'/g)) add(m[1], 'social.js');
 const missing = [...need].filter(([s]) => !Object.hasOwn(DE, s));
 assert.deepEqual(missing, [], 'texts without a German version');
 const holes = (s) => [...s.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort().join();

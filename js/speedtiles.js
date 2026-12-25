@@ -4,11 +4,16 @@
 // The index is cut into web-mercator tiles at zoom 12 (about 10 x 7 km in central Europe), one
 // JSON file each at <base>/12/<x>/<y>.json:
 //
-//   { "v": 2, "c": "AT", "w": [ [src, cls, fwd, bwd, x0, y0, dx1, dy1, dx2, dy2, ...], ... ] }
+//   { "v": 3, "c": "AT", "s": ["gip"], "w": [ [src, cls, fwd, bwd, x0, y0, dx1, dy1, dx2, dy2, ...], ... ] }
 //
 // - c: the country most of the tile's roads are in (for legal defaults when offline).
-// - src: 0 = OpenStreetMap, 1 = GIP (Austrian authorities' road graph).
-// - cls: index into CLASSES (the OSM highway class; GIP links use 'road').
+// - s: the official sources in this tile, ids of js/limitsources.js (before version 3 always GIP).
+// - src: 0 = OpenStreetMap, 1 = the first source in s, 2 = the second, ...
+//
+// The files are gzipped (<y>.json.gz) when index.json says "gz": true. GitHub Pages limits a site to
+// 1 GB as stored, and this makes them about four times smaller.
+//
+// - cls: index into CLASSES (the OSM highway class; official lines use 'road').
 // - fwd / bwd: limit in km/h along / against the drawn direction; 0 = not tagged, -1 = no limit
 //   (maxspeed=none), -2 = tagged with something that is not a number (signals, variable), or an
 //   averaged GIP value (see averagedGipLimit).
@@ -17,13 +22,13 @@
 //   margin, so a position near a tile's edge still finds its road in that one tile.
 
 export const Z = 12;
-export const VERSION = 2; // 2: GIP limits are exact, not averaged along a link (see averagedGipLimit)
+export const VERSION = 3; // 2: GIP limits are exact, not averaged along a link (see averagedGipLimit); 3: any official source, see s
 export const Q = 1e5;
 export const MARGIN = 0.0006; // degrees (about 45-65 m) of road kept beyond each tile edge
 
 export const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
   'living_street', 'road', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'];
-export const SRC_OSM = 0, SRC_GIP = 1;
+export const SRC_OSM = 0;
 
 // A GIP limit as recorded in GIP's "Max Speed" layer: 10 to 130 in steps of 5, else 0 (unknown). The
 // layer has a few typos (320, 4), and its 5 (walking pace) is a 30 or 50 street in OpenStreetMap
@@ -70,7 +75,7 @@ export function encodeLine(src, cls, fwd, bwd, pts, x, y) {
   return out;
 }
 
-// Decodes a tile into lines { src, cls, fwd, bwd, pts }.
+// Decodes a tile into lines { src, official, cls, fwd, bwd, pts }; official: the source's id, null for OpenStreetMap.
 export function decodeTile(json, x, y) {
   const [w, , , n] = tileBounds(x, y);
   const lines = [];
@@ -81,8 +86,9 @@ export function decodeTile(json, x, y) {
       qx += a[i]; qy += a[i + 1];
       pts.push([w + qx / Q, n - qy / Q]);
     }
-    const lim = a[0] === SRC_GIP && !(json.v >= 2) ? averagedGipLimit : (v) => v;
-    if (pts.length > 1) lines.push({ src: a[0], cls: CLASSES[a[1]] || 'road', fwd: lim(a[2]), bwd: lim(a[3]), pts });
+    const official = a[0] === SRC_OSM ? null : ((json.s || ['gip'])[a[0] - 1] || 'gip');
+    const lim = official && !(json.v >= 2) ? averagedGipLimit : (v) => v;
+    if (pts.length > 1) lines.push({ src: a[0], official, cls: CLASSES[a[1]] || 'road', fwd: lim(a[2]), bwd: lim(a[3]), pts });
   }
   return lines;
 }
@@ -96,5 +102,5 @@ export function toWay(line, id) {
     if (line.fwd) tags['maxspeed:forward'] = v(line.fwd);
     if (line.bwd) tags['maxspeed:backward'] = v(line.bwd);
   }
-  return { id, tags, pts: line.pts, src: line.src };
+  return { id, tags, pts: line.pts, src: line.src, official: line.official || null };
 }

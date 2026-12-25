@@ -51,5 +51,34 @@ assert.equal(beeps, 2);
 beeps = 0; skew += 10 * 60e3;
 step(-1500, 100); step(1200, 100); assert.equal(beeps, 0);
 step(800, 100); assert.equal(beeps, 1);
+
+// ---- relations: direction of travel, section control ----
+const P = (m) => ({ lat, lon: camLon + m / k });
+const parsed = hz.parseCameras([
+  { type: 'node', id: 1, ...P(0), tags: { highway: 'speed_camera', direction: '270' } },
+  { type: 'node', id: 2, ...P(500), tags: { highway: 'speed_camera', direction: '0' } },
+  { type: 'relation', id: 9, tags: { type: 'enforcement', enforcement: 'maxspeed', maxspeed: '70' }, members: [{ type: 'node', ref: 1, role: 'device', ...P(0) }, { type: 'node', ref: 5, role: 'from', ...P(-200) }] },
+  { type: 'relation', id: 10, tags: { type: 'enforcement', enforcement: 'average_speed', maxspeed: '50 mph' }, members: [{ type: 'node', ref: 6, role: 'from', ...P(1000) }, { type: 'node', ref: 7, role: 'to', ...P(4000) }] },
+  { type: 'relation', id: 11, tags: { type: 'enforcement', enforcement: 'maxspeed' }, members: [{ type: 'node', ref: 8, role: 'device', ...P(9000) }] },
+]);
+assert.equal(parsed.cams.length, 3);
+const [one, two] = parsed.cams;
+assert.equal(one.dir, 90, 'checked coming from the west'); assert.equal(one.maxspeed, '70');
+assert.equal(hz.facesYou(one, 90), true, 'it looks at you, and it is for you');
+assert.equal(hz.facesYou(one, 270), false, 'the other direction stays quiet');
+assert.equal(two.dir, null); assert.equal(hz.facesYou(two, 180), true); assert.equal(hz.facesYou(two, 5), true); assert.equal(hz.facesYou(two, 90), false, 'looks across your road');
+assert.deepEqual(parsed.sections.map((x) => [x.id, x.limit]), [['sec10', 80]]);
+assert.equal(hz.speedOf('70'), 70); assert.equal(hz.speedOf('signals'), null);
+
+// ---- alerts from the party, warning distance ----
+const n0 = hz.count();
+assert.equal(hz.receive({ type: 'police', lat: 47, lon: 15 }, 'Kim'), true);
+assert.equal(hz.receive({ type: 'police', lat: 47.0002, lon: 15 }, 'Lee'), false, 'the same one again');
+assert.equal(hz.receive({ type: 'dragon', lat: 47, lon: 15 }), false);
+assert.equal(hz.receive({ type: 'police', lat: NaN, lon: 15 }), false);
+assert.equal(hz.count(), n0 + 1);
+skew += 3 * 3600e3; assert.equal(hz.receive({ type: 'police', lat: 47, lon: 15 }), true, 'three hours later it is news again'); skew -= 3 * 3600e3;
+hz.forgetShared(); assert.equal(hz.count(), n0);
+assert.equal(hz.warnDistance(50 / 3.6), 250); assert.ok(hz.warnDistance(50 / 3.6, 'early') > 400); assert.ok(hz.warnDistance(130 / 3.6, 'late') < 700);
 console.log('hazard tests passed');
 process.exit(0);

@@ -3,6 +3,9 @@
 // (each art pixel becomes a whole block of screen pixels, never blurred).
 
 import { SMOOTH, paintSmooth, wordFor } from './smoothart.js';
+import { FACADES, isGroundFloor, paintFacade } from './facades.js';
+import { GROUND_CSS, isGround, paintGround } from './groundart.js';
+import { VOXEL, voxelFacade } from './voxelart.js';
 
 // Matches the map's render resolution, which app.js caps at 2x.
 const DPR = () => Math.max(1, Math.min(2, Math.round(window.devicePixelRatio || 1)));
@@ -732,7 +735,7 @@ const TEXTURE_KINDS = {
   weststore: 'wstore', weststoreb: 'wstore', westbarn: 'wbarn', westbrick: 'wbrick', westfront: 'wfront', westchim: 'wchim',
   westshingle: 'wshingle', westedge: 'wedge', westflat: 'wflat', westtin: 'wtin',
   westadobe: 'wadobe', westsaloon: 'wsaloon', westhotel: 'whotel', westgeneral: 'wgeneral', westbank: 'wbank', westjail: 'wjail', westcourt: 'wcourt',
-  westbarnb: 'wbarn', westfrontb: 'wfront', westfrontc: 'wfront', westfrontd: 'wfront', weststorec: 'wstore',
+  westbarnb: 'wbarn', westfrontb: 'wfront', westfrontc: 'wfront', westfrontd: 'wfront', westfrontp: 'wfront', westfrontbp: 'wfront', westfrontcp: 'wfront', westfrontdp: 'wfront', weststorec: 'wstore',
   neonplank: 'wallneon', neonbrick: 'wallneon', neonstone: 'wallneon', neonhall: 'wallneon', neonquartz: 'wallneon',
   kartfront: 'kcot', kartfrontb: 'kcotb', kartfrontc: 'kitem', kartfrontd: 'kgarage', kartfronte: 'kcot', kartfrontf: 'kcotb',
   kartcastle: 'kcastle', kartcastleb: 'kcastle', kartstand: 'kstand', kartglass: 'kglass',
@@ -741,6 +744,8 @@ const TEXTURE_KINDS = {
   legobrick: 'lwall', legobrickb: 'lwall', legobrickc: 'lwall', legohall: 'lwall',
   legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall',
   legoplate: 'lmosaic', legoplatep: 'lmosaicp',
+  legoshop: 'lshop', legoshopb: 'lshop', legoshopc: 'lshop',
+  studres: 'lstud', studind: 'lstud', studcom: 'lstud', studhos: 'lstud', studsch: 'lstud', studcem: 'lstud', studpitch: 'lstud', studaero: 'lstud', studsand: 'lstud',
   studbg: 'lstud', studwater: 'lstud', studpark: 'lstud', studwood: 'lstud', studgrass: 'lstud',
 };
 // Window glass by texture: lit amber (ruins), dusty (old town). Default is day/night glass.
@@ -754,7 +759,7 @@ const TEXTURE_OPTS = {
 // Texture size in texels (width, height) by painter; everything else is 16 x 16.
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
-  wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lmosaic: [64, 64], lmosaicp: [64, 64],
+  wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lshop: [64, 16], lmosaic: [64, 64], lmosaicp: [64, 64],
   gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], wadobe: [30, 16], wsaloon: [34, 16], whotel: [34, 16], wgeneral: [30, 16], wbank: [30, 16], wjail: [30, 16], wcourt: [34, 16], wtin: [16, 16], kartwall: [20, 16], kcot: [24, 16], kcotb: [24, 16], kitem: [28, 16], kgarage: [28, 16], kcastle: [24, 16], kstand: [28, 16], kglass: [24, 16],
 };
 
@@ -770,16 +775,33 @@ const KIND_SIZE = {
 export const TEXTURE_LEVELS = [19];
 const GRID_KINDS = new Set(['lstud', 'lmosaic', 'lmosaicp']);
 const PAINT_CSS = 4;
+// Painted fronts whose 16 texels are one 4 m storey.
+const STOREY_KINDS = new Set(['wstore', 'wfront', 'wbarn', 'wadobe', 'wsaloon', 'whotel', 'wgeneral', 'wbank', 'wjail', 'wcourt', 'wlog', 'wclap', 'wbrick', 'kcot', 'kcotb', 'kitem', 'kgarage', 'kcastle', 'kstand', 'kglass', 'lwall', 'lshop']);
+
+export const hasTexture = (name) => !!(FACADES[name] || VOXEL[name] || TEXTURE_KINDS[name]);
 
 // level 0: a texel is 2 CSS px on screen, drawn 1:1 (ground patterns).
 // level 19: the fixed ground size above, painted PAINT_CSS per texel.
 export function makeTexture(name, baseHex, level = 0) {
+  const seeded = mulberry32([...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7) + parseInt(baseHex.slice(1), 16) % 997);
+  const base = hex(baseHex), isNight = Math.max(...base) < 120;
+  if (isGround(name)) { // lawns, water, paving (groundart.js)
+    const W = GROUND_CSS * DPR();
+    return { image: { width: W, height: W, data: paintGround(name, base, W, seeded) }, pixelRatio: DPR() };
+  }
+  // Facades: 64 texels are 16 m of wall, one texel is 2 CSS px at zoom 19.
+  if (FACADES[name] || VOXEL[name]) {
+    // 20 pixels a metre whatever the screen: finer only costs samples when the map filters it far away.
+    const W = VOXEL[name] ? 256 : 320, H = W / (isGroundFloor(name) || VOXEL[name]?.g ? 4 : 2);
+    const data = VOXEL[name] ? voxelFacade(name, W, H, seeded, isNight) : paintFacade(name, base, W, H, seeded, isNight);
+    return { image: { width: W, height: H, data }, pixelRatio: W / 128 };
+  }
   const kind = TEXTURE_KINDS[name] || 'noise';
   const [NW, NH] = KIND_SIZE[kind] || [16, 16];
   const dpr = DPR();
-  const baseCss = GRID_KINDS.has(kind) ? 2 : 1;
+  const baseCss = GRID_KINDS.has(kind) || STOREY_KINDS.has(kind) ? 2 : 1;
   const shownCss = level ? baseCss : 2; // how big a texel is drawn on screen (at zoom 19 for level 19)
-  const texelCss = level ? PAINT_CSS : 2; // how finely it is painted
+  const texelCss = level ? (STOREY_KINDS.has(kind) ? 5 : PAINT_CSS * dpr) / dpr : 2; // how finely it is painted
   const rand = mulberry32(name.length * 7919 + baseHex.charCodeAt(2) * 31 + baseHex.charCodeAt(4));
   const W = Math.max(1, Math.round(NW * texelCss * dpr));
   const H = Math.max(1, Math.round(NH * texelCss * dpr));

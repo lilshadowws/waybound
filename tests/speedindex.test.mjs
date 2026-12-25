@@ -66,22 +66,27 @@ fs.writeFileSync(path.join(tmp, 'at-states.geojsonseq'), [
   poly({ boundary: 'administrative', admin_level: '4', name: 'Bayern', 'ISO3166-2': 'DE-BY' }, [box(lon, lat, 0.5)]), // another country's: ignored
   poly({ boundary: 'administrative', admin_level: '6', name: 'Bezirk', 'ISO3166-2': 'AT-9-1' }, [box(lon, lat, 0.01)]),
 ].join('\n'));
+// Another official source, as official.mjs writes it
+fs.writeFileSync(path.join(tmp, 'nl.jsonl.gz'), zlib.gzipSync(JSON.stringify([80, 60, [[lon, lat + 0.006], [lon + 0.002, lat + 0.006]]]) + '\n'));
 const out = path.join(tmp, 'out');
-execFileSync(process.execPath, [path.join(root, 'tools/speed-index/build.mjs'), '--osm', `AT=${path.join(tmp, 'at.geojsonseq.gz')}`, '--osm', `DE=${path.join(tmp, 'de.geojsonseq')}`, '--gip', path.join(tmp, 'gip.geojsonseq'), '--regions', `AT=${path.join(tmp, 'at-states.geojsonseq')}`, '--out', out], { stdio: 'pipe' });
+execFileSync(process.execPath, [path.join(root, 'tools/speed-index/build.mjs'), '--osm', `AT=${path.join(tmp, 'at.geojsonseq.gz')}`, '--osm', `DE=${path.join(tmp, 'de.geojsonseq')}`, '--gip', path.join(tmp, 'gip.geojsonseq'), '--official', `nl=${path.join(tmp, 'nl.jsonl.gz')}`, '--regions', `AT=${path.join(tmp, 'at-states.geojsonseq')}`, '--out', out], { stdio: 'pipe' });
 const manifest = JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8'));
 assert.equal(manifest.z, Z); assert.deepEqual(manifest.osm, ['AT', 'DE']); assert.equal(manifest.gip, true);
 assert.ok(manifest.tiles >= 3, 'the long road spans several tiles');
 // States: Wien is the one tile around the city, Niederösterreich also has the tiles of the long road
-assert.deepEqual(manifest.regions.map((r) => r.id), ['AT-3', 'AT-9']);
+assert.deepEqual(manifest.regions.map((r) => r.id), ['AT-3', 'AT-9', 'nl']);
+assert.deepEqual(manifest.official, ['gip', 'nl']);
 const wien = JSON.parse(fs.readFileSync(path.join(out, 'regions', 'AT-9.json'), 'utf8'));
 assert.deepEqual(wien, [[x, y]]);
 const noe = manifest.regions.find((r) => r.id === 'AT-3');
 assert.equal(noe.tiles, manifest.tiles);
 assert.ok(manifest.regions.find((r) => r.id === 'AT-9').bytes > 0);
-const tile = JSON.parse(fs.readFileSync(path.join(out, String(Z), `${x}/${y}.json`), 'utf8'));
+const tile = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(out, String(Z), `${x}/${y}.json.gz`))));
 assert.equal(tile.c, 'AT');
 const lines = decodeTile(tile, x, y);
-const osm = lines.filter((l) => l.src === 0), gipLines = lines.filter((l) => l.src === 1);
+const osm = lines.filter((l) => l.src === 0), gipLines = lines.filter((l) => l.official === 'gip');
+assert.deepEqual(tile.s, ['gip', 'nl']);
+assert.deepEqual(lines.filter((l) => l.official === 'nl').map((l) => [l.fwd, l.bwd]), [[80, 60]]);
 assert.equal(osm.filter((l) => l.cls === 'primary').length, 1, 'border duplicate kept once');
 assert.equal(osm.find((l) => l.cls === 'primary').fwd, 50, 'the first extract wins');
 assert.equal(osm.find((l) => l.cls === 'motorway').fwd, -1);
@@ -102,8 +107,7 @@ globalThis.fetch = async (url) => {
   if (url.includes('overpass') || url.includes('interpreter')) throw new Error('offline');
   const file = path.join(out, url.replace(/^.*speed-index\//, ''));
   if (!fs.existsSync(file)) return { ok: false, status: 404 };
-  const body = fs.readFileSync(file, 'utf8');
-  return { ok: true, status: 200, json: async () => JSON.parse(body), clone() { return this; } };
+  return new Response(fs.readFileSync(file));
 };
 const { CONFIG } = await import('../js/config.js');
 CONFIG.speedIndex = 'https://example.test/speed-index/';
@@ -132,20 +136,18 @@ const mkCache = (name) => {
   if (!cachesStore.has(name)) cachesStore.set(name, new Map());
   const m = cachesStore.get(name);
   return {
-    put: async (u, r) => { m.set(String(u), typeof r.text === 'function' ? await r.text() : r.body); },
-    match: async (u) => (m.has(String(u)) ? { json: async () => JSON.parse(m.get(String(u))) } : undefined),
+    put: async (u, r) => { m.set(String(u), await r.arrayBuffer()); },
+    match: async (u) => (m.has(String(u)) ? new Response(m.get(String(u))) : undefined),
     delete: async (u) => m.delete(String(u)), keys: async () => [...m.keys()],
   };
 };
 globalThis.caches = {
   open: async (n) => mkCache(n),
   delete: async (n) => cachesStore.delete(n),
-  match: async (u) => { for (const m of cachesStore.values()) if (m.has(String(u))) { const b = m.get(String(u)); return { json: async () => JSON.parse(b) }; } return undefined; },
+  match: async (u) => { for (const m of cachesStore.values()) if (m.has(String(u))) return new Response(m.get(String(u))); return undefined; },
 };
-const realFetch = globalThis.fetch;
-globalThis.fetch = async (url, opts) => { const r = await realFetch(url, opts); if (r.ok) { const body = JSON.stringify(await r.json()); return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body, clone() { return this; } }; } return r; };
 idx._reset(undefined);
-assert.deepEqual((await idx.regions()).map((r) => r.id), ['AT-3', 'AT-9']);
+assert.deepEqual((await idx.regions()).map((r) => r.id), ['AT-3', 'AT-9', 'nl']);
 let progress = 0;
 await idx.saveRegion('AT-9', (d) => { progress = d; });
 await idx.saveRegion('AT-3');
@@ -159,6 +161,17 @@ assert.ok(regCache.has(idx.tileUrl(x, y)), 'still needed by Niederösterreich');
 await idx.removeRegion('AT-3');
 assert.ok(!cachesStore.has(idx.REGION_CACHE), 'nothing left saved');
 await assert.rejects(idx.saveRegion('XX-1'));
+// Offline, a saved state answers from the phone; also one saved before the tiles were gzipped
+await idx.saveRegion('nl');
+const online = globalThis.fetch;
+globalThis.fetch = async () => { throw new Error('offline'); };
+const asked = async (m) => { idx._reset(m); idx.ensure([lon, lat]); await wait(); idx.ensure([lon, lat]); await wait(); return idx.nearby([lon, lat]); };
+assert.equal((await asked(undefined)).official.filter((l) => l.official === 'nl').length, 1);
+const saved3 = cachesStore.get(idx.REGION_CACHE), gzName = idx.tileUrl(x, y);
+saved3.set(gzName.slice(0, -3), zlib.gunzipSync(Buffer.from(saved3.get(gzName)))); saved3.delete(gzName); cachesStore.delete(idx.CACHE);
+assert.equal((await asked(manifest)).official.filter((l) => l.official === 'nl').length, 1);
+globalThis.fetch = online;
+await idx.removeRegion('nl');
 // A newer index marks a saved state as outdated
 await idx.saveRegion('AT-9');
 idx._reset({ ...idx.info() ?? manifest, built: '2099-01-01' });

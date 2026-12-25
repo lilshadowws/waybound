@@ -18,44 +18,55 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/party.css">
+  <link rel="stylesheet" href="css/nav.css">
 </head>
 <body>
   <div id="map" aria-label="Map"></div>
 
-  <header id="topbar" class="topbar">
-    <form id="search-form" class="searchbox panel" role="search" autocomplete="off">
-      <span class="search-icon" aria-hidden="true">⌕</span>
-      <input id="q" type="search" placeholder="Search places and addresses" aria-label="Search places" enterkeyhint="search">
-      <button id="q-clear" type="button" class="icon-btn hidden" aria-label="Clear search">✕</button>
-    </form>
-    <ul id="results" class="results panel hidden" role="listbox"></ul>
-  </header>
+  <!-- Everything at the top is one column, so the search bar, turn banner, pace notes and party bar never overlap. -->
+  <div id="top-stack" class="top-stack">
+    <header id="topbar" class="topbar">
+      <form id="search-form" class="searchbox panel" role="search" autocomplete="off">
+        <button id="q-back" type="button" class="icon-btn" aria-label="Close search" data-icon="search"></button>
+        <input id="q" type="search" placeholder="Search places and addresses" aria-label="Search places" enterkeyhint="search">
+        <button id="q-clear" type="button" class="icon-btn hidden" aria-label="Clear search" data-icon="close"></button>
+        <button id="btn-settings" type="button" class="icon-btn" title="Settings" aria-label="Settings" data-icon="settings"></button>
+      </form>
+      <ul id="results" class="results panel hidden"></ul>
+    </header>
+    <div id="quick" class="quick" aria-label="Quick search"></div>
+
+    <section id="nav-banner" class="nav-banner panel hidden" aria-live="polite">
+      <div class="nav-main">
+        <div id="nav-arrow" class="nav-arrow"></div>
+        <div class="nav-text">
+          <div id="nav-dist" class="nav-dist"></div>
+          <div id="nav-instr" class="nav-instr"></div>
+        </div>
+      </div>
+      <div id="nav-lanes" class="nav-lanes hidden" aria-hidden="true"></div>
+      <div id="nav-then" class="nav-then hidden"></div>
+    </section>
+    <div id="pace-strip" class="pace-strip hidden" aria-live="off"></div>
+    <div id="party-slot" class="party-slot"></div>
+  </div>
 
   <nav class="fabs" aria-label="Map controls">
-    <button id="btn-settings" class="fab" title="Settings" aria-label="Settings">
-      <span class="fab-icon">⚙</span><span class="fab-label" data-tr="Settings|button">Settings</span>
-    </button>
-    <button id="btn-look" class="fab" title="Map style" aria-label="Map style" aria-haspopup="menu" aria-expanded="false">
-      <span class="fab-icon">▦</span><span class="fab-label">Block</span>
-    </button>
-    <div id="look-menu" class="look-menu panel hidden" role="menu" aria-label="Map style"></div>
-    <button id="btn-theme" class="fab" title="Day / night theme" aria-label="Day or night theme">
-      <span class="fab-icon">◐</span><span class="fab-label">Auto</span>
-    </button>
+    <button id="btn-look" class="fab look" title="Map style" aria-label="Map style"><img id="look-thumb" alt=""><span class="fab-label sr">Block</span></button>
+    <button id="btn-theme" class="fab" title="Day / night theme" aria-label="Day or night theme"><span class="fab-icon"></span></button>
     <button id="btn-friends" class="fab" title="Friends and parties" aria-label="Friends and parties">
-      <span class="fab-icon">👥</span><span class="fab-label">Friends</span><span id="friends-badge" class="badge hidden"></span>
+      <span class="fab-icon" data-icon="friends"></span><span id="friends-badge" class="badge hidden"></span>
     </button>
+    <button id="nav-voice" class="fab" aria-label="Voice guidance"></button>
   </nav>
 
-  <button id="btn-report" class="fab report" title="Report a speed trap" aria-label="Report a speed trap">
-    <span class="fab-icon">⚠</span><span class="fab-label">Report</span>
-  </button>
+  <div class="corner">
+    <button id="btn-report" class="fab report" title="Report a speed trap" aria-label="Report a speed trap"><span class="fab-icon" data-icon="report"></span></button>
+    <button id="btn-locate" class="fab locate" title="Show my location" aria-label="Show my location"><span class="fab-icon" data-icon="locate"></span></button>
+  </div>
 
   <div id="hz-banner" class="hz-banner panel hidden" role="alert"></div>
-
-  <button id="btn-locate" class="fab locate" title="Show my location" aria-label="Show my location">
-    <span class="fab-icon">➤</span>
-  </button>
 
   <div id="limit" class="limit hidden" aria-label="Speed limit meter"><span id="limit-src" class="limit-src"></span><span id="limit-num" class="limit-num"></span><canvas id="limit-bar" class="limit-bar"></canvas></div>
 
@@ -63,32 +74,22 @@
     <b id="speed-val">--</b><span id="speed-unit">km/h</span>
   </div>
 
-  <section id="nav-banner" class="nav-banner panel hidden" aria-live="polite">
-    <div id="nav-arrow" class="nav-arrow">↑</div>
-    <div class="nav-text">
-      <div id="nav-dist" class="nav-dist"></div>
-      <div id="nav-instr" class="nav-instr"></div>
-    </div>
-  </section>
-
-  <div id="pace-strip" class="pace-strip hidden" aria-live="off"></div>
-
   <section id="nav-steps" class="nav-steps panel hidden" aria-live="off"></section>
 
   <section id="nav-footer" class="nav-footer panel hidden">
+    <button id="nav-more" class="icon-btn nav-more" aria-label="Show the next steps" aria-expanded="false" data-icon="up"></button>
     <div class="nav-stats">
-      <div><b id="nav-eta">--:--</b><small>arrival</small></div>
-      <div><b id="nav-left">--</b><small>left</small></div>
+      <div class="nav-arr"><b id="nav-eta">--:--</b><small>arrival</small></div>
       <div><b id="nav-time">--</b><small>time</small></div>
+      <div><b id="nav-left">--</b><small>left</small></div>
     </div>
-    <button id="nav-more" class="btn nav-more" aria-label="Show the next steps" aria-expanded="false">▲</button>
-    <button id="nav-rally" class="btn nav-rally hidden" aria-label="Rally pace notes" aria-pressed="false" title="Rally pace notes">🏁</button>
-    <button id="nav-voice" class="btn" aria-label="Voice guidance">🔊</button>
+    <button id="nav-rally" class="icon-btn nav-rally hidden" aria-label="Rally pace notes" aria-pressed="false" title="Rally pace notes" data-icon="rally"></button>
     <button data-safe id="nav-end" class="btn danger">End</button>
   </section>
 
   <section id="sheet" class="sheet panel hidden" aria-live="polite">
-    <button id="sheet-close" class="icon-btn sheet-close" aria-label="Close">✕</button>
+    <button id="sheet-grip" class="sheet-grip" type="button" aria-label="Make the panel bigger or smaller"><i></i></button>
+    <button id="sheet-close" class="icon-btn sheet-close" aria-label="Close" data-icon="close"></button>
     <div id="sheet-body"></div>
   </section>
 

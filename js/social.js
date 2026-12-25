@@ -1,368 +1,138 @@
-// Friends, live locations and parties on Firebase (Google sign-in + Realtime Database).
-// Loaded only when a Firebase config is present (js/config.js or pasted in the app).
-//
-// Database layout (privacy rules in firebase/database.rules.json):
-//   users/{uid}               { username, color }
-//   usernames/{lowercase}     uid
-//   friendRequests/{to}/{from}, outgoing/{from}/{to}   timestamp
-//   friends/{uid}/{other}     true
-//   locations/{uid}           { lat, lon, heading, speed, accuracy, t }
-//   memberOf/{uid}            party code
-//   parties/{code}            { name, owner, created, dest: { name, lat, lon }, members: { uid: true } }
+// Sign-in, friends and parties for the app, on one shared Supabase project (address in js/config.js).
+// The work is done in js/party/core.js; this file makes its one instance, signs people in, listens to the
+// phone (online, background) and turns the server's error codes into sentences.
 import { tr } from './i18n.js';
 import { CONFIG } from './config.js';
+import { createCore, PartyError } from './party/core.js';
 
-const listeners = new Set();
-export const state = {
-  ready: false,
-  user: null,        // { id, email, name }
-  needsUsername: false,
-  profile: null,     // { id, username, color }
-  friends: [],
-  incoming: [],
-  outgoing: [],
-  locations: new Map(), // uid -> { lat, lon, heading, speed, updated_at }
-  party: null,       // { id, code, name, owner, dest_name, dest_lat, dest_lon }
-  members: [],
-  friendParties: [],
-  sharing: localStorage.getItem('wb.share') !== 'off',
-};
+const cfg = CONFIG.supabase;
+let sb = null, core = null, opening = null;
+const waiting = []; // what was asked of the core before it was there
+const blank = { ready: false, user: null, needsUsername: false, profile: null, friends: [], incoming: [], outgoing: [], friendParties: [], locations: new Map(), party: null, members: [], messages: [], unread: 0, link: 'off', sharing: true, shareFriends: true, shareParty: true };
+export let state = blank;
 
-let fb = null; // { app, auth, db, A (auth module), D (database module) }
-const profileCache = new Map();
-const subs = new Map(); // key -> unsubscribe
-const friendParty = new Map(); // friend uid -> code
-const partyCache = new Map(); // code -> party
-let friendIds = new Set();
+export const configured = () => Boolean(cfg.url && cfg.key);
+const AUTH_KEY = 'wb.auth';
+const signedInBefore = () => { try { return !!localStorage.getItem(AUTH_KEY); } catch { return false; } };
+const cameBack = () => /[?&#](code|error_description|access_token)=/.test(location.search + location.hash);
 
-export function configured() {
-  const c = CONFIG.firebase;
-  return Boolean(c && c.apiKey && c.databaseURL);
+// The library (60 kB) is only loaded for people who are signed in or about to.
+function open() {
+  return (opening ||= import('../vendor/supabase/supabase.js').then(({ createClient }) => {
+    sb = createClient(cfg.url, cfg.key, {
+      auth: { flowType: 'pkce', storageKey: AUTH_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      realtime: { heartbeatIntervalMs: 15000 },
+    });
+    core = createCore({ sb, storage: localStorage });
+    state = core.state;
+    for (const [fn, ...args] of waiting.splice(0)) core[fn](...args);
+    // Not inside the callback itself: the library waits for it before it answers anything else.
+    sb.auth.onAuthStateChange((ev, session) => setTimeout(() => {
+      if (session) core.start(session.user);
+      else { core.stop(); state.ready = true; ping(); }
+    }, 0));
+  }).catch((err) => { opening = null; throw err; }));
 }
-
-let emitQueued = false;
-function emit() {
-  if (emitQueued) return;
-  emitQueued = true;
-  queueMicrotask(() => { emitQueued = false; listeners.forEach((fn) => fn(state)); });
-}
-export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-export function handles() { return fb; }
-export function profileOf(id) { return profileCache.get(id) || null; }
-
-function listen(key, path, cb) {
-  if (subs.has(key)) return;
-  const unsub = fb.D.onValue(fb.D.ref(fb.db, path), (snap) => cb(snap.val()), (err) => console.warn(path, err.message));
-  subs.set(key, unsub);
-}
-function unlisten(key) { const u = subs.get(key); if (u) { u(); subs.delete(key); } }
-function unlistenPrefix(prefix) { for (const k of [...subs.keys()]) if (k.startsWith(prefix)) unlisten(k); }
-
-const r = (path) => fb.D.ref(fb.db, path);
 
 export async function init() {
   if (!configured()) return false;
-  const [appMod, A, D] = await Promise.all([
-    import('../vendor/firebase/firebase-app.js'),
-    import('../vendor/firebase/firebase-auth.js'),
-    import('../vendor/firebase/firebase-database.js'),
-  ]);
-  const app = appMod.initializeApp(CONFIG.firebase);
-  const auth = A.getAuth(app);
-  await A.setPersistence(auth, A.browserLocalPersistence).catch(() => {});
-  fb = { app, auth, db: D.getDatabase(app), A, D };
-  // Local testing against the Firebase emulators: localStorage['wb.emulator'] = '1'.
-  if (localStorage.getItem('wb.emulator')) {
-    A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-    D.connectDatabaseEmulator(fb.db, '127.0.0.1', 9000);
-  }
-  // Finish a redirect sign-in, if one is in progress.
-  A.getRedirectResult(auth).catch((err) => console.warn('Sign-in redirect:', err.message));
-  A.onAuthStateChanged(auth, (u) => {
-    stopAll();
-    state.user = u ? { id: u.uid, email: u.email, name: u.displayName } : null;
-    state.ready = true;
-    if (u) startUser(); else emit();
-  });
+  addEventListener('pagehide', () => core?.bye(), { capture: true }); // before the library closes the line
+  document.addEventListener('visibilitychange', () => { if (!core) return; core.setAway(document.hidden); if (!document.hidden) core.wake(); });
+  addEventListener('online', () => core?.wake());
+  addEventListener('pageshow', (e) => { if (e.persisted) core?.wake(); });
+  if (!signedInBefore() && !cameBack()) { blank.ready = true; ping(); return true; }
+  const err = new URLSearchParams(location.search).get('error_description');
+  if (err) setTimeout(() => { for (const f of eventFns) f({ type: 'error', text: err }); }, 0);
+  await open();
+  if (cameBack()) history.replaceState(null, '', location.pathname);
   return true;
 }
 
-function stopAll() {
-  for (const k of [...subs.keys()]) unlisten(k);
-  Object.assign(state, {
-    needsUsername: false, profile: null, friends: [], incoming: [], outgoing: [], party: null, members: [], friendParties: [],
-  });
-  state.locations.clear(); friendParty.clear(); partyCache.clear(); friendIds = new Set();
-}
+// ---------- Listening ----------
+// Works before the core exists, so callers don't have to care.
+const changeFns = new Set(), eventFns = new Set();
+function ping() { for (const f of changeFns) f(state); }
+waiting.push(['onChange', ping], ['onEvent', (e) => { for (const f of eventFns) f(e); }]);
+const later = (fn) => (...args) => { if (core) return core[fn](...args); waiting.push([fn, ...args]); return undefined; };
+export const onChange = (f) => { changeFns.add(f); return () => changeFns.delete(f); };
+export const onEvent = (f) => { eventFns.add(f); return () => eventFns.delete(f); };
+export const onAlert = later('onAlert');   // (alert, member): { type, lat, lon, dir, t } from somebody in your party
+export const onSignal = later('onSignal');
+export const setPeers = later('setPeers');
 
-function startUser() {
-  const me = state.user.id;
-  listen('me', `users/${me}`, (p) => {
-    if (p) { state.profile = { id: me, ...p }; profileCache.set(me, state.profile); state.needsUsername = false; }
-    else { state.profile = null; state.needsUsername = true; }
-    emit();
-  });
-  listen('myloc', `locations/${me}`, (l) => { setLoc(me, l); });
-  listen('friends', `friends/${me}`, (v) => {
-    const ids = new Set(Object.keys(v || {}));
-    for (const id of friendIds) if (!ids.has(id)) { unlistenPrefix(`f:${id}:`); state.locations.delete(id); friendParty.delete(id); }
-    friendIds = ids;
-    for (const id of ids) watchPerson(id, true);
-    rebuildFriends();
-  });
-  listen('incoming', `friendRequests/${me}`, async (v) => {
-    const ids = Object.keys(v || {});
-    await Promise.all(ids.map(loadProfile));
-    state.incoming = ids.map(profileOf).filter(Boolean);
-    emit();
-  });
-  listen('outgoing', `outgoing/${me}`, async (v) => {
-    const ids = Object.keys(v || {});
-    await Promise.all(ids.map(loadProfile));
-    state.outgoing = ids.map(profileOf).filter(Boolean);
-    emit();
-  });
-  listen('memberOf', `memberOf/${me}`, (code) => {
-    unlistenPrefix('party:');
-    if (!code) { state.party = null; state.members = []; rebuildMembers(); emit(); return; }
-    listen(`party:${code}`, `parties/${code}`, (p) => {
-      if (!p) { state.party = null; state.members = []; fb.D.remove(r(`memberOf/${me}`)).catch(() => {}); emit(); return; }
-      state.party = toParty(code, p);
-      const ids = Object.keys(p.members || {});
-      state.memberIds = ids;
-      for (const id of ids) if (id !== me) watchPerson(id, false, `party:${code}:`);
-      rebuildMembers();
-    });
-  });
-}
+export function profileOf(id) { return state.members.find((m) => m.id === id) || state.friends.find((f) => f.id === id) || (state.profile?.id === id ? state.profile : null); }
+export const now = () => (core ? core.now() : Date.now()); // the clock shared by everybody
 
-function toParty(code, p) {
-  return {
-    id: code, code, name: p.name, owner: p.owner,
-    dest_name: p.dest?.name ?? null, dest_lat: p.dest?.lat ?? null, dest_lon: p.dest?.lon ?? null,
-    members: p.members || {},
-  };
-}
+// ---------- Doing things ----------
+export const TEXT = {
+  network: 'No connection. Try again when you are online.', server: 'The server did not answer properly. Try again in a moment.',
+  not_signed_in: 'Sign in first', no_profile: 'Pick a username first',
+  bad_username: 'Username: 3 to 20 letters, numbers or _', username_taken: 'That username is taken', no_user: 'There is nobody with that username',
+  thats_you: 'That is you', too_many: 'That is too many', wrong_code: 'There is no party with that code', too_many_tries: 'Too many wrong codes. Wait 10 minutes.',
+  removed: 'The host removed you from this party', locked: 'This party is locked. Ask the host to open it.', full: 'This party is full',
+  no_party: 'You are not in a party any more', not_allowed: 'Only the host can do that', not_member: 'That player is not in the party any more', host_is_here: 'The host was here a moment ago. You can take over after 2 minutes.',
+  chat_off: 'The host switched the chat off', too_fast: 'Slow down a little', bad_place: 'That place can not be used', too_big: 'That is too much to share', bad_request: 'That did not work',
+};
+export function explain(err) { return err instanceof PartyError ? tr(TEXT[err.code] || TEXT.server) : err.message; }
+const does = (fn) => async (...args) => {
+  if (!core) throw new Error(tr(TEXT.not_signed_in));
+  try { return await core[fn](...args); } catch (e) { const x = new Error(explain(e)); x.code = e.code; throw x; }
+};
+export const setProfile = does('setProfile'), addFriend = does('addFriend'), respond = does('respond'), removeFriend = does('removeFriend');
+export const createParty = does('createParty'), joinParty = does('joinParty'), joinFriendParty = does('joinFriendParty'), leaveParty = does('leaveParty'), endParty = does('endParty');
+export const member = does('member'), claimHost = does('claimHost'), settings = does('settings'), plan = does('plan'), setSharing = does('setSharing'), rpc = does('rpc');
+export const send = (...a) => core?.send(...a), markRead = () => core?.markRead(), setTrip = (t) => core?.setTrip(t);
+export const signal = (to, d) => !!core?.signal(to, d), fromPeer = (id, msg) => core?.fromPeer(id, msg);
+export const listen = (topic, handlers, onUp) => core?.open(topic, handlers, onUp), unlisten = (topic) => core?.close(topic);
+// { type, lat, lon, dir }: warns the others in your party; does nothing outside of one
+export const sendAlert = (a) => !!core?.sendAlert(a);
 
-function setLoc(id, l) {
-  if (l && Number.isFinite(l.lat)) {
-    state.locations.set(id, { user_id: id, lat: l.lat, lon: l.lon, heading: l.heading ?? null, speed: l.speed ?? null, updated_at: new Date(l.t).toISOString() });
-  } else state.locations.delete(id);
-  emit();
-}
-
-async function loadProfile(id) {
-  if (profileCache.has(id)) return profileCache.get(id);
-  const snap = await fb.D.get(r(`users/${id}`));
-  if (snap.exists()) profileCache.set(id, { id, ...snap.val() });
-  return profileCache.get(id) || null;
-}
-
-// Watch a person's profile and location; for friends also which party they are in.
-function watchPerson(id, isFriend, prefix = `f:${id}:`) {
-  const p = isFriend ? `f:${id}:` : prefix + id + ':';
-  listen(p + 'profile', `users/${id}`, (v) => { if (v) profileCache.set(id, { id, ...v }); rebuildFriends(); rebuildMembers(); });
-  listen(p + 'loc', `locations/${id}`, (l) => setLoc(id, l));
-  if (isFriend) {
-    listen(p + 'party', `memberOf/${id}`, (code) => {
-      unlisten(p + 'partydata');
-      if (code) {
-        friendParty.set(id, code);
-        listen(p + 'partydata', `parties/${code}`, (pd) => { if (pd) partyCache.set(code, toParty(code, pd)); else partyCache.delete(code); rebuildFriendParties(); });
-      } else { friendParty.delete(id); rebuildFriendParties(); }
-    });
-  }
-}
-
-function rebuildFriends() {
-  state.friends = [...friendIds].map(profileOf).filter(Boolean).sort((a, b) => a.username.localeCompare(b.username));
-  rebuildFriendParties();
-  emit();
-}
-function rebuildMembers() {
-  state.members = (state.party ? Object.keys(state.party.members) : []).map(profileOf).filter(Boolean);
-  rebuildFriendParties();
-  emit();
-}
-function rebuildFriendParties() {
-  const mine = state.party?.code;
-  const seen = new Map();
-  for (const code of friendParty.values()) {
-    const p = partyCache.get(code);
-    if (p && code !== mine) seen.set(code, p);
-  }
-  state.friendParties = [...seen.values()];
-  emit();
+// Called with every position the phone reports. The core decides what is worth sending.
+export function publishLocation(p, { speed = p.coords.speed, course = p.coords.heading } = {}) {
+  if (!core || !state.profile) return;
+  const age = Math.min(Math.max(0, Date.now() - p.timestamp), 10000);
+  core.position({ lat: p.coords.latitude, lon: p.coords.longitude, h: Number.isFinite(course) ? Math.round(course) : null, s: Number.isFinite(speed) ? Math.round(speed * 10) / 10 : 0, a: Math.round(p.coords.accuracy || 0), t: core.now() - age });
 }
 
 // ---------- Account ----------
-
-export function canUseApple() { return Boolean(CONFIG.firebase?.apple); }
-
-export async function signInWith(providerName) {
-  const { A, auth } = fb;
-  const provider = providerName === 'apple' ? new A.OAuthProvider('apple.com') : new A.GoogleAuthProvider();
-  if (providerName === 'apple') { provider.addScope('email'); provider.addScope('name'); }
-  try {
-    await A.signInWithPopup(auth, provider);
-  } catch (err) {
-    if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(err.code)) {
-      await A.signInWithRedirect(auth, provider);
-    } else if (err.code !== 'auth/popup-closed-by-user') {
-      throw friendly(err);
-    }
-  }
+export async function signInWith(provider) {
+  await open();
+  // A way of signing in that is not set up would end on a bare error page, so ask first.
+  try { const r = await fetch(`${cfg.url}/auth/v1/settings`, { headers: { apikey: cfg.key } }); if (r.ok && (await r.json()).external?.[provider] === false) throw friendly({ code: 'provider_disabled' }); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+  const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: location.origin + location.pathname, queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined } });
+  if (error) throw friendly(error);
 }
-
+// Returns 'confirm' when a mail has to be answered first.
 export async function emailSignIn(email, password, create) {
-  const { A, auth } = fb;
-  try {
-    if (create) await A.createUserWithEmailAndPassword(auth, email, password);
-    else await A.signInWithEmailAndPassword(auth, email, password);
-  } catch (err) { throw friendly(err); }
+  await open();
+  const { data, error } = create ? await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }) : await sb.auth.signInWithPassword({ email, password });
+  if (error) throw friendly(error);
+  return data.session ? 'in' : 'confirm';
 }
-
 function friendly(err) {
   const map = {
-    'auth/unauthorized-domain': tr('This website is not yet allowed in Firebase. Add it under Authentication > Settings > Authorized domains.'),
-    'auth/operation-not-allowed': tr('This sign-in method is not turned on in Firebase yet.'),
-    'auth/invalid-credential': tr('Wrong email or password.'),
-    'auth/email-already-in-use': tr('That email already has an account. Sign in instead.'),
-    'auth/weak-password': tr('Use at least 6 characters for the password.'),
-    'PERMISSION_DENIED': tr('Not allowed. Check that the database rules from the README are published.'),
+    invalid_credentials: 'Wrong email or password.', user_already_exists: 'That email already has an account. Sign in instead.', email_exists: 'That email already has an account. Sign in instead.',
+    weak_password: 'Use at least 6 characters for the password.', email_not_confirmed: 'Open the link in the mail we sent you first.',
+    over_email_send_rate_limit: 'Too many mails were sent just now. Use Google, or try again in an hour.', provider_disabled: 'This way of signing in is not switched on yet.',
   };
-  return new Error(map[err.code] || err.message.replace(/^Firebase: /, ''));
+  return new Error(map[err.code] ? tr(map[err.code]) : /provider is not enabled/i.test(err.message) ? tr(map.provider_disabled) : /fetch|network/i.test(err.message) ? tr(TEXT.network) : err.message);
 }
-
-export async function chooseUsername(name) {
-  name = name.trim();
-  if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) throw new Error(tr('Username: 3 to 20 letters, numbers or _'));
-  const me = state.user.id;
-  const lower = name.toLowerCase();
-  const taken = await fb.D.get(r(`usernames/${lower}`));
-  if (taken.exists() && taken.val() !== me) throw new Error(tr('That username is taken'));
-  const colors = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899'];
-  try {
-    await fb.D.update(r('/'), {
-      [`usernames/${lower}`]: me,
-      [`users/${me}`]: { username: name, color: colors[Math.floor(Math.random() * colors.length)] },
-    });
-  } catch (err) {
-    throw err.message.includes('PERMISSION') ? new Error(tr('That username is taken')) : err;
-  }
-}
-
 export async function signOut() {
-  await clearLocation();
-  await fb.A.signOut(fb.auth);
+  if (!core) return;
+  core.bye();
+  if (state.sharing) await core.rpc('beat', { p: {} }).catch(() => {}); // takes the last position away
+  await sb.auth.signOut({ scope: 'local' });
 }
+export async function deleteAccount() { await does('deleteAccount')(); await sb.auth.signOut({ scope: 'local' }).catch(() => {}); }
 
-// ---------- Friends ----------
-
-export async function addFriend(username) {
-  const me = state.user.id;
-  const uid = (await fb.D.get(r(`usernames/${username.trim().toLowerCase()}`))).val();
-  if (!uid) throw new Error(tr('No user called {name}', { name: username }));
-  if (uid === me) throw new Error(tr('That is you'));
-  if (friendIds.has(uid)) return 'already';
-  // They already asked me: accept instead.
-  if (state.incoming.some((p) => p.id === uid)) { await respond(uid, true); return 'accepted'; }
-  await fb.D.update(r('/'), {
-    [`friendRequests/${uid}/${me}`]: Date.now(),
-    [`outgoing/${me}/${uid}`]: Date.now(),
-  });
-  return 'requested';
+// Servers that help two phones find each other for the voice call. TURN ones (for strict mobile networks) come
+// from the "ice" function, when it is set up; the free STUN ones are enough for most home networks.
+const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+let ice = null;
+export async function iceServers() {
+  if (ice && ice.until > Date.now()) return ice.servers;
+  let servers = null;
+  try { const { data } = await sb.functions.invoke('ice'); if (Array.isArray(data?.iceServers) && data.iceServers.length) servers = data.iceServers; } catch { /* not set up */ }
+  ice = { servers: servers || STUN, until: Date.now() + (servers ? 3 * 3600e3 : 600e3) };
+  return ice.servers;
 }
-
-export async function respond(id, accept) {
-  const me = state.user.id;
-  const up = { [`friendRequests/${me}/${id}`]: null, [`outgoing/${id}/${me}`]: null };
-  if (accept) { up[`friends/${me}/${id}`] = true; up[`friends/${id}/${me}`] = true; }
-  await fb.D.update(r('/'), up);
-}
-
-export async function removeFriend(id) {
-  const me = state.user.id;
-  await fb.D.update(r('/'), { [`friends/${me}/${id}`]: null, [`friends/${id}/${me}`]: null });
-}
-
-// ---------- Location sharing ----------
-
-let lastSent = { t: 0, lat: 0, lon: 0 };
-
-export async function publishLocation(pos) {
-  if (!fb || !state.user || !state.profile || !state.sharing) return;
-  const { latitude: lat, longitude: lon, heading, speed, accuracy } = pos.coords;
-  const now = Date.now();
-  const moved = Math.hypot((lat - lastSent.lat) * 111000, (lon - lastSent.lon) * 111000 * Math.cos(lat * Math.PI / 180));
-  if (now - lastSent.t < 4000 || (moved < 10 && now - lastSent.t < 30000)) return;
-  lastSent = { t: now, lat, lon };
-  await fb.D.set(r(`locations/${state.user.id}`), {
-    lat, lon, t: now,
-    heading: Number.isFinite(heading) ? Math.round(heading) : null,
-    speed: Number.isFinite(speed) ? Math.round(speed * 10) / 10 : null,
-    accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
-  });
-}
-
-async function clearLocation() {
-  if (!fb || !state.user) return;
-  await fb.D.remove(r(`locations/${state.user.id}`)).catch(() => {});
-  lastSent = { t: 0, lat: 0, lon: 0 };
-}
-
-export async function setSharing(on) {
-  state.sharing = on;
-  localStorage.setItem('wb.share', on ? 'on' : 'off');
-  if (!on) await clearLocation();
-  emit();
-}
-
-// ---------- Parties ----------
-
-function newCode() {
-  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  return [...bytes].map((b) => abc[b % abc.length]).join('');
-}
-
-export async function createParty(name, dest) {
-  const me = state.user.id;
-  if (state.party) await leaveParty();
-  const code = newCode();
-  const party = { name, owner: me, created: Date.now(), members: { [me]: true } };
-  if (dest) party.dest = { name: dest.title, lat: dest.coord[1], lon: dest.coord[0] };
-  await fb.D.set(r(`parties/${code}`), party);
-  await fb.D.set(r(`memberOf/${me}`), code);
-  return { code, name };
-}
-
-export async function joinParty(code) {
-  const me = state.user.id;
-  code = code.trim().toUpperCase();
-  if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error(tr('Party codes have 6 letters or numbers'));
-  const snap = await fb.D.get(r(`parties/${code}`));
-  if (!snap.exists()) throw new Error(tr('No party with code {code}', { code }));
-  if (state.party && state.party.code !== code) await leaveParty();
-  await fb.D.set(r(`parties/${code}/members/${me}`), true);
-  await fb.D.set(r(`memberOf/${me}`), code);
-  const p = toParty(code, snap.val());
-  return p;
-}
-
-export async function leaveParty() {
-  const me = state.user.id;
-  const p = state.party;
-  if (!p) return;
-  const others = Object.keys(p.members).filter((id) => id !== me);
-  await fb.D.remove(r(`memberOf/${me}`));
-  if (!others.length) await fb.D.remove(r(`parties/${p.code}`)).catch(() => {});
-  else await fb.D.remove(r(`parties/${p.code}/members/${me}`));
-}
-
-export async function setPartyDestination(dest) {
-  if (!state.party) return;
-  await fb.D.set(r(`parties/${state.party.code}/dest`), { name: dest.title, lat: dest.coord[1], lon: dest.coord[0] });
-}
-
-export async function refresh() { /* live listeners keep everything current */ }

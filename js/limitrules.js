@@ -19,8 +19,19 @@ const COUNTRY = {
   IT: [50, 90, 110, 130], ES: [50, 90, 100, 120], NL: [50, 80, 100, 100], BE: [50, 90, 120, 120],
   LU: [50, 90, 110, 130], PL: [50, 90, 120, 140], CZ: [50, 90, 110, 130], SK: [50, 90, 90, 130],
   HU: [50, 90, 110, 130], SI: [50, 90, 110, 130], HR: [50, 90, 110, 130], PT: [50, 90, 100, 120],
-  DK: [50, 80, 90, 130], SE: [50, 70, 90, 110], NO: [50, 80, 90, 100], FI: [50, 80, 100, 120],
+  DK: [50, 80, 90, 130], SE: [50, 70, 90, 110], NO: [50, 80, 90, 110], FI: [50, 80, 100, 120],
   IE: [50, 80, 100, 120], LI: [50, 80, 80, 80], GB: [48, 97, 113, 112],
+  // Same wiki page, read in December 2026. null where it gives no value, or one that is disputed.
+  AD: [50, null, null, null], AL: [40, 80, 90, 110], AM: [60, 90, null, 110], AU: [50, 100, null, null], AZ: [60, 90, null, 110],
+  BA: [50, 80, 100, 130], BG: [50, 90, 120, 140], BY: [60, 90, null, 110], CA: [50, null, null, null], CL: [50, 100, 120, null],
+  CO: [50, 90, null, 120], CY: [50, 80, null, 100], EE: [50, 90, null, null], GE: [60, 90, null, 110], GR: [50, 90, 110, 130],
+  IL: [50, 80, 90, 110], IS: [50, null, null, null], KR: [50, 60, null, null], KZ: [60, 110, null, 140], LT: [50, 90, 120, 130],
+  LV: [50, 90, null, null], MA: [60, 100, null, 120], MD: [50, 90, 110, null], ME: [50, 80, 100, 130], MK: [50, 90, 110, 130],
+  MT: [50, 80, null, null], MX: [50, 80, null, 110], NZ: [50, 100, null, null], RO: [50, 90, null, 130], RS: [50, 80, 100, null],
+  TN: [50, 90, null, 110], TR: [50, 90, 110, null], UA: [50, 90, 110, 130],
+  // Regions with their own rules, for values like "BE-VLG:rural"
+  'BE-VLG': [50, 70, 120, 120], 'BE-WAL': [50, 90, 120, 120], 'BE-BRU': [30, 70, 120, 120],
+  'AU-NT': [50, 110, null, null], 'AU-WA': [50, 110, null, null],
 };
 const TYPE = { urban: 0, rural: 1, trunk: 2, motorway: 3 };
 
@@ -33,10 +44,10 @@ export function parseMaxspeed(v) {
     const n = Number(m[1]);
     return m[2] === 'mph' ? Math.round(n * 1.609344) : n;
   }
-  m = /^([a-z]{2})(?:-[a-z0-9]+)?:(.+)$/.exec(s);
+  m = /^([a-z]{2})(-[a-z0-9]+)?:(.+)$/.exec(s);
   if (!m) return null; // none, walk, signals, variable, ...
-  const cc = m[1].toUpperCase(), k = m[2];
-  const row = COUNTRY[cc];
+  const cc = m[1].toUpperCase(), k = m[3];
+  const row = COUNTRY[cc + (m[2] || '').toUpperCase()] || COUNTRY[cc];
   if (/^\d+$/.test(k)) return Number(k);                           // zone:maxspeed=DE:30
   let z = /^zone:?(\d+)$/.exec(k);                                  // DE:zone30, DE:zone:30
   if (z) return Number(z[1]);
@@ -130,10 +141,15 @@ export function advisoryOf(tags, forward = true) {
 // Legal defaults for roads without any limit tag, by country and highway class. Only the
 // classes whose limit does not depend on whether the road is in a town: a primary road can be
 // 50 or 100, so it stays unknown.
+// An ordinary residential street has one lane each way, which is 30 in Spain and Greece.
+const RESIDENTIAL = { ES: 30, GR: 30 };
+const NO_LIVING_STREET = ['AD', 'AL', 'AU', 'BA', 'CA', 'CL', 'CO', 'CY', 'IS', 'KR', 'MA', 'ME', 'MK', 'MT', 'MX', 'RS', 'TN', 'TR'];
+const LIVING_STREET = { GB: 8, NZ: 10, IL: 30 };
 export const IMPLIED = (() => {
   const t = {};
   for (const [c, row] of Object.entries(COUNTRY)) {
-    t[c] = { residential: row[0], living_street: c === 'GB' ? 8 : 20 };
+    t[c] = { residential: RESIDENTIAL[c] || row[0] };
+    if (!NO_LIVING_STREET.includes(c)) t[c].living_street = LIVING_STREET[c] || 20;
     if (row[3] != null) t[c].motorway = row[3];
   }
   t.AT.motorway_link = 100;

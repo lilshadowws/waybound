@@ -1,6 +1,6 @@
 # Publishes the app to GitHub Pages together with the static speed index (speed-index/, see
 # tools/speed-index/README.md). The index is rebuilt once a month from fresh Geofabrik extracts
-# and the Austrian GIP reference export and reused from the Actions cache otherwise,
+# and the authorities' speed limits (GIP and limits.yml) and reused from the Actions cache otherwise,
 # so a normal push deploys in about a minute.
 #
 # Needs Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
@@ -37,25 +37,29 @@ env:
   GIP_REFERENCE: 'https://open.gip.gv.at/ogd/C_gip_reference_ogd.zip'
 
 jobs:
-  build:
+  # Is there an index to reuse? Looks only, so a normal push does not wait for anything else.
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    outputs:
+      rebuild: ${{ steps.need.outputs.rebuild }}
+      key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Cache key
         id: key
-        run: echo "key=speed-index-v1-$(date -u +%Y-%m)-${{ hashFiles('tools/speed-index/**', 'js/speedtiles.js', 'js/limitrules.js') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=speed-index-v2-$(date -u +%Y-%m)-${{ hashFiles('tools/speed-index/**', 'js/speedtiles.js', 'js/limitrules.js', 'js/limitsources.js') }}" >> "$GITHUB_OUTPUT"
 
-      - name: Restore the speed index
+      - name: Look for a speed index
         id: cache
         uses: actions/cache/restore@v4
         with:
           path: speed-index
           key: ${{ steps.key.outputs.key }}
+          lookup-only: true
           restore-keys: |
             ${{ steps.key.outputs.key }}-
-            speed-index-v1-
+            speed-index-v2-
 
       # Rebuilt when asked, on the monthly run, or when there is no index at all. A normal push
       # deploys whatever index it found, even last month's.
@@ -74,9 +78,42 @@ jobs:
           echo "Matched cache: ${MATCHED:-none}, rebuild: $need"
           echo "rebuild=$need" >> "$GITHUB_OUTPUT"
 
+  # The official speed limits of every country that publishes them, one job per source.
+  official:
+    needs: plan
+    if: needs.plan.outputs.rebuild == 'true'
+    uses: ./.github/workflows/limits.yml
+
+  build:
+    needs: [plan, official]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }} # a source that failed is left out
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore the speed index
+        if: needs.plan.outputs.rebuild != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: speed-index
+          key: ${{ needs.plan.outputs.key }}
+          restore-keys: |
+            ${{ needs.plan.outputs.key }}-
+            speed-index-v2-
+
+      - name: Fetch the official speed limits
+        if: needs.plan.outputs.rebuild == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: limits-*
+          path: official
+          merge-multiple: true
+
       - name: Build the speed index
         id: build
-        if: steps.need.outputs.rebuild == 'true'
+        if: needs.plan.outputs.rebuild == 'true'
         env:
           GIP_URL: ${{ inputs.gip_url || env.GIP_REFERENCE }}
           NODE_OPTIONS: --max-old-space-size=12000
@@ -104,6 +141,7 @@ jobs:
           done
           tools/speed-index/gip.sh "$GIP_URL" work/gip.geojsonseq.gz || echo "::warning::GIP download or conversion failed; building without GIP."
           if [ -s work/gip.geojsonseq.gz ]; then args+=(--gip work/gip.geojsonseq.gz); fi
+          for f in official/*.jsonl.gz; do [ -s "$f" ] && args+=(--official "$(basename "$f" .jsonl.gz)=$f"); done
           node tools/speed-index/build.mjs --out speed-index "${args[@]}"
           du -sh speed-index
 
@@ -112,12 +150,14 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: speed-index
-          key: ${{ steps.key.outputs.key }}-${{ github.run_id }}
+          key: ${{ needs.plan.outputs.key }}-${{ github.run_id }}
 
       - name: Assemble the site
         run: |
           mkdir _site
-          rsync -a --exclude .git --exclude .github --exclude tools --exclude tests --exclude work --exclude speed-index ./ _site/
+          rsync -a --exclude .git --exclude .github --exclude tools --exclude tests --exclude work --exclude official --exclude speed-index ./ _site/
+          # GitHub Pages takes 1 GB at most; without the index the app still deploys.
+          if [ -d speed-index ] && [ "$(du -sm speed-index | cut -f1)" -gt 900 ]; then echo "::error::The speed index is too large for GitHub Pages; left out."; rm -rf speed-index; fi
           if [ -d speed-index ]; then cp -r speed-index _site/speed-index; else echo "::warning::No speed index; the app works without it."; fi
 
       - uses: actions/configure-pages@v5
@@ -127,6 +167,7 @@ jobs:
 
   deploy:
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

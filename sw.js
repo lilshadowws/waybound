@@ -1,9 +1,9 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v77';
+const VERSION = 'wb-v92';
 const SHELL = [
-  './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/i18n.js', 'js/lang/de.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/poi.js', 'js/poicats.js', 'js/routing.js', 'js/social.js', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/names.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/systemvoice.js', 'js/audiomix.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js', 'js/rally/geometry.js', 'js/rally/analyze.js', 'js/rally/phrases.js', 'js/rally/caller.js', 'js/rally/elevation.js', 'js/rally/roadahead.js', 'js/rally/routes.js', 'js/rally/builder.js', 'js/rally/session.js',
-  'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png',
+  './', 'index.html', 'css/app.css', 'css/nav.css', 'manifest.webmanifest',
+  'js/app.js', 'js/i18n.js', 'js/icons.js', 'js/saved.js', 'js/sheetdrag.js', 'js/stills.js', 'js/lang/de.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/poi.js', 'js/poicats.js', 'js/routing.js', 'js/social.js', 'js/party/core.js', 'js/party/live.js', 'js/party/voice.js', 'js/party/ui.js', 'vendor/supabase/supabase.js', 'css/party.css', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/mapfonts.js', 'js/facades.js', 'js/groundart.js', 'js/roadart.js', 'js/roads.js', 'js/voxelart.js', 'js/mesh.js', 'js/roofs.js', 'js/props.js', 'js/worldmats.js', 'js/scenery.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/limitsources.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/names.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/nav/gps.js', 'js/nav/match.js', 'js/nav/guide.js', 'js/nav/trip.js', 'js/nav/power.js', 'js/nav/alerts.js', 'js/systemvoice.js', 'js/audiomix.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js', 'js/rally/geometry.js', 'js/rally/analyze.js', 'js/rally/phrases.js', 'js/rally/caller.js', 'js/rally/elevation.js', 'js/rally/roadahead.js', 'js/rally/routes.js', 'js/rally/builder.js', 'js/rally/session.js',
+  'vendor/maplibre-gl.js', 'vendor/earcut.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png',
 ];
 const TILE_CACHE = 'wb-tiles';
 const TILE_LIMIT = 4000;
@@ -48,20 +48,36 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Same-origin app files: network first so updates arrive, cache when offline.
-  if (url.origin === location.origin) {
-    e.respondWith(fetch(e.request).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
-      return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true })));
-    return;
-  }
+  if (url.origin === location.origin) { e.respondWith(appFile(e)); return; }
 
   if (url.hostname === 'tiles.openfreemap.org') {
     const isTile = /\/\d+\/\d+\/\d+(\.\w+)?$/.test(url.pathname) && !url.pathname.startsWith('/fonts/') && !url.pathname.startsWith('/sprites/');
     e.respondWith(isTile ? tile(e.request) : support(e.request));
   }
 });
+
+// App files: network first so updates arrive, the stored copy when offline. On a connection that hangs, the page is
+// taken from the phone after 3 seconds, and then all its files are, so that one start never mixes two versions
+// (a file that stalls later on has 8 seconds).
+let weak = false;
+function appFile(e) {
+  const page = e.request.mode === 'navigate', stored = () => caches.match(e.request, { ignoreSearch: true }), stop = new AbortController();
+  if (page) weak = false;
+  const net = async () => {
+    const res = await fetch(e.request, { signal: stop.signal });
+    if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)).catch(() => {}); }
+    return res;
+  };
+  if (weak) return stored().then((hit) => hit || net());
+  return new Promise((done, fail) => {
+    const fromPhone = async (err) => {
+      const hit = await stored();
+      if (hit) { weak = true; done(hit); stop.abort(); } else if (err) fail(err); // (a hung request would hold up the next start)
+    };
+    const timer = setTimeout(fromPhone, page ? 3000 : 8000);
+    net().then((res) => { clearTimeout(timer); done(res); }, (err) => { clearTimeout(timer); fromPhone(err); });
+  });
+}
 
 // Map tiles: the saved area first, then tiles seen before, then the network (kept for next time).
 async function tile(req) {
@@ -84,3 +100,9 @@ async function support(req) {
   if (hit) { net.catch(() => {}); return hit; }
   return net;
 }
+
+// "Navigation is paused": a tap brings the app back.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => (all.length ? all[0].focus() : self.clients.openWindow('./'))));
+});
