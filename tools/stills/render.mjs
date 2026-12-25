@@ -35,7 +35,7 @@ async function worker(browser) {
       for (const p of places) {
         const t0 = Date.now(), file = path.join(out, stillUrl(p, look, theme));
         if (process.argv.includes('--missing') && fs.existsSync(file)) continue;
-        await page.evaluate((v) => window.wbMap.jumpTo({ center: v.at, zoom: v.zoom, bearing: v.bearing, pitch: v.pitch }), p);
+        await page.evaluate((v) => { window.wbMap.jumpTo({ center: v.at, zoom: v.zoom, bearing: v.bearing, pitch: v.pitch }); }, p); // returns nothing: the map object would be copied out of the page
         // Done when the tiles are in, the buildings (cut up after the tiles arrive) stand, and two pictures in a row are the same.
         let png = null, extruded = 0;
         for (let i = 0; i < 40; i++) {
