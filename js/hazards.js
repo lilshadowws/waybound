@@ -19,7 +19,7 @@ export const TYPES = {
 };
 
 const state = {
-  reports: new Map(),  // id -> { id, cell, type, lat, lon, t, by, confirms, gone, source: 'user' }
+  reports: new Map(),  // id -> { id, cell, type, lat, lon, dir, t, last, yes, no, mine, source: 'user' }
   osm: [],             // [{ id, lat, lon, maxspeed, direction, source: 'osm' }]
   osmCenter: null,
   sections: [],        // section control: [{ id, from, to, limit }]
@@ -368,7 +368,7 @@ export function receive(h, from = null) {
   const at = [h.lon, h.lat];
   if ([...state.reports.values(), ...state.shared.values()].some((x) => x.type === h.type && distance([x.lon, x.lat], at) < 100)) return false;
   const id = `party:${h.type}:${h.lat.toFixed(4)},${h.lon.toFixed(4)}`;
-  state.shared.set(id, { id, type: h.type, lat: h.lat, lon: h.lon, dir: Number.isFinite(h.dir) ? h.dir : null, t: Date.now(), from, confirms: {}, gone: {}, source: 'party' });
+  state.shared.set(id, { id, type: h.type, lat: h.lat, lon: h.lon, dir: Number.isFinite(h.dir) ? h.dir : null, t: Date.now(), from, source: 'party' });
   if (state.shared.size > 100) state.shared.delete(state.shared.keys().next().value);
   render();
   return true;

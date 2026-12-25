@@ -1,0 +1,55 @@
+/* Friends and parties: people on the map, the party bar, chat. Colours and corners come from the look (css/app.css). */
+.friend-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; border: 0; background: none; padding: 0; font: inherit; --c: #888; }
+.friend-marker .avatar { position: relative; width: 38px; height: 38px; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .4); font-size: 15px; }
+.friend-marker .name { margin-top: 3px; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: min(var(--radius-s), 8px); background: var(--bg); color: var(--fg); white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.fm-dir { position: absolute; left: 50%; top: 19px; width: 0; height: 0; opacity: 0; }
+.fm-dir::before { content: ""; position: absolute; left: -9px; top: -35px; border: 9px solid transparent; border-top: 0; border-bottom: 14px solid var(--c); filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+.friend-marker.moving .fm-dir { opacity: 1; }
+.friend-marker.stale { opacity: .5; }
+.friend-marker.stale .avatar { filter: grayscale(.7); }
+.friend-marker.talking .avatar, .pb-one.talking .avatar { box-shadow: 0 0 0 3px #22c55e; }
+.plan-marker { border: 0; background: none; padding: 0; font: inherit; font-size: 32px; line-height: 1; cursor: pointer; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .45)); }
+.plan-marker.stop { width: 30px; height: 30px; border-radius: 50% 50% 50% 4px; background: var(--accent); color: var(--accent-fg); font-size: 15px; font-weight: 800; }
+
+.party-bar { display: flex; align-items: center; height: 46px; padding: 0 4px 0 0; gap: 2px; }
+.party-bar .icon-btn { position: relative; width: 44px; height: 44px; color: var(--fg); flex: none; }
+.party-bar .icon-btn.on { background: var(--good); color: #fff; }
+.party-bar .icon-btn.on.muted { background: var(--danger); }
+.party-bar .badge { position: absolute; top: 2px; right: 0; }
+.pb-list { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 6px 0 12px; border: 0; background: none; color: var(--fg); font: inherit; overflow-x: auto; scrollbar-width: none; cursor: pointer; }
+.pb-list::-webkit-scrollbar { display: none; }
+.pb-one { display: flex; align-items: center; gap: 5px; flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pb-one.offline, .pb-one.reconnecting { opacity: .5; }
+.pb-off { font-size: 13px; font-weight: 700; color: var(--danger); flex: none; }
+.avatar.tiny { width: 26px; height: 26px; font-size: 11px; }
+
+.invite { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.invite .code { border: 2px dashed var(--line); background: var(--bg-2); color: var(--fg); border-radius: var(--radius-s); padding: 6px 12px; cursor: pointer; flex: 1; text-align: center; }
+.party-card .target { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.party-card .target b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.stop-n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-fg); font-weight: 800; font-size: 13px; flex: none; }
+.people .person { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; }
+.people .person .who b { display: flex; align-items: center; gap: 5px; }
+.people .person .who small { display: flex; align-items: center; gap: 5px; }
+.people .talking { color: var(--good); }
+.people .eta { text-align: right; flex: none; }
+.people .eta b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.people .eta small { color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.online { background: #22c55e; } .dot.away { background: #eab308; } .dot.reconnecting { background: #f97316; }
+.link-note { color: var(--danger); font-weight: 600; }
+
+.sheet .chat { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 400px); height: calc(100dvh - 400px); min-height: 160px; overflow-y: auto; overscroll-behavior: contain; }
+.chat li { max-width: 82%; align-self: flex-start; background: var(--bg-2); border-left: 4px solid var(--c); border-radius: var(--radius-s); padding: 7px 12px; }
+.chat li.mine { align-self: flex-end; background: var(--accent); color: var(--accent-fg); border-left: 0; }
+.chat li.pending { opacity: .6; }
+.chat li b { font-size: 13px; }
+.chat li p { margin: 0; overflow-wrap: anywhere; }
+.chat li small { font-size: 11px; opacity: .75; }
+.chat li.ev { align-self: center; background: none; border: 0; padding: 0; color: var(--muted); font-size: 13px; }
+.quick-msgs { display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow-y: auto; }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick { width: 44px; height: 44px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; font-size: 20px; }
+.pick.ico { background: var(--bg-2); color: var(--fg); font-weight: 700; }
+.pick.on { border-color: var(--fg); }
+body.block .friend-marker .avatar, body.block .pick, body.block .stop-n, body.block .plan-marker.stop { border-radius: 0; }

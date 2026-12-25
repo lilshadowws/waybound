@@ -64,7 +64,7 @@ export function profileOf(id) { return state.members.find((m) => m.id === id) ||
 export const now = () => (core ? core.now() : Date.now()); // the clock shared by everybody
 
 // ---------- Doing things ----------
-const TEXT = {
+export const TEXT = {
   network: 'No connection. Try again when you are online.', server: 'The server did not answer properly. Try again in a moment.',
   not_signed_in: 'Sign in first', no_profile: 'Pick a username first',
   bad_username: 'Username: 3 to 20 letters, numbers or _', username_taken: 'That username is taken', no_user: 'There is nobody with that username',

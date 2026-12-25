@@ -644,7 +644,8 @@ begin
 end $$;
 
 -- Called once a day by .github/workflows/keepalive.yml: a free project pauses after a week without use.
-create function public.ping() returns text language sql stable set search_path = '' as $$ select 'ok' $$;
+-- It also clears out what is too old, so that happens even when nobody uses the app.
+create function public.ping() returns text language sql security definer set search_path = '' as $$ select private.tidy(); select 'ok' $$;
 
 -- ---------- Who may call what ----------
 
