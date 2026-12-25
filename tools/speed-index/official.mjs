@@ -125,6 +125,38 @@ const KINDS = {
     }
   },
 
+  // Japan's police: traffic regulations as one zipped CSV per prefecture, listed in a JSON file that the
+  // open data page loads. Shift-JIS; a line is "lon lat;lon lat".
+  async *jartic({ base, type, only }, work) {
+    const { targetList: list, targetMonth } = (await getJson(`${base}/opendata.json`)).find((e) => e.type === type);
+    console.log(`${list.length} files, ${targetMonth}, first ${list[0].link}`);
+    for (const { id, link } of only ? list.filter((l) => only.test(l.link)) : list) {
+      const file = path.join(work, `${id}.zip`), dir = path.join(work, `jp-${id}`);
+      download(base + link, file);
+      execFileSync('unzip', ['-qo', file, '-d', dir], { stdio: 'ignore' });
+      fs.rmSync(file);
+      for (const name of fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => /\.csv$/i.test(f))) {
+        let head = null, rest = '';
+        const dec = new TextDecoder('shift_jis');
+        for await (const chunk of fs.createReadStream(path.join(dir, name), { highWaterMark: 1 << 22 })) {
+          const rows = (rest + dec.decode(chunk, { stream: true })).split(/\r?\n/);
+          rest = rows.pop();
+          for (const row of rows) yield* one(row);
+        }
+        yield* one(rest);
+        function* one(row) {
+          const cells = row.replace(/^"|"$/g, '').split('","');
+          if (!head) { head = cells; return; }
+          const p = Object.fromEntries(head.map((h, k) => [h, cells[k]]).filter(([, v]) => v));
+          const { 規制場所の経度緯度: line, ...properties } = p;
+          if (!properties['速度'] || !line) return;
+          yield { type: 'Feature', properties, geometry: { type: 'LineString', coordinates: line.split(';').map((q) => q.trim().split(/\s+/).map(Number)) } };
+        }
+      }
+      fs.rmSync(dir, { recursive: true });
+    }
+  },
+
   // Norway's road database: objects of one type, with their line as WKT and their properties by number.
   async *nvdb({ url, type, filter = {} }) {
     let next = `${url}/vegobjekter/${type}?${new URLSearchParams({ ...filter, inkluder: 'egenskaper,geometri,lokasjon', srid: '4326', antall: '1000' })}`;
