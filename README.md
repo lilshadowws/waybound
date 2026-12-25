@@ -177,7 +177,7 @@ The project `waybound` (Frankfurt, free plan) exists and is entered in `js/confi
 
 **Free plan limits**: 200 phones connected at the same time, 2 million live messages a month, 500 MB of database, 50,000 people signing in a month. A free project is paused after a week without use, so `.github/workflows/keepalive.yml` calls it once a day (GitHub runs it from the default branch only). Supabase's built-in mail sender allows only a few mails an hour, so Google is the better way to sign in.
 
-**Tests**: `node tests/party.test.mjs` needs nothing else. With Docker, `tests/supabase/up.sh` starts the real Supabase services on your machine; then `node tests/party.live.mjs` plays through parties with up to 16 simulated phones, and `node tests/browser/party.mjs` drives three real browsers through joining, chat, voice, a lost connection and host controls.
+**Tests**: `node tests/party.test.mjs` needs nothing else. With Docker, `tests/supabase/up.sh` starts the real Supabase services on your machine; then `node tests/party.live.mjs` plays through parties with up to 16 simulated phones, and `node tests/browser/party.mjs` drives three real browsers through joining, chat, voice, a lost connection and host controls. `node tests/party.edge.mjs` plays the rough side: bad internet, a host whose phone dies, many changes at once. `node tests/browser/signin.mjs` checks the way back from Google and `node tests/browser/offline.mjs` a start without a connection; neither needs Docker.
 
 **Waze's speed traps** can't be added: Waze only shares its data with approved partners (mainly road authorities) through the Waze for Cities programme, and reading it any other way breaks Waze's terms. Waybound instead combines its own community reports with OpenStreetMap's fixed cameras.
 
