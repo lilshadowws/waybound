@@ -108,7 +108,7 @@ const KINDS = {
       type = hit;
     }
     for (let start = 0, last = -1; ; start += page) {
-      const json = await getJson(`${url}?${new URLSearchParams({ service: 'WFS', version, request: 'GetFeature', typeNames: type, outputFormat: format, srsName: 'EPSG:4326', ...(whole ? {} : { count: String(page) }), ...(whole ? {} : key ? { cql_filter: `${key} > ${last}`, sortBy: key } : { startIndex: String(start), ...(sort ? { sortBy: sort } : {}) }) })}`);
+      const json = await getJson(`${url}?${new URLSearchParams({ service: 'WFS', version, request: 'GetFeature', [version === '1.0.0' ? 'typeName' : 'typeNames']: type, outputFormat: format, srsName: 'EPSG:4326', ...(whole ? {} : { count: String(page) }), ...(whole ? {} : key ? { cql_filter: `${key} > ${last}`, sortBy: key } : { startIndex: String(start), ...(sort ? { sortBy: sort } : {}) }) })}`);
       if (key && json.features.length) last = json.features[json.features.length - 1].properties[key];
       yield* json.features;
       if (whole || json.features.length < page) return;
@@ -122,42 +122,6 @@ const KINDS = {
       const json = await getJson(next);
       yield* json.features;
       next = json.features.length ? json.links?.find((l) => l.rel === 'next')?.href : null;
-    }
-  },
-
-  // Japan's police: traffic regulations as one CSV per prefecture, linked from one page. Shift-JIS; a
-  // line is "lon lat;lon lat", several are separated by "/".
-  async *jartic({ page, link }, work) {
-    const html = await (await fetch(page, { headers: UA })).text();
-    const links = [...new Set([...html.matchAll(/href="([^"]+)"/g)].map((m) => new URL(m[1], page).href))];
-    // The list may also stand in a script of the page.
-    const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => new URL(m[1], page).href).filter((u) => new URL(u).host === new URL(page).host);
-    const code = [html, ...await Promise.all(scripts.map((u) => fetch(u, { headers: UA }).then((q) => q.text()).catch(() => '')))];
-    for (const m of code.join('\n').matchAll(/["'(]([^"'()\s]+\.(?:zip|csv))["')]/gi)) try { links.push(new URL(m[1], page).href); } catch { /* not a link */ }
-    const hits = [...new Set(links.filter((l) => link.test(l)))];
-    if (!hits.length) throw new Error(`no files linked; scripts: ${scripts.join(' ')}; near typeD: ${[...code.join('\n').matchAll(/.{0,160}(?:typeD|\.csv|\.zip).{0,200}/gi)].map((m) => m[0].trim()).slice(0, 14).join(' ## ')}`);
-    console.log(`${hits.length} files, first ${hits[0]}`);
-    let shown = false;
-    for (const [i, url] of hits.entries()) {
-      const file = path.join(work, `jp${i}${path.extname(new URL(url).pathname)}`), dir = path.join(work, `jpx${i}`);
-      download(url, file);
-      fs.mkdirSync(dir, { recursive: true });
-      if (file.endsWith('.zip')) execFileSync('unzip', ['-qo', '-O', 'cp932', file, '-d', dir], { stdio: 'ignore' }); else fs.copyFileSync(file, path.join(dir, 'a.csv'));
-      fs.rmSync(file);
-      for (const name of fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => /\.csv$/i.test(f))) {
-        const text = new TextDecoder('shift_jis').decode(fs.readFileSync(path.join(dir, name)));
-        let head = null;
-        for (const row of text.split(/\r?\n/)) {
-          if (!row) continue;
-          const cells = row.replace(/^"|"$/g, '').split('","');
-          if (!head) { head = cells; if (!shown) { shown = true; console.log(`${name}: ${head.join(' | ')}`); } continue; }
-          const at = (n) => cells[head.findIndex((h) => h.includes(n))];
-          if (!/^11[234]$/.test(at('共通規制種別コード') || '')) continue;
-          const parts = (at('規制場所の経度緯度') || '').split('/').map((t) => t.split(';').map((q) => q.trim().split(/\s+/).map(Number)).filter((q) => q.length === 2 && q.every(Number.isFinite)));
-          yield { properties: Object.fromEntries(head.map((h, k) => [h, cells[k]]).filter(([, v]) => v)), geometry: { type: 'MultiLineString', coordinates: parts } };
-        }
-      }
-      fs.rmSync(dir, { recursive: true });
     }
   },
 
@@ -278,7 +242,10 @@ async function main() {
   }
   const before = records.length;
   records = join(combine(records));
-  if (def.group) records = await keepGood(id, records);
+  if (def.group) {
+    records = await keepGood(id, records);
+    if (!records.length) throw new Error(`${id} refused: no part agrees with OpenStreetMap`);
+  }
   const check = await crosscheck(records);
   if (!check) console.log(`${id}: OpenStreetMap could not be asked, not compared`);
   else {

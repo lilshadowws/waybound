@@ -68,6 +68,7 @@ export function join(records, maxPoints = 400) {
     const j = l[0] === i ? l[1] : l[0];
     if (j === i || used[j]) return null;
     const r = records[j], leaves = key(r.pts[0]) === k;
+    if (r.group !== records[i].group) return null;
     const [f, b] = leaves ? [r.fwd, r.bwd] : [r.bwd, r.fwd];
     if (f !== fwd || b !== bwd) return null;
     return { j, pts: leaves ? r.pts : [...r.pts].reverse() };
@@ -76,7 +77,7 @@ export function join(records, maxPoints = 400) {
   for (let i = 0; i < records.length; i++) {
     if (used[i]) continue;
     used[i] = 1;
-    const { fwd, bwd } = records[i];
+    const { fwd, bwd, group } = records[i];
     let pts = [...records[i].pts];
     for (const back of [false, true]) {
       if (back) pts.reverse();
@@ -90,7 +91,7 @@ export function join(records, maxPoints = 400) {
       }
       if (back) pts.reverse();
     }
-    out.push({ fwd, bwd, pts });
+    out.push(group === undefined ? { fwd, bwd, pts } : { fwd, bwd, pts, group });
   }
   return out;
 }

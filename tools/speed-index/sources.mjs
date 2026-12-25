@@ -70,12 +70,6 @@ export const DOWNLOADS = {
     read: (p) => ({ value: p.SPEED_LIMIT, dir: p.BOUND || undefined }), // the exceptions to the general 50 km/h
     min: 2000,
   },
-  jp: {
-    // Limits decided by the prefectural police. 112: on a stretch; 113 varies and 114 is an area (zone 30).
-    get: { kind: 'jartic', page: 'https://www.jartic.or.jp/service/opendata/', link: /typeD.*\.(zip|csv)$|_k_\d\.\d\.(zip|csv)$/i },
-    read: (p) => (p['共通規制種別コード'] === '112' ? { value: p['速度'] } : null),
-    min: 20000,
-  },
   nz: {
     get: { kind: 'arcgis', url: 'https://services.arcgis.com/CXBb7LAjgIIdcsPt/ArcGIS/rest/services/SpeedLimitZoneFull__View/FeatureServer/0', where: "speedCategoryName='Permanent'", fields: ['speedLimitZoneValue', 'speedCategoryName', 'speedLimitZoneLanePurposeName'], page: 200, offset: 0.00002 },
     zones: true, roads: 'australia-oceania/new-zealand',
@@ -103,7 +97,7 @@ export const DOWNLOADS = {
     min: 50000,
   },
   'be-bru': {
-    get: { kind: 'wfs', url: 'https://data.mobility.brussels/geoserver/bm_network/wfs', type: 'bm_network:ville30', whole: true },
+    get: { kind: 'wfs', url: 'https://data.mobility.brussels/geoserver/bm_network/wfs', type: 'bm_network:ville30', whole: true, version: '1.0.0' },
     read: (p) => ({ value: p.speed }),
     min: 1000,
   },

@@ -48,6 +48,8 @@ assert.deepEqual(joined, [{ fwd: 50, bwd: 30, pts: line(0, 1, 2, 3) }, { fwd: 80
 assert.deepEqual(join([{ fwd: 50, bwd: 30, pts: line(1, 2) }, { fwd: 50, bwd: 30, pts: line(0, 1) }]), [{ fwd: 50, bwd: 30, pts: line(0, 1, 2) }]);
 assert.equal(join([0, 1, 2].map((i) => ({ fwd: 50, bwd: 50, pts: [[5, 52], [5 + i / 1000, 52.001]] }))).length, 3);
 assert.equal(join([{ fwd: 50, bwd: 50, pts: line(0, 1, 2, 0) }]).length, 1); // a loop
+// Lines of two states never join, and each keeps its state.
+assert.deepEqual(join([{ fwd: 50, bwd: 50, group: 1, pts: line(0, 1) }, { fwd: 50, bwd: 50, group: 1, pts: line(1, 2) }, { fwd: 50, bwd: 50, group: 2, pts: line(2, 3) }]).map((r) => [r.group, r.pts.length]), [[1, 3], [2, 2]]);
 
 // WKT, with heights and in latitude/longitude order
 assert.deepEqual(wkt('LINESTRING Z(59.1 10.2 5, 59.2 10.3 6)', true).coordinates, [[[10.2, 59.1], [10.3, 59.2]]]);
