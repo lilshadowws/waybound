@@ -369,18 +369,6 @@ body.night .route .m-tag, body.t-souls .m-tag, body.t-cyber .m-tag, body.t-stell
 .s-arrow { width: 30px; flex: none; display: grid; place-items: center; font-weight: 700; }
 .walk-steps small { display: block; color: var(--muted); font-size: 14px; }
 
-/* People */
-.people { list-style: none; padding: 0; margin: 0; }
-.people li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
-.people li:first-child { border-top: 0; }
-.avatar {
-  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; flex: none;
-}
-body.block .avatar { border-radius: 0; border: 2px solid #000; }
-.people .who { flex: 1; min-width: 0; }
-.people .who b { display: block; overflow: hidden; text-overflow: ellipsis; }
-.people .who small { color: var(--muted); }
-.party-card { background: var(--bg-2); border-radius: calc(var(--radius) - 4px); padding: 12px; margin-top: 8px; }
 .code { font-family: ui-monospace, Menlo, monospace; font-size: 22px; font-weight: 700; letter-spacing: 0.15em; }
 
 /* ---------- Navigation ---------- */
@@ -498,6 +486,8 @@ body.has-limit .drive-pill { left: calc(102px + var(--lb-w, 22px) + 8px + var(--
   position: absolute; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(var(--dock) + 160px + var(--safe-bottom)); width: max-content; max-width: min(460px, calc(100vw - 32px));
   background: #181c23; color: #fff; padding: 13px 18px; border-radius: min(var(--radius), 18px); font-size: 15px; display: flex; gap: 14px; align-items: center; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
 }
+/* With a panel open on a phone, messages lie over the search bar, not over the list or the text field. */
+@media (max-width: 759px) { body.sheet-open:not(.navigating) .toast { bottom: auto; top: calc(10px + var(--safe-top)); } }
 .toast button { flex: none; background: transparent; border: 0; color: #9cc1ff; font-weight: 700; padding: 10px 4px; margin: -10px 0; cursor: pointer; }
 
 /* The distance scale takes the look's colours, font and corners. */
