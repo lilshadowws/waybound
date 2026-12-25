@@ -26,7 +26,7 @@ const osrm = (geometry, steps) => ({ code: 'Ok', waypoints: [], routes: [{ durat
 const main = osrm(line, [step('depart', 'straight', 1500, 'First Road', at(0)), step('new name', 'straight', 1500, 'Second Road', at(1500)), step('turn', 'left', 2000, 'North Road', at(3000)), step('arrive', undefined, 0, '', at(3000, 2000))]);
 const detour = osrm([at(1000, -300), at(3000, -300), at(3000, 2000)], [step('depart', 'straight', 2000, 'Detour', at(1000, -300)), step('turn', 'left', 2300, 'North Road', at(3000, -300)), step('arrive', undefined, 0, '', at(3000, 2000))]);
 
-const browser = await pw.chromium.launch();
+const browser = await pw.chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 const failures = [];
 async function scene(name, fn, setup = {}) {
   const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], deviceScaleFactor: 1, serviceWorkers: 'block', ...setup.context });
@@ -175,6 +175,37 @@ const scenes = [
     await t.page.addInitScript(() => { delete Navigator.prototype.wakeLock; delete Navigator.prototype.getBattery; delete window.Notification; delete Navigator.prototype.permissions; });
     await t.open(); await t.start(); for (let e = 20; e <= 280; e += 20) await t.drive(at(e)); assert.match(await t.text('toast'), /Auto-Lock/);
   }, { context: pw.devices['iPhone 14'] }],
+  ['a trap from the party: one alert, by your own settings', async (t) => {
+    await t.open(); await t.start();
+    const got = await t.page.evaluate(async ([a, b]) => { const h = await import('/js/hazards.js'); return [h.receive({ type: 'police', lon: a[0], lat: a[1], dir: 90 }, 'kim'), h.receive({ type: 'police', lon: a[0], lat: a[1], dir: 90 }, 'lee'), h.receive({ type: 'mobile', lon: b[0], lat: b[1], dir: 270 }, 'kim')]; }, [at(1000), at(1800)]);
+    assert.deepEqual(got, [true, false, true]);
+    for (let e = 20; e <= 1900; e += 20) await t.drive(at(e));
+    const s = (await t.spoken()).filter((x) => /police|camera/i.test(x)); assert.deepEqual(s, ['Police ahead.'], 'the camera checks the other direction');
+    await t.page.evaluate(async (a) => { localStorage['wb.alertTypes'] = '{"police":false}'; }, 0); await t.page.reload(); await t.page.waitForFunction(() => window.gpsWatches() > 0);
+    await t.page.evaluate(async (a) => { const h = await import('/js/hazards.js'); h.receive({ type: 'police', lon: a[0], lat: a[1], dir: 90 }, 'kim'); }, at(2500));
+    for (let e = 1920; e <= 2600; e += 20) await t.drive(at(e)); assert.ok(!(await t.spoken()).some((x) => /police/i.test(x)), 'switched off here');
+  }],
+  ['voice chat gets quieter while the app speaks', async (t) => {
+    await t.open(); await t.page.mouse.click(5, 400);
+    const r = await t.page.evaluate(async () => {
+      // a friend's voice: a steady tone
+      const C = window.AudioContext; let ctx;
+      class Ctx extends C { constructor(o) { super(o); ctx = this; } }
+      const { createMixer } = await import('/js/audiomix.js');
+      const types = []; const session = { get type() { return types.at(-1); }, set type(x) { types.push(x); } };
+      const m = createMixer({ win: { AudioContext: Ctx, Audio: window.Audio, navigator: { audioSession: session } }, restMs: 1 });
+      await m.unlock(); m.setVoiceChat(true);
+      const osc = new OscillatorNode(ctx, { frequency: 300 }), out = new MediaStreamAudioDestinationNode(ctx); osc.connect(out); osc.start();
+      const bus = m.voiceBus(1); const level = () => bus.gain;
+      const voice = bus.add(out.stream);
+      const real = () => new Promise((ok) => { const c = new MessageChannel(); const end = ctx.currentTime + 0.5; c.port1.onmessage = () => (ctx.currentTime >= end ? ok() : c.port2.postMessage(0)); c.port2.postMessage(0); });
+      await real(); const before = level(), heard = voice.level();
+      const sound = m.play(new Float32Array(44100 * 5), 44100); await real(); const during = level(); const mid = types.at(-1);
+      sound.stop(); await real(); await real(); await real(); const after = level(); m.setVoiceChat(false);
+      return { before, heard, during, after, mid };
+    });
+    assert.ok(r.heard > 0.1, 'the voice arrives'); assert.ok(r.before > 0.95 && r.during < 0.25 && r.after > 0.9, JSON.stringify(r)); assert.equal(r.mid, 'play-and-record');
+  }],
   ['storage full', async (t) => {
     await t.page.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
     await t.open(); await t.start(); for (let e = 20; e <= 200; e += 20) await t.drive(at(e)); assert.ok(await t.navigating());

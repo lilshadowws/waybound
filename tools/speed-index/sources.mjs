@@ -106,11 +106,6 @@ export const DOWNLOADS = {
     read: (p) => ({ value: p.speed_limit }),
     min: 50000,
   },
-  'be-bru': {
-    get: { kind: 'wfs', url: 'https://data.mobility.brussels/geoserver/bm_network/wfs', type: 'bm_network:ville30', whole: true, version: '1.0.0' },
-    read: (p) => ({ value: p.speed }),
-    min: 1000,
-  },
   'de-be': { get: { kind: 'wfs', url: 'https://gdi.berlin.de/services/wfs/tempolimits', type: /tempo/i }, read: (p) => (p.zeit_t || p.dann_t ? null : { value: p.wert_ves }), min: 15000 },
   'ch-zh': { get: { kind: 'wfs', url: 'https://maps.zh.ch/wfs/TBAGeschZHWFS', type: /./, format: 'application/json; subtype=geojson' }, read: (p) => ({ value: p.geschw }), min: 1000 },
   'ch-be': { get: { kind: 'arcgis', url: 'https://map.bern.ch/arcgis/rest/services/Geoportal/Signalisierte_Hoechstgeschwindigkeit/MapServer/0' }, read: (p) => ({ value: p.V_sig }), min: 1500 },

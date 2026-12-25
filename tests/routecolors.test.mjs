@@ -8,7 +8,7 @@ const lum = (h) => {
 };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-const ROADS = ['motorway', 'trunk', 'primary', 'secondary', 'minor', 'service'];
+const ROADS = ['motorway', 'trunk', 'primary', 'secondary', 'minor', 'service', 'asphalt', 'asphaltMinor', 'asphaltService'];
 const report = [], fails = [];
 for (const look of Object.keys(ROUTE)) {
   for (const theme of ['day', 'night']) {
