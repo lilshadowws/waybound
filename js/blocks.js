@@ -233,7 +233,11 @@ const DECOR = {
     }
     if (store || (house && h2 < 0.3 && L >= 7)) {
       const fk = pick(['front', 'frontb', 'frontc', 'frontd'], h1);
-      add(fk, top, top + 2.2, q(0, L, -0.1, 0.25)); add(fk, top + 2.2, top + 3.2, q(L * 0.3, L * 0.7, -0.1, 0.25));
+      const plain = fk + 'p';
+      add(plain, top, top + 2.2, q(0, L, -0.1, 0.25)); add(plain, top + 2.2, top + 3.2, q(L * 0.3, L * 0.7, -0.1, 0.25));
+      // One sign in the middle, exactly one tile of the picture wide and thin, so the word is always complete.
+      const half = ctx.px19 * 32; // the picture is 64 CSS px wide at zoom 19
+      if (L >= half * 2 + 0.4) add(fk, top, top + 2.2, q(L / 2 - half, L / 2 + half, -0.22, -0.14));
       add('edge', top + 2.2, top + 2.4, q(-0.1, L * 0.3, -0.25, 0.35)); add('edge', top + 2.2, top + 2.4, q(L * 0.7, L + 0.1, -0.25, 0.35)); add('edge', top + 3.2, top + 3.45, q(L * 0.3 - 0.1, L * 0.7 + 0.1, -0.25, 0.35));
       ctx.front = true;
     }
@@ -294,7 +298,7 @@ function wallInset(poly, toM, toLL) {
 
 // look 'lego+' is Brick Town with raised studs (when zoomed in); plain 'lego'
 // keeps the studs painted on the roof texture, which is much lighter to draw.
-export function blockFeatures(poly, props, look = 'block') {
+export function blockFeatures(poly, props, look = 'block', clipped = false) {
   const withStuds = look === 'lego+';
   if (withStuds) look = 'lego';
   const S = SHAPE[look] || SHAPE.normal;
@@ -453,7 +457,6 @@ export function blockFeatures(poly, props, look = 'block') {
   const h1 = hash01(outer[0][0], outer[0][1], 1), h2 = hash01(outer[0][0], outer[0][1], 2);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of outer) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
-  const clipped = tileX(minX) !== tileX(maxX) || tileY(minY) !== tileY(maxY);
   // Neighbouring buildings share their party walls exactly. Two walls in the same place with
   // different textures fight over the pixel (the windows flicker between them as you pan or
   // zoom), so each wall sits a few centimetres inside the outline; roofs keep the full outline.
@@ -479,7 +482,7 @@ export function blockFeatures(poly, props, look = 'block') {
   if (dec && !clipped && outer.length <= 60) {
     const m = ccwRing(openRing(om));
     if (m.length >= 3) {
-      const ctx = { add, poly, om: m, toLL, top, area, c, S, wall, floor, cls, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m), out, base, plate };
+      const ctx = { add, poly, om: m, toLL, top, area, c, S, wall, floor, cls, h1, h2, rng: rngOf(h1), simple, edges: edgeList(m), out, base, plate, px19: (40075016.7 / 512 / 2 ** 19) * Math.cos((lat0 * Math.PI) / 180) };
       if (dec(ctx)) return out;
       front = !!ctx.front;
     }
@@ -521,11 +524,58 @@ export function blockFeatures(poly, props, look = 'block') {
   return out;
 }
 
+// Map tiles overlap a little, so a building on their border comes twice, often cut
+// off differently in each copy. Drawing both puts two walls with shifted windows in the
+// same place, which flicker. The complete copy wins; if there is none, each
+// tile's copy ends exactly at the border.
+// list: [{ poly, props, z, x, y }] (tile of each copy) -> the same list without doubles, `cut` set on trimmed ones.
+const lonOf = (x, n) => (x / n) * 360 - 180;
+const latOf = (y, n) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+export function joinTiles(list) {
+  const out = [], border = [];
+  for (const it of list) {
+    if (!Number.isFinite(it.z)) { out.push(it); continue; }
+    const n = 2 ** it.z, w = lonOf(it.x, n), e = lonOf(it.x + 1, n), t = latOf(it.y, n), b = latOf(it.y + 1, n);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of it.poly[0]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x0 >= w && x1 <= e && y0 >= b && y1 <= t) { out.push(it); continue; }
+    it.box = [x0, y0, x1, y1]; it.rect = [w, b, e, t];
+    // How far the copy reaches past its tile: the tiles' overlap ends at 1/64 of a tile.
+    const reach = Math.max((w - x0) / (e - w), (x1 - e) / (e - w), (b - y0) / (t - b), (y1 - t) / (t - b));
+    it.whole = reach < 0.0154;
+    border.push(it);
+  }
+  const whole = border.filter((it) => it.whole), eps = 4e-6; // under half a metre
+  out.push(...whole);
+  for (const it of border) {
+    if (it.whole) continue;
+    const [x0, y0, x1, y1] = it.box, h = it.props.render_height;
+    if (whole.some((k) => k.props.render_height === h && k.box[0] <= x0 + eps && k.box[1] <= y0 + eps && k.box[2] >= x1 - eps && k.box[3] >= y1 - eps && k.poly[0].some((p) => it.poly[0].some((q) => p[0] === q[0] && p[1] === q[1])))) continue;
+    const poly = it.poly.map((ring) => clipRing(ring, it.rect)).filter((ring, i) => i === 0 || ring.length >= 4);
+    if (poly[0].length >= 4) out.push({ ...it, poly, cut: true });
+  }
+  return out;
+}
+function clipRing(ring, [w, b, e, t]) {
+  let pts = ring.slice(0, -1);
+  for (const [axis, lim, sign] of [[0, w, 1], [0, e, -1], [1, b, 1], [1, t, -1]]) {
+    const next = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length], dp = (p[axis] - lim) * sign, dq = (q[axis] - lim) * sign;
+      if (dp >= 0) next.push(p);
+      if ((dp > 0 && dq < 0) || (dp < 0 && dq > 0)) { const f = dp / (dp - dq), c = [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; c[axis] = lim; next.push(c); }
+    }
+    pts = next;
+  }
+  return pts.length >= 3 ? [...pts, pts[0]] : [];
+}
+
 // Buildings are sent to the map in chunks, one GeoJSON source per map tile
 // (z14) of buildings, so a newly loaded tile only uploads its own buildings
 // instead of everything on screen again. Each chunk gets a copy of the
 // style's 'building-3d' layer (which itself stays on an empty source).
 const MAX_SLOTS = 32;
+const STUD_REACH = 140; // metres
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 // look() tells which look the map shows (a key of SHAPE).
@@ -534,7 +584,7 @@ export function createBlocks(map, look = () => 'block') {
   const tiles = new Map(); // tile key -> { slot, sig, data, look, used }
   let slots = []; // slot index -> tile key or null
   let template = null; // the style's building-3d layer, as JSON
-  let studsOn = false;
+  let studsOn = false, studsAt = null;
   let studTemplate = null; // and its raised-stud layer (Brick Town), if any
   let dirty = true;
   let timer = 0;
@@ -545,7 +595,10 @@ export function createBlocks(map, look = () => 'block') {
 
   function ensureSlot(i) {
     const { source, layer } = slotIds(i);
-    if (!map.getSource(source)) map.addSource(source, { type: 'geojson', data: EMPTY, tolerance: 0.2 });
+    // buffer 0: with an overlap every wall near the source's inner tile borders is drawn twice, with
+    // shifted windows (flicker), at twice the cost. maxzoom 16: from there on the borders, and so the
+    // windows, stay where they are at every zoom (5 cm grid).
+    if (!map.getSource(source)) map.addSource(source, { type: 'geojson', data: EMPTY, tolerance: 0.2, buffer: 0, maxzoom: 16 });
     if (!map.getLayer(layer)) map.addLayer({ ...template, id: layer, source }, 'building-3d');
     const sl = `building-studs-${i}`;
     if (studTemplate && !map.getLayer(sl)) map.addLayer({ ...studTemplate, id: sl, source }, 'building-3d');
@@ -560,30 +613,36 @@ export function createBlocks(map, look = () => 'block') {
     const z = map.getZoom();
     if (z >= 18.4) studsOn = true; else if (z < 18) studsOn = false;
     const mode = look() === 'lego' && studsOn ? 'lego+' : look();
+    // Raised studs are thousands of little cylinders: only the houses around you carry them, the rest keep painted ones.
+    const cc = map.getCenter(), kx = M_PER_DEG_LON * Math.cos((cc.lat * Math.PI) / 180);
+    const nearStuds = (p) => Math.hypot((p[0] - cc.lng) * kx, (p[1] - cc.lat) * M_PER_DEG_LAT) < STUD_REACH;
+    const moved = mode === 'lego+' && (!studsAt || Math.hypot((studsAt[0] - cc.lng) * kx, (studsAt[1] - cc.lat) * M_PER_DEG_LAT) > STUD_REACH * 0.35);
+    if (moved) studsAt = [cc.lng, cc.lat];
+    if (mode !== 'lego+') studsAt = null;
     tick++;
     // Group the polygons by the tile their first corner lies in.
     const groups = new Map();
-    const seen = new Set();
+    const seen = new Set(), copies = [];
     for (const f of feats) {
       const g = f.geometry;
       if (!g) continue;
       const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
       // A building that has parts in the data is drawn from its parts; drawing its outline as well puts two solids in the same place.
       if (f.properties.hide_3d === true || f.properties.hide_3d === 'true' || f.properties.hide_3d === 1) continue;
-      const ph = f.properties.render_height, pm = f.properties.render_min_height;
-      for (const poly of polys) {
-        const r = poly[0];
-        if (!r || !r.length) continue;
-        // Copies of a building from neighbouring tiles share every coordinate.
-        const key = `${mode}|${ph}|${pm}|${r.length}|${r[0][0]},${r[0][1]}|${r[r.length >> 1][0]}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const tk = tileX(r[0][0]) * 100000 + tileY(r[0][1]);
-        let grp = groups.get(tk);
-        if (!grp) { grp = { keys: [], polys: [], props: [], hash: 0 }; groups.set(tk, grp); }
-        grp.keys.push(key); grp.polys.push(poly); grp.props.push(f.properties);
-        for (let i = 0; i < key.length; i += 3) grp.hash = (grp.hash * 31 + key.charCodeAt(i)) | 0;
-      }
+      for (const poly of polys) if (poly[0] && poly[0].length >= 4) copies.push({ poly, props: f.properties, z: f._z, x: f._x, y: f._y });
+    }
+    for (const { poly, props, cut } of joinTiles(copies)) {
+      const r = poly[0], ph = props.render_height, pm = props.render_min_height;
+      // Copies of a building from neighbouring tiles share every coordinate.
+      const own = mode === 'lego+' && !nearStuds(r[0]) ? 'lego' : mode;
+      const key = `${own}|${cut ? 'c' : ''}${ph}|${pm}|${r.length}|${r[0][0]},${r[0][1]}|${r[r.length >> 1][0]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const tk = tileX(r[0][0]) * 100000 + tileY(r[0][1]);
+      let grp = groups.get(tk);
+      if (!grp) { grp = { keys: [], modes: [], polys: [], props: [], cuts: [], hash: 0 }; groups.set(tk, grp); }
+      grp.keys.push(key); grp.modes.push(own); grp.polys.push(poly); grp.props.push(props); grp.cuts.push(!!cut);
+      for (let i = 0; i < key.length; i += 3) grp.hash = (grp.hash * 31 + key.charCodeAt(i)) | 0;
     }
     if (cache.size > MAX_CACHE) cache.clear();
 
@@ -593,11 +652,11 @@ export function createBlocks(map, look = () => 'block') {
       // A tile's group also picks up edge pieces from whichever neighbours
       // are loaded, so it wobbles a little as the view moves. Only upload it
       // again when it really grew (more detailed tiles came in).
-      if (t && t.mode === mode && (t.sig === sig || grp.keys.length <= t.count * 1.05 + 10)) { t.used = tick; continue; }
+      if (t && t.mode === mode && (t.sig === sig || (!moved && grp.keys.length <= t.count * 1.05 + 10))) { t.used = tick; continue; }
       const features = [], items = [];
       for (let i = 0; i < grp.keys.length; i++) {
         let made = cache.get(grp.keys[i]);
-        if (!made) { made = blockFeatures(grp.polys[i], grp.props[i], mode); cache.set(grp.keys[i], made); }
+        if (!made) { made = blockFeatures(grp.polys[i], grp.props[i], grp.modes[i], grp.cuts[i]); cache.set(grp.keys[i], made); }
         for (const m of made) features.push(m);
         items.push([grp.polys[i], made]);
       }
@@ -635,6 +694,7 @@ export function createBlocks(map, look = () => 'block') {
     if (map.isMoving() && Date.now() - last > 1500) { last = Date.now(); schedule(500); }
   });
   map.on('idle', () => { if (dirty) schedule(); else scenery.populate(); });
+  map.on('moveend', () => { if (studsOn && studsAt) { const c = map.getCenter(); if (Math.hypot((studsAt[0] - c.lng) * M_PER_DEG_LON * Math.cos((c.lat * Math.PI) / 180), (studsAt[1] - c.lat) * M_PER_DEG_LAT) > STUD_REACH * 0.35) schedule(); } });
   map.on('zoomend', () => { // crossing the stud zoom needs a rebuild even when no new tile came in
     if (look() !== 'lego') return;
     const z = map.getZoom();

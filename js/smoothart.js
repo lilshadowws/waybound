@@ -103,7 +103,6 @@ function bricks(g, t, w, h, own = 1) {
 // The roof mosaic from the shared grid (see brickgrid.js): 8 x 8 studs.
 function mosaic(g, t, studs) {
   const k = t.night ? 0.3 : 1, S = 8;
-  if (!studs) { t.rect(0, 0, TILE_STUDS * S, TILE_STUDS * S, t.night ? 'rgb(14,14,17)' : 'rgb(64,66,76)'); return; } // the bricks are real geometry on top
   t.rect(0, 0, TILE_STUDS * S, TILE_STUDS * S, 'rgb(20,20,22)');
   for (const b of MOSAIC.bricks) {
     const p = BRICKS[b.k], c = [p[0] * k, p[1] * k, p[2] * k];
@@ -223,9 +222,7 @@ export const SMOOTH = {
     }
     rect(0, 15.2, 64, 0.8, 'rgba(0,0,0,0.22)');
   },
-  lmosaic(g, t) { // roof: a mosaic of bricks; painted studs unless 3D studs stand on it
-    mosaic(g, t, !(t.level >= 18)); // map patterns cross-fade between zoom levels: plain by zoom 19, where the 3D bricks and studs are fully shown
-  },
+  lmosaic(g, t) { mosaic(g, t, false); }, // roof under the raised bricks: the same bricks, no painted studs, so a cut brick at the edge stays coloured
   lmosaicp(g, t) { mosaic(g, t, true); }, // always painted studs (roofs too big for 3D studs)
   lstud(g, t) { // plate with 2 x 2 studs
     const { rgb, rect } = t;
@@ -280,7 +277,7 @@ export const SMOOTH = {
     rect(0, 0, 32, 16, t.rgb(0.6));
     for (let y = 0; y < 16; y += 1.6) { board(g, t, 0, y, 32, 1.6, 1); rect(0, y + 1.38, 32, 0.22, 'rgba(0,0,0,0.25)'); }
     weather(g, t, 32, 16, 60, true);
-    sign(g, t, 3, 7.3, 26, 5, t.word);
+    if (t.word) sign(g, t, 3, 7.3, 26, 5, t.word);
   },
   wadobe(g, t) { // adobe house: plastered wall, log beam ends under the roof, small arched window and door
     const { rect, rr, rgb, fix, rand } = t;
@@ -536,11 +533,14 @@ export const SMOOTH = {
 
 // Names the painter needs beyond colour (the sign word).
 const WORD_OF = {
-  weststore: 'STORE', weststoreb: 'MERCANTILE', westgeneral: 'GENERAL', westsaloon: 'SALOON', westhotel: 'HOTEL', westbank: 'BANK',
-  westjail: 'JAIL', westcourt: 'COURT', kartitem: 'ITEMS', westfront: 'SALOON', westfrontb: 'BARBER', westfrontc: 'DINER', westfrontd: 'SMITH', 
+  // Ground floors repeat along the wall and stop wherever the house ends, so their boards stay blank: a word would be cut in half.
+  weststore: '', weststoreb: '', weststorec: '', westgeneral: '', westsaloon: '', westhotel: '',
+  westfrontp: '', westfrontbp: '', westfrontcp: '', westfrontdp: '',
+  westbank: 'BANK', westjail: 'JAIL', westcourt: 'COURT', kartitem: 'ITEMS',
+  westfront: 'SALOON', westfrontb: 'BARBER', westfrontc: 'DINER', westfrontd: 'SMITH',
 };
 export function wordFor(name) {
-  if (WORD_OF[name]) return WORD_OF[name];
+  if (name in WORD_OF) return WORD_OF[name];
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return WORDS[Math.abs(h) % WORDS.length];

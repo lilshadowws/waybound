@@ -161,7 +161,7 @@ export const THEMES = {
       log: ['wuplog', '#8f6c48'], logdoor: ['westlog', '#8f6c48'], clap: ['wupclap', '#e6ddc6'], clapdoor: ['westclap', '#e6ddc6'], clapb: ['wupclap', '#b0a58c'], clapbdoor: ['westclapb', '#b0a58c'], clapc: ['wupclap', '#8fa08a'], clapcdoor: ['westclapc', '#8fa08a'], clapd: ['wupclap', '#b4785a'],
       adobe: ['westadobe', '#d2a878'], store: ['weststore', '#cbb084'], storeb: ['weststoreb', '#9c5a44'], saloon: ['westsaloon', '#8a4f3a'], hotel: ['westhotel', '#c9a982'], general: ['westgeneral', '#9aa07c'],
       brick: ['wupbrick', '#a4573f'], stone: ['wupstone', '#b9ab8e'], court: ['westcourt', '#d6c8a6'], bank: ['westbank', '#b9ab92'], jail: ['westjail', '#8f8576'], barn: ['westbarn', '#8e3b2b'], barnb: ['westbarnb', '#7c5a3e'],
-      front: ['westfront', '#dccfb0'], frontb: ['westfrontb', '#a8c2b2'], frontc: ['westfrontc', '#d9b27a'], frontd: ['westfrontd', '#b08a78'], deck: ['westedge', '#9a7a54'], edge: ['westedge', '#6a4a30'], slab: ['westflat', '#7d6a4c'],
+      front: ['westfront', '#dccfb0'], frontb: ['westfrontb', '#a8c2b2'], frontc: ['westfrontc', '#d9b27a'], frontd: ['westfrontd', '#b08a78'], frontp: ['westfrontp', '#dccfb0'], frontbp: ['westfrontbp', '#a8c2b2'], frontcp: ['westfrontcp', '#d9b27a'], frontdp: ['westfrontdp', '#b08a78'], deck: ['westedge', '#9a7a54'], edge: ['westedge', '#6a4a30'], slab: ['westflat', '#7d6a4c'],
     },
     ground: { bg: 'gpaper', residential: 'gdirt', industrial: 'gdirt', commercial: 'gdirt', hospital: 'gdirt', school: 'gdirt', cemetery: 'gtufts', pitch: 'gtufts', aeroway: 'gdirt', park: 'gtufts', wood: 'gwoodink', grass: 'gtufts', sand: 'gsand', water: 'gink' },
     roads: { surface: 'dirt', centre: null, edge: false, walk: true },

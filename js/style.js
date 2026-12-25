@@ -246,13 +246,12 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       PALETTE.forEach(([r, g, b], i) => colours.push(i, shade(r, g, b, 0.92), i + 6, shade(r, g, b, 1.2)));
       colours.push('#f2cd37');
       layers.push({
-        id: 'building-studs', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 18.6,
+        id: 'building-studs', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 18,
         filter: ['in', ['get', 't'], ['literal', ['stud', 'rbrick']]],
         paint: {
           'fill-extrusion-color': colours,
           'fill-extrusion-height': ['get', 'top'],
           'fill-extrusion-base': ['get', 'base'],
-          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 18.6, 0, 19, 1],
           'fill-extrusion-vertical-gradient': true,
         },
       });
@@ -288,9 +287,9 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       paint: { 'text-color': p.roadLabel, 'text-halo-color': p.labelHalo, 'text-halo-width': halo, 'text-halo-blur': haloBlur },
     },
     {
-      id: 'housenumber', type: 'symbol', source: 'omt', 'source-layer': 'housenumber', minzoom: 17,
-      layout: { 'text-field': ['get', 'housenumber'], 'text-font': fontR, 'text-size': 10 },
-      paint: { 'text-color': p.poi, 'text-halo-color': p.labelHalo, 'text-halo-width': 1 },
+      id: 'housenumber', type: 'symbol', source: 'omt', 'source-layer': 'housenumber', minzoom: 18,
+      layout: { 'text-field': ['get', 'housenumber'], 'text-font': fontR, 'text-size': 9.5, 'text-padding': 6 },
+      paint: { 'text-color': p.roadLabel, 'text-halo-color': p.labelHalo, 'text-halo-width': 1, 'text-opacity': 0.7 },
     },
     {
       id: 'poi', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 14,

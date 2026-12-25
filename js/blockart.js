@@ -735,7 +735,7 @@ const TEXTURE_KINDS = {
   weststore: 'wstore', weststoreb: 'wstore', westbarn: 'wbarn', westbrick: 'wbrick', westfront: 'wfront', westchim: 'wchim',
   westshingle: 'wshingle', westedge: 'wedge', westflat: 'wflat', westtin: 'wtin',
   westadobe: 'wadobe', westsaloon: 'wsaloon', westhotel: 'whotel', westgeneral: 'wgeneral', westbank: 'wbank', westjail: 'wjail', westcourt: 'wcourt',
-  westbarnb: 'wbarn', westfrontb: 'wfront', westfrontc: 'wfront', westfrontd: 'wfront', weststorec: 'wstore',
+  westbarnb: 'wbarn', westfrontb: 'wfront', westfrontc: 'wfront', westfrontd: 'wfront', westfrontp: 'wfront', westfrontbp: 'wfront', westfrontcp: 'wfront', westfrontdp: 'wfront', weststorec: 'wstore',
   neonplank: 'wallneon', neonbrick: 'wallneon', neonstone: 'wallneon', neonhall: 'wallneon', neonquartz: 'wallneon',
   kartfront: 'kcot', kartfrontb: 'kcotb', kartfrontc: 'kitem', kartfrontd: 'kgarage', kartfronte: 'kcot', kartfrontf: 'kcotb',
   kartcastle: 'kcastle', kartcastleb: 'kcastle', kartstand: 'kstand', kartglass: 'kglass',
