@@ -510,7 +510,7 @@ declare me uuid := private.me(); x record;
 begin
   select * into x from private.lock_party(me);
   if (x.p).owner <> me then
-    if exists (select 1 from public.party_members where user_id = (x.p).owner and seen_at > now() - interval '5 minutes') then raise exception 'host_is_here'; end if;
+    if exists (select 1 from public.party_members where user_id = (x.p).owner and seen_at > now() - interval '2 minutes') then raise exception 'host_is_here'; end if;
     update public.party_members set role = 'member' where user_id = (x.p).owner;
     update public.party_members set role = 'host' where user_id = me;
     update public.parties set owner = me where id = (x.p).id;

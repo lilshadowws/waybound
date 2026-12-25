@@ -42,7 +42,7 @@ export const CONFIG = {
   overpass: 'https://overpass-api.de/api/interpreter',
   overpassFallback: ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'], // tried when the first fails
 
-  // Static speed index (Austria, Germany): OpenStreetMap limits plus the Austrian GIP limits, built
+  // Static speed index: official speed limits (js/limitsources.js) and OpenStreetMap limits of Austria and Germany, built
   // monthly by .github/workflows/pages.yml and served next to the app. '' switches it off.
   speedIndex: 'speed-index/',
 

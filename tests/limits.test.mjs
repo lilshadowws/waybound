@@ -68,7 +68,7 @@ assert.equal(snap([lon, lat], null, ways, null), null);
 console.log('limit tests passed');
 
 // ---- Combined sources ----
-import { lookup, matchGip, sourceLabel } from '../js/limits.js';
+import { lookup, matchOfficial, sourceLabel } from '../js/limits.js';
 import { parseMaxspeed as pm, conditionalLimit, timeCondition, tagLimit, IMPLIED } from '../js/limitrules.js';
 
 // Country-aware zone and type values
@@ -83,6 +83,13 @@ assert.equal(pm('GB:nsl_single'), 97);
 assert.equal(pm('GB:nsl_dual'), 113);
 assert.equal(pm('DE:bicycle_road'), 30);
 assert.equal(pm('IT:motorway'), 130);
+assert.equal(pm('BE-VLG:rural'), 70); // a region's own rule before its country's
+assert.equal(pm('BE-WAL:rural'), 90);
+assert.equal(pm('GB-SCT:nsl_single'), 97);
+assert.equal(pm('EE:rural'), 90);
+assert.equal(IMPLIED.ES.residential, 30);
+assert.equal(IMPLIED.NZ.residential, 50);
+assert.equal(IMPLIED.US, undefined); // depends on the state
 assert.equal(pm('20 kph'), 20);
 // Time conditions: Monday 2026-12-14
 const mon8 = new Date(2026, 11, 14, 8, 0), mon20 = new Date(2026, 11, 14, 20, 0), sun8 = new Date(2026, 11, 13, 8, 0);
@@ -104,13 +111,13 @@ _setCountry('AT');
 const road = (id, tags, pts = east) => ({ id, tags, pts });
 const gipLine = road('g1', { highway: 'road', maxspeed: '70' });
 // 1. a live tag wins over GIP
-assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'primary', maxspeed: '50' })], gip: [gipLine] }), { id: 1, kmh: 50, implied: false, source: 'osm' });
+assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'primary', maxspeed: '50' })], official: [gipLine] }), { id: 1, kmh: 50, implied: false, source: 'osm' });
 // 2. GIP fills a road without a tag, before any guess
-assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'residential' })], gip: [gipLine] }), { id: 1, kmh: 70, implied: false, source: 'gip' });
+assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'residential' })], official: [gipLine] }), { id: 1, kmh: 70, implied: false, source: 'gip' });
 // 3. without live data, the index's OSM tag
 assert.deepEqual(lookup([lon, lat], 90, { live: [], index: [road('i1', { highway: 'primary', maxspeed: '80' })] }), { id: 'i1', kmh: 80, implied: false, source: 'osm-saved' });
 // ...before GIP, like a live tag
-assert.equal(lookup([lon, lat], 90, { live: [], index: [road('i1', { highway: 'primary', maxspeed: '80' })], gip: [gipLine] }).source, 'osm-saved');
+assert.equal(lookup([lon, lat], 90, { live: [], index: [road('i1', { highway: 'primary', maxspeed: '80' })], official: [gipLine] }).source, 'osm-saved');
 // 4. inferred: legal default, then a nearby road
 assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'residential' })] }), { id: 1, kmh: 50, implied: true, source: 'default' });
 assert.equal(lookup([lon + 0.0005, lat], 90, { live: town }).source, 'nearby');
@@ -122,21 +129,27 @@ assert.deepEqual(lookup([lon, lat], 90, { live: [road(2, { highway: 'motorway', 
 // nothing known
 assert.deepEqual(lookup([lon, lat], 90, { live: [road(3, { highway: 'primary' })] }), { id: 3, kmh: null, implied: false, source: null });
 // no road at all, but a GIP link
-assert.deepEqual(lookup([lon, lat], 90, { live: [], gip: [gipLine] }), { id: null, kmh: 70, implied: false, source: 'gip' });
+assert.deepEqual(lookup([lon, lat], 90, { live: [], official: [gipLine] }), { id: null, kmh: 70, implied: false, source: 'gip' });
 assert.equal(lookup([lon, lat], 90, { live: [] }), null);
 // GIP direction: a one-way link (limit only along it) does not answer for the other direction,
 // and a crossing link does not count
 const oneway = road('g2', { highway: 'road', 'maxspeed:forward': '100' });
-assert.deepEqual(matchGip([lon, lat], 90, [oneway]), { kmh: 100 });
-assert.equal(matchGip([lon, lat], 270, [oneway]), null);
-assert.equal(matchGip([lon, lat], 0, [gipLine]), null);
-assert.equal(matchGip([lon, lat + 20 / 110540], 90, [gipLine]), null); // 20 m away
+assert.deepEqual(matchOfficial([lon, lat], 90, [oneway]), { kmh: 100, source: 'gip' });
+assert.equal(matchOfficial([lon, lat], 270, [oneway]), null);
+assert.equal(matchOfficial([lon, lat], 0, [gipLine]), null);
+assert.equal(matchOfficial([lon, lat + 20 / 110540], 90, [gipLine]), null); // 20 m away
 // An averaged GIP value (see averagedGipLimit) is not shown, and a side road's limit is not taken instead
 const averaged = road('g3', { highway: 'road', maxspeed: 'variable' });
 const beside = { ...gipLine, id: 'g4', pts: gipLine.pts.map(([a, b]) => [a, b + 8 / 110540]) };
-assert.equal(matchGip([lon, lat], 90, [averaged, beside]), null);
-assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'residential' })], gip: [averaged], indexCountry: 'AT' }).source, 'default');
-assert.equal(lookup([lon, lat], 90, { live: [road(1, { highway: 'primary' })], gip: [averaged] }).kmh, null);
+assert.equal(matchOfficial([lon, lat], 90, [averaged, beside]), null);
+assert.deepEqual(lookup([lon, lat], 90, { live: [road(1, { highway: 'residential' })], official: [averaged], indexCountry: 'AT' }).source, 'default');
+assert.equal(lookup([lon, lat], 90, { live: [road(1, { highway: 'primary' })], official: [averaged] }).kmh, null);
 assert.equal(sourceLabel('gip'), 'GIP');
 assert.equal(sourceLabel(null), '');
+// Any other official source: its own name on the meter; two of its lines on top of each other give the lower
+const wkd = { ...gipLine, id: 'n1', official: 'nl' };
+assert.deepEqual(lookup([lon, lat], 90, { live: [], official: [wkd] }), { id: null, kmh: 70, implied: false, source: 'nl' });
+assert.equal(sourceLabel('nl'), 'WKD');
+assert.equal(matchOfficial([lon, lat], 90, [wkd, { ...wkd, tags: { highway: 'road', maxspeed: '50' } }]).kmh, 50);
+assert.equal(matchOfficial([lon, lat], 90, [wkd, { ...wkd, tags: { highway: 'road', maxspeed: '50' }, pts: wkd.pts.map(([a, b]) => [a, b + 5 / 110540]) }]).kmh, 70);
 console.log('limits ok');

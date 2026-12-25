@@ -151,7 +151,7 @@ await check('markers follow the others smoothly', async () => {
   }
   await anna.shot('04-map');
   gaps.sort((a, b) => a - b); steps.sort((a, b) => a - b);
-  assert.ok(gaps[12] < 25, `median distance to the true place ${gaps[12].toFixed(0)} m`);
+  assert.ok(gaps[12] < 6, `median distance to the true place ${gaps[12].toFixed(0)} m`);
   assert.ok(steps.at(-1) < 20, `largest jump ${steps.at(-1).toFixed(0)} m`);
   return `${gaps[12].toFixed(1)} m off at 50 km/h, largest step ${steps.at(-1).toFixed(1)} m`;
 });

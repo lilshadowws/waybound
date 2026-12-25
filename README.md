@@ -17,7 +17,7 @@ It opens in a **block look** inspired by blocky voxel games (grass, water and pl
 | 7. Shortest way to your destination by any transport | ✅ Car, public transport, bike and walking are calculated at the same time and listed fastest first. Public transport shows lines, times and changes. |
 | Speed trap alerts, like Waze | ✅ Tap **Report** to mark police, a mobile speed camera or a fixed camera where you are. Everyone on Waybound nearby sees it live. While driving you get a banner, a chime and a spoken warning about 30 seconds ahead (or anything on your route). The banner lies along the bottom row, behind the speed circle and over the buttons on the right, so the cursor stays free; it closes after 12 seconds (the ring around the × runs empty) or at once with the ×. After passing a report you're asked "Still there?". Reports expire 2 hours after the last confirmation, or sooner when people vote them gone. Fixed cameras mapped in OpenStreetMap are shown too. Both can be turned off in Settings. |
 | Rally pace notes | ✅ A rally co-driver for ordinary roads (Settings → Rally pace notes, the 🏁 switch on the route list, or the 🏁 button / ▲ panel while navigating). See [Rally pace notes](#rally-pace-notes) below. |
-| 8. Friends by username, see where they are, parties with a shared destination | ✅ Sign in with Google (Apple optional, email as backup), pick a username, add friends by username, see them live on the map with their trails, start a party at a destination, invite by code or link, and route everyone there. Needs a one-time Firebase setup (below). |
+| 8. Friends by username, see where they are, parties with a shared destination | ✅ Sign in with Google (email as backup), pick a username, add friends, start a party and invite by code or link. Everybody sees each other live, with a list of arrival times at the destination, shared stops, meeting points and routes, voice chat, text chat and quick messages, and host controls. One Supabase project serves everybody; see [Friends and parties](#friends-and-parties). |
 
 ## Navigation on phones
 
@@ -48,12 +48,12 @@ The logic lives in `js/nav/` (no DOM, tested in `tests/nav.test.mjs`); `js/app.j
 - **Search**: [Photon](https://photon.komoot.io/) by komoot. Free, no key.
 - **Places by kind (POIs)**: OpenStreetMap through the [Overpass API](https://overpass-api.de/), cached per map tile on the phone (IndexedDB) and kept with an offline area. Worldwide, no key. See [Places worldwide](#places-worldwide).
 - **Routing**: [OSRM](https://project-osrm.org/) servers run by FOSSGIS for car, bike and foot; [Transitous](https://transitous.org/) for public transport. Free, no key.
-- **Speed limits**: OpenStreetMap `maxspeed` tags via Overpass, plus a static index of Austria and Germany built monthly from [Geofabrik](https://download.geofabrik.de/) extracts and the Austrian authorities' [GIP](https://www.gip.gv.at/) data (CC BY 4.0), served with the app and saved with an offline area. See `tools/speed-index/README.md`.
+- **Speed limits**: OpenStreetMap `maxspeed` tags via Overpass, plus a static index built monthly, served with the app and saved with an offline area: the speed limits that authorities publish themselves (such as [GIP](https://www.gip.gv.at/) in Austria; all are listed in `js/limitsources.js`) and OpenStreetMap limits of Austria and Germany from [Geofabrik](https://download.geofabrik.de/) extracts. See `tools/speed-index/README.md`.
 - **Fixed speed cameras**: OpenStreetMap `highway=speed_camera` points via the [Overpass API](https://overpass-api.de/), cached for a week per area. Coverage depends on local mappers: good in much of Austria and Germany, patchy elsewhere.
 - **Spoken directions**: natural neural voices that run on the phone itself, no account and no API key. [Piper](https://github.com/rhasspy/piper) voice models (MIT; each voice has its own licence on its model card) run through [ONNX Runtime Web](https://onnxruntime.ai/) (MIT) in a Web Worker, with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) turning text into phonemes. The engine (`vendor/ort`, `vendor/piper`, about 13 MB) is served with the app; a voice (about 63 MB) is downloaded once from the [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) collection on Hugging Face, stored in the browser's Cache Storage, and works offline afterwards. Languages: English (US, UK), German, French, Spanish, Italian, Dutch, Polish, Czech and Portuguese, all with a natural voice (Portuguese needed the eSpeak Portuguese dictionary, added to `vendor/piper` by `tools/espeak-data/build.mjs`, and its own phoneme rules). Every voice is Piper's medium tier: the high tier (English, German, Italian only) speaks 6 to 8 times slower and would make directions late on a phone. One rule for every language picks the voice: the phone's own voice when it has a premium, enhanced, Siri, network or well-known natural voice for that language (larger models than anything that can run in a page), otherwise the natural voice; Settings → Voice and language can switch it per language. The phone voice picker prefers Premium and Enhanced voices. Until a voice is downloaded, or if it fails, the phone's own `speechSynthesis` voice speaks. Street names are spoken-form expanded (`js/names.js`: abbreviations, road numbers, German articles) and every sentence ends with a full stop for a natural falling tone; the audio is loudness-matched (RMS) with a 70 Hz high-pass and a soft limiter. All sentences go through one queue (`js/speaker.js`) with ids, priorities and stale checks. `js/neural/phonemes.js` adapts the phonemes of the shipped eSpeak build to what the newer Piper voices were trained on; `tests/phonemes.test.mjs` pins that against reference output.
 - **Sound and music**: Waybound never pauses, stops or restarts music from Spotify, Apple Music or any other app. All sound (spoken directions and the speed trap chime) plays through one Web Audio context (`js/audiomix.js`), never an `<audio>` element, because browsers treat a media element as music playback of its own: iOS then pauses other apps, and Chrome on Android takes full audio focus for longer clips. Where the [Audio Session API](https://www.w3.org/TR/audio-session/) exists (Safari on iPhone), the page declares itself `ambient` while quiet and `transient` while speaking, both types that mix with other audio. Safari on iPhone also ignores the phone's own voice, without any error, until the page has spoken once from a tap; the first tap speaks an empty sentence for that, and if the voice is still blocked when it is needed, the app asks for a tap. Opening the app plays nothing; sounds are queued so they never overlap. Limits: in `ambient` mode iOS follows the ring/silent switch, so a phone on silent also mutes the directions; and the phone's own voice (used until a natural voice is downloaded, or by choice) is played by the browser, which on some phones lowers the music while it speaks.
 - **Rally pace notes**: corners from the route's OpenStreetMap geometry (as returned by OSRM), junctions and roundabouts from the OSRM steps, crests and dips from the free [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data (Terrarium PNG, no key; SRTM, national terrain models and others, see their attribution), and for driving without a route the OSM roads already loaded for the speed limit. All in `js/rally/`.
-- **Friends and parties**: [Firebase](https://firebase.google.com/) Authentication (Google sign-in) and Realtime Database, on the free Spark plan. Firebase SDK bundled in `vendor/firebase/`.
+- **Friends and parties**: one [Supabase](https://supabase.com/) project on the free plan (sign-in, Postgres, Realtime), and WebRTC straight between the phones for voice. The client is bundled in `vendor/supabase/`.
 
 These free community services are fine for personal use and testing. If Waybound grows to many users, switch to paid or self-hosted equivalents; every URL lives in `js/config.js`.
 
@@ -78,7 +78,8 @@ js/saved.js           home, work, starred and recent places, on this phone only
 js/sheetdrag.js       dragging the bottom panel by its handle
 js/limits.js          speed limit of the road you are on: merges the sources below
 js/limitrules.js      reading OSM maxspeed tags (zones, country defaults, conditional limits)
-js/speedindex.js      static speed index for Austria and Germany (OSM + GIP), offline too
+js/speedindex.js      static speed index (official limits, and OSM for Austria and Germany), offline too
+js/limitsources.js    the official speed limit sources: names, licences, credits
 js/speedtiles.js      the index's tile format, shared with tools/speed-index/build.mjs
 tools/speed-index/    monthly index build (see its README)
 js/i18n.js            the app's own text: English in the code, other languages in js/lang/ (de)
@@ -89,13 +90,15 @@ js/routing.js         all transport modes, turn instructions
 js/search.js          place search (Photon, plus search by kind of place)
 js/poi.js             places worldwide: Overpass by map tile, on-phone cache, nearby / along route / offline name search
 js/poicats.js         the kinds of places: OSM tags and search words in nine languages
-js/social.js          sign-in, friends, live locations, parties (Firebase)
+js/social.js          sign-in, friends and parties for the rest of the app; connects js/party/ to Supabase
+js/party/             live (positions, arrival times), core (state, channels, reconnecting, outbox), voice (WebRTC), ui (markers, bar, panel)
+supabase/             database, access rules and functions; the optional voice relay function
+tests/supabase/       the real Supabase services on your own machine, for the tests
 js/rally/             rally pace notes: geometry, analyze (corners, grades, junctions, crests),
                       caller (timing, chaining, no repeats), phrases (10 languages), elevation,
                       roadahead (no route), routes + builder (custom routes, GPX), session (glue)
 js/geo.js             distance, polyline, sun position, formatting
-js/config.js          service URLs and Firebase config
-firebase/database.rules.json   who may read and write what
+js/config.js          service URLs and the address of the Supabase project
 sw.js, manifest.webmanifest, icons/   installable app
 ```
 
@@ -134,31 +137,39 @@ Search by kind of place ("fuel", "Apotheke", "farmacia", "toilets on route") wor
 
 **Limits.** Coverage is as good as OpenStreetMap is locally (excellent in Europe and most cities, thinner in some rural regions). The public Overpass servers are free and shared, so a search may take a second or two the first time and they may be busy; the app falls back to the other servers in `js/config.js`. For many users, run your own Overpass server (or use a paid one) and put its URL in `CONFIG.overpass`; nothing else changes.
 
-## Set up friends and parties
+## Friends and parties
 
-One-time setup, about 10 minutes, free, no credit card:
+Everybody uses the same Supabase project; nobody has to set anything up on their own phone.
 
-1. Go to the [Firebase console](https://console.firebase.google.com/), click **Create a project**, name it `waybound`. You can turn Google Analytics off.
-2. **Build → Authentication → Get started → Sign-in method**: enable **Google** (pick your email as support email) and **Email/Password** (a backup for friends without Google).
-3. Still in Authentication, open **Settings → Authorized domains → Add domain** and add `lilshadowws.github.io`.
-4. **Build → Realtime Database → Create database**: pick a location near you (for example Belgium, `europe-west1`) and start in **locked mode**.
-5. In the database's **Rules** tab, replace everything with the contents of [`firebase/database.rules.json`](firebase/database.rules.json) and click **Publish**.
-6. **Project settings (gear icon) → General → Your apps → Web (`</>`)**: register an app called `waybound` (no hosting needed). Copy the `firebaseConfig` values it shows into `firebase` in `js/config.js` and push.
-   To try it first on one device, paste the whole `firebaseConfig` snippet into the app under **Friends** instead.
+| Part | How it works |
+|---|---|
+| Joining | A 6-character code or a link (`?party=CODE`, kept while you sign in). Friends of members can join without a code unless the host switches that off. Up to 12 players. |
+| Live positions | Sent when something changed: faster in turns and at speed, rarely while parked. In between, the other phones move the marker along speed and direction on a shared clock. While voice chat is on, positions travel straight between the phones. |
+| Arrival times | Every phone calculates its own (from its navigation, or by asking the router now and then) and shares it. The bar and the party panel sort by arrival. |
+| Plan | One destination, stops in order, a meeting point that comes first until somebody taps Done, and one shared route to follow on the same roads. Changes are applied one after the other in the database, so two people can edit at once. |
+| Host | Remove players, mute, co-hosts, hand over, lock, new code, who may plan and invite, chat and voice on or off, one map style for all. When the host has been offline for 2 minutes anybody can take over; when the host leaves, the longest-standing co-host or member becomes host. |
+| Voice | Up to 12 people at once, phone to phone (WebRTC, Opus) with echo cancelling. Voices get quieter while a direction is spoken. |
+| Bad connection | The party stays on screen, messages wait and are sent once, and everything missed is fetched on return. A refresh or crash brings you back into the party. |
 
-The `firebaseConfig` values are not secret; Firebase expects them in web pages. The rules decide who can read what.
+**Privacy** (enforced by the database, not just the app): the app cannot read any table. Everything goes through functions that check who is asking (`supabase/migrations/`). Your position is visible only to accepted friends and the people in your party, and only while sharing is on. Positions travel over channels with secret names that change whenever somebody leaves, is removed or stops being a friend. Turning sharing off deletes your last position. Settings has "Delete my account", which removes everything stored.
 
-**Privacy** (enforced by the rules, not just the app): your location is readable only by accepted friends and by people in your current party, and only while "Share my location" is on. Turning sharing off deletes your last position.
+### Set up the shared project (once)
 
-If you set up Firebase before speed trap reports existed, paste the rules file again and click **Publish** so reports are allowed.
+1. Create a project at [supabase.com](https://supabase.com/dashboard) (free plan, region near you).
+2. Run `supabase/migrations/20261225180000_waybound.sql` in the **SQL editor**.
+3. **Realtime → Settings**: switch off **Allow public access**.
+4. **Authentication → URL Configuration**: site URL `https://lilshadowws.github.io/waybound/`, and the same address with `**` at the end as a redirect URL.
+5. **Google sign-in**: in the [Google Cloud console](https://console.cloud.google.com/auth/clients) create an OAuth client of type *Web application* with the redirect URL `https://<project>.supabase.co/auth/v1/callback`, then enter its ID and secret under **Authentication → Sign In / Providers → Google**.
+6. Put the project URL and the **publishable** key into `supabase` in `js/config.js`. Both are meant to be public. Never put a secret or `service_role` key there: this repository is public.
+7. Optional, for voice in networks that block direct connections: create a [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/), store it as the secrets `TURN_KEY_ID` and `TURN_KEY_TOKEN`, and deploy `supabase/functions/ice`.
+
+**Free plan limits**: 200 phones connected at the same time, 2 million live messages a month, 500 MB of database, 50,000 people signing in a month. A free project is paused after a week without use, so `.github/workflows/keepalive.yml` calls it once a day (GitHub runs it from the default branch only). Supabase's built-in mail sender allows only a few mails an hour, so Google is the better way to sign in.
+
+**Tests**: `node tests/party.test.mjs` needs nothing else. With Docker, `tests/supabase/up.sh` starts the real Supabase services on your machine; then `node tests/party.live.mjs` plays through parties with up to 16 simulated phones, and `node tests/browser/party.mjs` drives three real browsers through joining, chat, voice, a lost connection and host controls.
 
 **Waze's speed traps** can't be added: Waze only shares its data with approved partners (mainly road authorities) through the Waze for Cities programme, and reading it any other way breaks Waze's terms. Waybound instead combines its own community reports with OpenStreetMap's fixed cameras.
 
 **Speed camera warnings and the law**: in Germany and Switzerland drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are banned. Check the rules where you drive; alerts can be turned off under More → Settings.
-
-**Free plan limits** (Spark): 100 people connected at the same time, 1 GB stored, 10 GB downloaded per month. Google sign-in is free. Waybound sends a location update at most every 4 seconds while moving (about 150 bytes), so a group of friends stays far below these limits. Unlike some free plans, Firebase does not pause a project when it is idle.
-
-**Sign in with Apple** (optional) needs a paid Apple Developer account (99 USD per year): create a Services ID and key in Apple's developer portal, enable **Apple** in Firebase Authentication with those values, then set `apple: true` in `js/config.js`.
 
 ## Game-inspired looks
 
@@ -182,12 +193,11 @@ The satellite style uses Esri World Imagery and shows the required credit ("Powe
 Apple CarPlay only runs native iOS apps, and navigation apps need a CarPlay entitlement that Apple grants on request. A web app cannot appear on the CarPlay screen. The plan:
 
 1. Now: use Waybound's driving mode on the phone, mounted on the dashboard, added to the Home Screen.
-2. Follow-up: a native Swift app that reuses the same services (MapLibre Native for iOS, the same routing and Firebase backend), plus a CarPlay map template. Needs an Apple Developer account (99 USD per year) and Apple's approval of the CarPlay navigation entitlement.
+2. Follow-up: a native Swift app that reuses the same services (MapLibre Native for iOS, the same routing and Supabase backend), plus a CarPlay map template. Needs an Apple Developer account (99 USD per year) and Apple's approval of the CarPlay navigation entitlement.
 
 ## Next steps
 
 - CarPlay (native iOS app), as above.
 - Lane guidance and speed limits from OpenStreetMap `maxspeed`.
-- Party chat and "arrived" notifications.
 - Offline areas: download a city for use without signal.
 - Translations of turn instructions (currently English).

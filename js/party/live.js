@@ -1,6 +1,6 @@
 // The rules behind live positions, kept free of network and screen so they can be tested on their own:
 // when to send your position, how to draw the others smoothly, who counts as online, and the ETA list.
-import { Glide, angleDiff } from '../glide.js';
+import { angleDiff } from '../glide.js';
 import { distance } from '../geo.js';
 
 const RAD = Math.PI / 180;
@@ -9,7 +9,7 @@ const RAD = Math.PI / 180;
 // The others keep moving your marker along your last speed and course. So a new position only has to be sent when
 // that guess goes wrong (a turn, braking), plus a slow regular one. On a straight motorway that is one message
 // in 5 seconds; in town about one a second. Each message costs the free plan one for everybody in the party.
-export const SEND = { minGap: 1000, minGapBig: 2000, moving: 5000, still: 20000, off: 12, turn: 20 };
+export const SEND = { minGap: 1000, minGapBig: 2000, moving: 5000, still: 20000, off: 12, offStill: 25, turn: 20 };
 
 export function guess(last, now) { // where the others think you are
   const dt = Math.min(Math.max(0, (now - last.t) / 1000), 7);
@@ -25,24 +25,37 @@ export function shouldSend(last, cur, now, people = 2) {
   const moving = cur.s > 1;
   if (age >= (moving ? SEND.moving : SEND.still)) return true;
   // GPS wanders by about its accuracy: that is no reason to send.
-  const slack = Math.max(SEND.off, Math.min(60, moving ? cur.a / 2 : cur.a || 0));
+  const slack = moving ? Math.max(SEND.off, Math.min(60, cur.a / 2 || 0)) : Math.max(SEND.offStill, Math.min(60, cur.a || 0));
   if (distance(guess(last, now), [cur.lon, cur.lat]) > slack) return true;
   return moving && cur.h != null && (last.h == null || Math.abs(angleDiff(last.h, cur.h)) > SEND.turn);
 }
 
 // ---------- Drawing somebody else ----------
 // Positions carry the shared clock's time, so a message that took a second is drawn where the car is now.
+// The marker moves exactly along the guess; what a new position corrects fades out within about a second.
+const FADE = 500, SNAP = 250;
 export class RemoteTrack {
-  constructor() { this.glide = new Glide({ tau: 0.7, tauCourse: 0.5, horizon: 7, snap: 250 }); this.t = 0; }
+  constructor() { this.l = null; this.t = 0; this.dx = this.dy = this.dh = 0; this.from = 0; }
   // l: { lat, lon, h, s, t }; now: shared clock, ms. Late and repeated messages are ignored.
   add(l, now) {
     if (l.t <= this.t) return false;
+    const was = this.at(now);
     this.t = l.t;
-    this.glide.fix([l.lon, l.lat], l.s, l.h, Math.min(l.t, now) / 1000);
+    this.l = { lat: l.lat, lon: l.lon, s: l.s > 0.8 ? l.s : 0, h: Number.isFinite(l.h) ? l.h : this.l?.h ?? null, t: Math.min(l.t, now) };
+    this.from = now; this.dx = this.dy = this.dh = 0;
+    if (was) {
+      const p = guess(this.l, now);
+      if (distance(was.pos, p) < SNAP) { this.dx = was.pos[0] - p[0]; this.dy = was.pos[1] - p[1]; } // further is a jump: no long glide across town
+      if (was.course != null && this.l.h != null) this.dh = angleDiff(this.l.h, was.course);
+    }
     return true;
   }
-  at(now) { return this.glide.step(now / 1000); } // { pos, course }
-  moving(now) { return this.glide.speed > 0 && now - this.t < 8000; }
+  at(now) { // { pos, course }
+    if (!this.l) return null;
+    const p = guess(this.l, now), f = Math.exp(-Math.max(0, now - this.from) / FADE);
+    return { pos: [p[0] + this.dx * f, p[1] + this.dy * f], course: this.l.h == null ? null : (this.l.h + this.dh * f + 360) % 360 };
+  }
+  moving(now) { return !!this.l && ((this.l.s > 0 && now - this.t < 8000) || now - this.from < 3000); }
 }
 
 // ---------- Status ----------
