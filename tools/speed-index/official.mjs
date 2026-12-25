@@ -220,15 +220,25 @@ export function toRecords(def, feature, stats) {
 
 // For a source put together from many authorities (US states): each part has to agree with OpenStreetMap by
 // itself, and one that does not, or that cannot be compared, is left out.
-async function keepGood(id, records) {
-  const parts = Map.groupBy(records, (r) => r.group), good = [];
-  for (const [g, list] of parts) {
-    const c = await crosscheck(list, 160);
-    const ok = c && c.n >= 25 && c.agree / c.n >= MIN_PART;
-    console.log(`${id} ${g}: ${list.length} lines, ${c ? `agrees at ${c.agree} of ${c.n}` : 'not compared'}${ok ? '' : ', left out'}${c && !ok ? ` (${Object.entries(c.wrong).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} x${v}`).join('; ')})` : ''}`);
-    if (ok) for (const r of list) good.push(r);
-    await new Promise((q) => setTimeout(q, 1500)); // the Overpass servers are shared
+// When the servers were too busy for some, those get another try at the end, for as long as `minutes` allows.
+async function keepGood(id, records, minutes) {
+  const parts = Map.groupBy(records, (r) => r.group), good = [], until = Date.now() + minutes * 60e3;
+  let todo = [...parts.keys()];
+  for (let round = 0; todo.length && round < 3; round++) {
+    const busy = [];
+    for (const g of todo) {
+      const list = parts.get(g);
+      if (round && Date.now() > until) { busy.push(g); continue; }
+      const c = await crosscheck(list, 160);
+      await new Promise((q) => setTimeout(q, 1500)); // the Overpass servers are shared
+      if (!c) { busy.push(g); continue; }
+      const ok = c.n >= 25 && c.agree / c.n >= MIN_PART;
+      console.log(`${id} ${g}: ${list.length} lines, agrees at ${c.agree} of ${c.n}${ok ? '' : `, left out (${Object.entries(c.wrong).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} x${v}`).join('; ')})`}`);
+      if (ok) for (const r of list) good.push(r);
+    }
+    todo = busy;
   }
+  if (todo.length) console.log(`${id}: not compared, left out: ${todo.join(', ')}`);
   return good;
 }
 
@@ -274,7 +284,7 @@ async function main() {
   const before = records.length;
   records = join(combine(records));
   if (def.group) {
-    records = await keepGood(id, records);
+    records = await keepGood(id, records, def.minutes || 60);
     if (!records.length) throw new Error(`${id} refused: no part agrees with OpenStreetMap`);
   }
   const check = await crosscheck(records);
