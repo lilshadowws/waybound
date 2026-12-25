@@ -39,7 +39,13 @@
 .dot.online { background: #22c55e; } .dot.away { background: #eab308; } .dot.reconnecting { background: #f97316; }
 .link-note { color: var(--danger); font-weight: 600; }
 
-.sheet .chat { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 400px); height: calc(100dvh - 400px); min-height: 160px; overflow-y: auto; overscroll-behavior: contain; }
+.party-head { display: flex; align-items: center; gap: 4px; }
+.party-card .btn:not(.primary) { background: var(--bg); }
+.chat-page { display: flex; flex-direction: column; height: calc(100vh - 80px - var(--safe-top) - var(--safe-bottom)); height: calc(100dvh - 80px - var(--safe-top) - var(--safe-bottom)); min-height: 240px; }
+@media (min-width: 760px) { .chat-page { height: calc(100dvh - 150px - var(--safe-top) - var(--safe-bottom)); } }
+@media (max-height: 500px) { .chat-page { height: calc(100dvh - 60px - var(--safe-bottom)); min-height: 0; } }
+.chat-page > * { flex: none; }
+.chat-page .chat { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 60px; overflow-y: auto; overscroll-behavior: contain; }
 .chat li { max-width: 82%; align-self: flex-start; background: var(--bg-2); border-left: 4px solid var(--c); border-radius: var(--radius-s); padding: 7px 12px; }
 .chat li.mine { align-self: flex-end; background: var(--accent); color: var(--accent-fg); border-left: 0; }
 .chat li.pending { opacity: .6; }
@@ -47,7 +53,7 @@
 .chat li p { margin: 0; overflow-wrap: anywhere; }
 .chat li small { font-size: 11px; opacity: .75; }
 .chat li.ev { align-self: center; background: none; border: 0; padding: 0; color: var(--muted); font-size: 13px; }
-.quick-msgs { display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow-y: auto; }
+.quick-msgs { display: flex; flex-wrap: wrap; gap: 6px; max-height: 30vh; overflow-y: auto; }
 .picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick { width: 44px; height: 44px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; font-size: 20px; }
 .pick.ico { background: var(--bg-2); color: var(--fg); font-weight: 700; }

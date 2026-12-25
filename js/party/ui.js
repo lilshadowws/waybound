@@ -18,6 +18,26 @@ export const EVENTS = { joined: '{name} joined', left: '{name} left', removed: '
 export const STATUS = { online: 'online', away: 'app in the background', reconnecting: 'reconnecting', offline: 'offline' };
 const store = { get: (k, d) => { try { const v = localStorage.getItem('wb.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('wb.' + k, JSON.stringify(v)); } catch { /* full */ } } };
 
+// Turns what is on the screen into the new HTML by changing only what differs. So a button stays the same button
+// while a finger is on it, and scrolling, focus and what is being typed are kept.
+function patch(el, html) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  const same = (a, b) => a && a.nodeType === b.nodeType && a.nodeName === b.nodeName && a.dataset?.form === b.dataset?.form;
+  (function walk(now, want) {
+    const list = [...want.childNodes];
+    list.forEach((w, i) => {
+      const n = now.childNodes[i];
+      if (!same(n, w)) { if (n) n.replaceWith(w); else now.append(w); return; }
+      if (w.nodeType !== 1) { if (n.data !== w.data) n.data = w.data; return; }
+      for (const { name } of [...n.attributes]) if (!w.hasAttribute(name)) n.removeAttribute(name);
+      for (const { name, value } of w.attributes) if (n.getAttribute(name) !== value) n.setAttribute(name, value);
+      walk(n, w);
+    });
+    while (now.childNodes.length > list.length) now.lastChild.remove();
+  })(el, t.content);
+}
+
 export function createPartyUI(app) {
   const { S, $, map, social, toast, mixer } = app;
   const st = () => social.state;
@@ -195,7 +215,7 @@ export function createPartyUI(app) {
   }
   // From a place's panel: start a party there, or choose what the place is for the party.
   async function partyHere() {
-    const pl = S.place, data = { name: pl.title, lat: pl.coord[1], lon: pl.coord[0] };
+    const pl = S.place, data = { name: pl.title === tr('Dropped pin') ? '' : pl.title, lat: pl.coord[1], lon: pl.coord[0] };
     try {
       if (!st().party) { await social.createParty(partyName(), data); toast(tr('Party started. Invite your friends.')); openFriends('home'); return; }
       if (!canPlan()) { toast(tr('Only the host can change the plan')); return; }
@@ -212,7 +232,7 @@ export function createPartyUI(app) {
     updateTrip();
     if (!p || !isMod() || !target || target !== p.plan.dest || n.mode === 'transit' || distance(n.dest.coord, [target.lon, target.lat]) > 100 || offered === target.id) return;
     offered = target.id;
-    toast(tr('Share your route with the party?'), { label: tr('Share'), run: () => shareRoute() }, 5000);
+    setTimeout(() => { if (S.nav === n && st().party) toast(tr('Share your route with the party?'), { label: tr('Share'), run: () => shareRoute() }, 5000); }, 4000); // after what the start itself has to say
   }
   async function shareRoute() {
     const n = S.nav;
@@ -244,9 +264,7 @@ export function createPartyUI(app) {
         <button class="icon-btn" data-p="chat" aria-label="${tr('Chat')}">${icon('chat', 22)}${s.unread ? `<span class="badge">${s.unread}</span>` : ''}</button></div>`;
     }
     if (html === barHtml) return;
-    const x = slot.querySelector('.pb-list')?.scrollLeft || 0;
-    barHtml = html; slot.innerHTML = html;
-    if (x) slot.querySelector('.pb-list').scrollLeft = x;
+    barHtml = html; patch(slot, html);
     document.body.classList.toggle('in-party', !!html);
   }
   const isMuted = () => !!st().members.find((m) => m.me)?.muted;
@@ -256,7 +274,7 @@ export function createPartyUI(app) {
   // ------------------------------------------------------------------------------------------------
   const sw = (on, action, label) => `<button class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-p="${action}"><i></i></button>`;
   const row = (label, on, action) => `<div class="setting"><span>${label}</span>${sw(on, action, label)}</div>`;
-  const head = (title) => `<h2 class="set-head"><button class="icon-btn" data-p="home" aria-label="${tr('Back')}">${icon('back')}</button> ${title}</h2>`;
+  const head = (title) => `<h2 class="set-head party-head"><button class="icon-btn" data-p="home" aria-label="${tr('Back')}">${icon('back')}</button> ${title}</h2>`;
   const err = () => (message ? `<p class="error" role="alert">${esc(message)}</p>` : '');
 
   const pages = {
@@ -299,7 +317,7 @@ export function createPartyUI(app) {
       ${p.code ? `<div class="invite"><button class="code" data-p="copy" aria-label="${tr('Copy the code')}">${esc(p.code)}</button><button class="btn primary" data-p="invite">${icon('share', 20)}${tr('Invite')}</button></div>` : ''}
       <div class="party-card">
         ${plan.meet ? `<div class="target">🤝 <b>${esc(plan.meet.name || tr('Meeting point'))}</b>${canPlan() ? `<button class="btn small" data-p="meetdone">${tr('Done')}</button>` : ''}</div>` : ''}
-        <div class="target">🚩 <b>${plan.dest ? esc(plan.dest.name || tr('Party destination')) : `<span class="sub">${tr('No destination yet. Search a place and tap "Share with the party".')}</span>`}</b></div>
+        <div class="target">🚩 <b>${plan.dest ? esc(plan.dest.name || tr('Dropped pin')) : `<span class="sub">${tr('No destination yet. Search a place and tap "Share with the party".')}</span>`}</b></div>
         ${stops ? `<ul class="people">${stops}</ul>` : ''}
         <div class="row">
           ${target ? `<button class="btn primary" data-p="route">${icon('directions', 20)}${tr(plan.meet ? 'Go to the meeting point' : 'Route me there')}</button>` : ''}
@@ -347,9 +365,9 @@ export function createPartyUI(app) {
     if (!s.party) return pages.home();
     const rows = s.messages.map((m) => (m.kind === 'event' ? `<li class="ev">${esc(chatText(m))}</li>`
       : `<li class="${m.u === me() ? 'mine' : ''}${m.pending ? ' pending' : ''}" style="--c:${social.profileOf(m.u)?.color || '#888'}">${m.u === me() ? '' : `<b>${esc(m.name)}</b>`}<p>${esc(chatText(m))}</p><small>${m.failed ? tr('not sent') : m.pending ? tr('waiting to be sent') : fmtClock(new Date(m.t))}</small></li>`)).join('');
-    return `${head(tr('Chat'))}<ul class="chat" aria-live="polite">${rows || `<li class="ev">${tr('Nothing here yet.')}</li>`}</ul>
+    return `<div class="chat-page">${head(tr('Chat'))}<ul class="chat" aria-live="polite">${rows || `<li class="ev">${tr('Nothing here yet.')}</li>`}</ul>
       <div class="quick-msgs">${Object.entries(QUICK).map(([k, [e, t]]) => `<button class="btn small" data-safe data-p="quick:${k}">${e} ${tr(t)}</button>`).join('')}</div>
-      ${s.party.settings.chat === false ? `<p class="note">${tr('The host switched the chat off. Quick messages still work.')}</p>` : `<form class="inline-form chat-form" data-form="chat"><input name="text" placeholder="${tr('Message')}" aria-label="${tr('Message')}" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="btn primary" type="submit">${tr('Send')}</button></form>`}`;
+      ${s.party.settings.chat === false ? `<p class="note">${tr('The host switched the chat off. Quick messages still work.')}</p>` : `<form class="inline-form chat-form" data-form="chat"><input name="text" placeholder="${tr('Message')}" aria-label="${tr('Message')}" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="btn primary" type="submit">${tr('Send')}</button></form>`}</div>`;
   }
 
   function hostHtml() {
@@ -420,6 +438,7 @@ export function createPartyUI(app) {
     const page = current(), html = pages[page]();
     shown = html;
     app.openSheet('friends', html, page === 'chat');
+    if (page !== lastPage) $('sheet').scrollTop = 0;
     if (page === 'chat') { social.markRead(); toEnd(); }
     lastPage = page;
   }
@@ -429,19 +448,11 @@ export function createPartyUI(app) {
     if (S.panel !== 'friends') return;
     const page = current(), html = pages[page]();
     if (html === shown) return;
-    const body = $('sheet-body'), sheet = $('sheet');
-    const act = document.activeElement, typing = act && act.tagName === 'INPUT' && body.contains(act) ? act : null;
-    if (typing?.type === 'range') return;
     if (page !== lastPage) { openFriends(); return; }
     shown = html;
-    const kept = [...body.querySelectorAll('input[name]')].map((i) => [i.closest('form')?.dataset.form, i.name, i.value, i.defaultValue]);
-    const focus = typing && [typing.closest('form')?.dataset.form, typing.name, typing.selectionStart, typing.selectionEnd];
-    const y = sheet.scrollTop, c = body.querySelector('.chat'), low = c && c.scrollHeight - c.scrollTop - c.clientHeight < 60, cy = c?.scrollTop;
-    body.innerHTML = html;
-    for (const [form, name, value, was] of kept) if (value !== was) { const i = body.querySelector(`form[data-form="${form}"] input[name="${name}"]`); if (i) i.value = value; }
-    if (focus) { const i = body.querySelector(`form[data-form="${focus[0]}"] input[name="${focus[1]}"]`); if (i) { i.focus({ preventScroll: true }); try { i.setSelectionRange(focus[2], focus[3]); } catch { /* email fields */ } } }
-    sheet.scrollTop = y;
-    if (page === 'chat') { if (low) toEnd(); else { const n = body.querySelector('.chat'); if (n) n.scrollTop = cy; } social.markRead(); }
+    const c = document.querySelector('.chat'), low = c && c.scrollHeight - c.scrollTop - c.clientHeight < 60;
+    patch($('sheet-body'), html);
+    if (page === 'chat') { if (low) toEnd(); social.markRead(); }
   }
   function showPerson(id) { openFriends('person', id); }
 
@@ -575,7 +586,10 @@ export function createPartyUI(app) {
   }
   let lookTimer = 0;
 
+  let lastTarget = '';
   function update() {
+    const goal = `${st().party?.id} ${targetOf(st().party?.plan)?.id}`;
+    if (goal !== lastTarget && S.here) { lastTarget = goal; updateTrip(); } // a new destination: the others want your arrival time now
     syncPeople(); drawPlan(); paintBar(); refreshPanel(); syncLook(); joinPending();
     const badge = $('friends-badge'), n = st().incoming.length;
     if (badge.textContent !== String(n)) badge.textContent = n;

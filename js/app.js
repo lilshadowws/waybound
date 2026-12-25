@@ -2394,7 +2394,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Handy for debugging in the console.
-window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, speaker, neural, hazards };
+window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, speaker, neural, hazards, party };
 
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports
