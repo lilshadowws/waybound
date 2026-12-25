@@ -13,10 +13,28 @@ export const MODES = {
   foot: { label: 'Walk', icon: '🚶' },
 };
 
-async function osrm(mode, from, to, signal) {
+// Every request gives up after 15 seconds: on a weak connection a late answer is no use, a new try is.
+const LIMIT = 15000;
+async function ask(url, signal) {
+  const c = new AbortController(), stop = () => c.abort();
+  const timer = setTimeout(stop, LIMIT);
+  if (signal) { if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true }); }
+  try {
+    const res = await fetch(url, { signal: c.signal });
+    const text = await res.text(); // inside the time limit too: headers can arrive and the rest never
+    return { ok: res.ok, status: res.status, json: async () => JSON.parse(text) };
+  } catch (e) {
+    if (e.name === 'AbortError' && !(signal && signal.aborted)) throw new Error(tr('The route service did not answer in time'));
+    throw e;
+  } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', stop); }
+}
+
+// heading: the way you are driving, so a new route does not begin with turning round where you cannot.
+async function osrm(mode, from, to, signal, { heading = null } = {}) {
   const coords = `${from[0]},${from[1]};${to[0]},${to[1]}`;
   const url = `${CONFIG.osrm[mode]}${coords}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-  const res = await fetch(url, { signal });
+  let res = heading === null ? null : await ask(`${url}&bearings=${Math.round(heading) % 360},60;`, signal);
+  if (!res || !res.ok) res = await ask(url, signal); // no road runs that way here: from the nearest one, then
   if (!res.ok) throw new Error(tr('{mode}: routing failed ({code})', { mode: tr(MODES[mode].label), code: res.status }));
   const json = await res.json();
   if (json.code !== 'Ok' || !json.routes.length) throw new Error(tr('No route for {mode}', { mode: tr(MODES[mode].label) }));
@@ -45,8 +63,8 @@ async function transit(from, to, signal) {
     time: new Date().toISOString(),
     numItineraries: '4',
   });
-  let res = await fetch(`${CONFIG.transit}v6/plan?${params}`, { signal });
-  if (res.status === 404) res = await fetch(`${CONFIG.transit}v5/plan?${params}`, { signal });
+  let res = await ask(`${CONFIG.transit}v6/plan?${params}`, signal);
+  if (res.status === 404) res = await ask(`${CONFIG.transit}v5/plan?${params}`, signal);
   if (!res.ok) throw new Error(tr('{mode}: routing failed ({code})', { mode: tr('Transit'), code: res.status }));
   const json = await res.json();
   const its = (json.itineraries || []).filter((it) => it.legs.some((l) => !['WALK', 'BIKE', 'CAR'].includes(l.mode)));
@@ -122,8 +140,8 @@ export function planAll(from, to, modes, onResult) {
   }));
 }
 
-export function planOne(mode, from, to) {
-  return mode === 'transit' ? transit(from, to) : osrm(mode, from, to);
+export function planOne(mode, from, to, opts) {
+  return mode === 'transit' ? transit(from, to) : osrm(mode, from, to, undefined, opts);
 }
 
 // One route through several points in order (custom routes): car, bike or foot.
@@ -131,7 +149,7 @@ export async function planVia(mode, points, signal) {
   if (!points || points.length < 2) throw new Error(tr('A route needs at least two points'));
   const coords = points.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(';');
   const url = `${CONFIG.osrm[mode]}${coords}?overview=full&geometries=geojson&steps=true&continue_straight=true`;
-  const res = await fetch(url, { signal });
+  const res = await ask(url, signal);
   if (!res.ok) throw new Error(tr('{mode}: routing failed ({code})', { mode: tr(MODES[mode].label), code: res.status }));
   const json = await res.json();
   if (json.code !== 'Ok' || !json.routes.length) throw new Error(tr('No route through these points'));
