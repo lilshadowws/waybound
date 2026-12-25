@@ -22,8 +22,8 @@ const ckan = (site, dataset, match) => async (getJson) => {
 
 // The newest DD-MM-YYYY.zip in Rijkswaterstaat's folder listing.
 const WKD = 'https://downloads.rijkswaterstaatdata.nl/wkd/geogegevens/Geopackage/Maximum%20snelheden/';
-const newestWkd = async (_, fetch) => {
-  const html = await (await fetch(WKD)).text();
+const newestWkd = async (getJson) => {
+  const html = await getJson(WKD, { text: true });
   const day = (d) => d.split('-').reverse().join('');
   const days = [...new Set([...html.matchAll(/(\d\d-\d\d-\d{4})\.zip/g)].map((m) => m[1]))].sort((a, b) => day(b).localeCompare(day(a)));
   if (!days.length) throw new Error('no WKD file listed');
@@ -112,8 +112,7 @@ export const DOWNLOADS = {
     min: 10000,
   },
   'de-be': { get: { kind: 'wfs', url: 'https://gdi.berlin.de/services/wfs/tempolimits', type: /tempo/i }, read: (p) => (p.zeit_t || p.dann_t ? null : { value: p.wert_ves }), min: 15000 },
-  'ch-zh': { get: { kind: 'wfs', url: 'https://maps.zh.ch/wfs/TBAGeschZHWFS', type: /./, format: 'application/json; subtype=geojson' }, read: (p) => ({ value: p.geschw }), min: 1000 },
-  'ch-be': { get: { kind: 'arcgis', url: 'https://map.bern.ch/arcgis/rest/services/Geoportal/Signalisierte_Hoechstgeschwindigkeit/MapServer/0' }, read: (p) => ({ value: p.V_sig }), min: 1500 },
+  'ch-zh': { get: { kind: 'wfs', url: 'https://maps.zh.ch/wfs/TBAGeschZHWFS', type: /./, format: 'application/json; subtype=geojson' }, read: (p) => ({ value: p.geschw }), min: 1200 },
   'fr-01': {
     get: { kind: 'arcgis', url: 'https://geodata.ain.fr/server/rest/services/Hosted/externe_BDR_RD_AXE/FeatureServer/15' },
     read: (p) => ({ fwd: p.sens_croissant_pr, bwd: p.sens_decroissant_pr }), // -1: not given
