@@ -1,17 +1,19 @@
 // Builds the MapLibre style for every combination of look (normal / block) and
 // theme (day / night). Data: OpenMapTiles schema served by OpenFreeMap.
 import { CONFIG } from './config.js';
-import { PALETTES } from './palettes.js';
-import { THEMES } from './themes.js';
+import { THEMES, worldFor } from './themes.js';
 import { PALETTE } from './brickgrid.js';
+import { fontStacks } from './mapfonts.js';
+import { roadMetres, widthExpr, metresToPx } from './roads.js';
+import { roadSurface, surfaceExpr } from './roadart.js';
+import { worldOf } from './worldmats.js';
 import { makeTexture, iconImage, ICON_FOR_CLASS, iconKeyExpr, TEXTURE_LEVELS } from './blockart.js';
 
 export function palette(look, theme) {
-  if (THEMES[look]) return THEMES[look].palette[theme];
-  return PALETTES[look === 'block' ? 'block' : 'normal'][theme];
+  return worldFor(look).palette[theme];
 }
 
-// ---------- Pixel textures for the block look ----------
+// ---------- Textures ----------
 
 // Image ids look like "tex-<name>-<hex without #>[-z<level>]" so they can be
 // rebuilt on demand.
@@ -29,6 +31,7 @@ function makeImage(id) {
   const m = /^tex-([a-z]+)-([0-9a-f]{6})(?:-z(\d+))?$/i.exec(id);
   if (m) return makeTexture(m[1], '#' + m[2], m[3] ? Number(m[3]) : 0);
   if (id.startsWith('mc-')) return iconImage(id);
+  if (id.startsWith('rt-')) return roadSurface(id, Math.max(1, Math.min(2, Math.round(window.devicePixelRatio || 1))));
   return null;
 }
 
@@ -36,7 +39,7 @@ function makeImage(id) {
 export function imageIds(style) {
   const out = new Set();
   const walk = (v) => {
-    if (typeof v === 'string') { if (/^(tex|mc)-/.test(v)) out.add(v); }
+    if (typeof v === 'string') { if (/^(tex|mc|rt)-/.test(v)) out.add(v); }
     else if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === 'object') Object.values(v).forEach(walk);
   };
@@ -44,6 +47,7 @@ export function imageIds(style) {
   return [...out];
 }
 
+const rgba = (h, a) => `rgba(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',')},${a})`;
 const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name']];
 
 // Copy of an expression with every texture id switched to its zoom-level version.
@@ -55,54 +59,72 @@ function levelled(expr, level) {
 export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true } = {}) {
   if (look === 'satellite') return satelliteStyle(theme);
   const T = THEMES[look] || null; // game-inspired look, if any
+  const V = worldFor(look); // what every look has: facades, ground, roads, relief
   const p = palette(look, theme);
   const block = look === 'block';
-  const lab = (T && T.label) || {};
-  const fontR = ['Noto Sans Regular'];
-  const fontB = ['Noto Sans Bold'];
-  const fontL = lab.bold ? fontB : fontR;
-  const halo = T ? (lab.halo ?? 1.6) : block ? 2 : 1.4;
+  const lab = V.label;
+  // Game looks letter the map in their own typeface, drawn on the phone (mapfonts.js).
+  const own = fontStacks(look);
+  const fontR = own ? own.text : ['Noto Sans Regular'];
+  const fontB = own ? own.title : ['Noto Sans Bold'];
+  const fontL = own ? own.text : lab.bold ? fontB : fontR;
+  const halo = lab.halo;
   const haloBlur = T ? 0.3 : block ? 0 : 0.5;
   const upper = T ? !!lab.upperPlaces : !block;
   // Pattern texture for a ground layer, or null for a flat colour.
-  const groundTex = (key) => (block ? key : (T && T.ground && T.ground[key]) || null);
-  const capJoin = block ? { 'line-cap': 'butt', 'line-join': 'miter' } : { 'line-cap': 'round', 'line-join': 'round' };
+  const groundTex = (key) => V.ground[key] || null;
+  const capJoin = V.roads.square ? { 'line-cap': 'butt', 'line-join': 'miter' } : { 'line-cap': 'round', 'line-join': 'round' };
 
   // Fill helper: plain colour in normal look, pixel texture in block look.
   const fill = (id, sourceLayer, filter, key, extra = {}) => {
-    const tn = groundTex(key);
+    const tn = groundTex(key), paved = /^g(cobble|pave|panel|conc|clay|stripe)$/.test(tn || '');
     return {
       id, type: 'fill', source: 'omt', 'source-layer': sourceLayer, filter,
       paint: tn
-        ? { 'fill-pattern': textureId(tn, p[key]), ...extra }
+        ? { 'fill-pattern': paved ? ['step', ['zoom'], textureId('gplain', p[key]), 15, textureId(tn, p[key])] : textureId(tn, p[key]), ...extra }
         : { 'fill-color': p[key], 'fill-antialias': true, ...extra },
     };
   };
 
-  const roadW = (base) => ['interpolate', ['exponential', 1.5], ['zoom'], 5, base * 0.15, 10, base * 0.5, 14, base * 1.6, 18, base * 9, 20, base * 22];
-  const road = (id, classes, color, caseColor, base, minzoom = 0, extraFilter = null) => {
-    const f = ['all', ['in', ['get', 'class'], ['literal', classes]], ['!=', ['get', 'brunnel'], 'tunnel']];
-    if (extraFilter) f.push(extraFilter);
-    const caseW = ['interpolate', ['exponential', 1.5], ['zoom'], 5, base * 0.3, 10, base * 0.9, 14, base * 2.3, 18, base * 11, 20, base * 26];
-    return [
-      {
-        id: id + '-case', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom, filter: f,
-        layout: capJoin,
-        paint: { 'line-color': caseColor, 'line-width': caseW },
-      },
-      // Striped kerb (red and white) along the roads.
-      ...(T && T.curb ? [{
-        id: id + '-curb', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: Math.max(minzoom, 12), filter: f,
-        layout: { 'line-cap': 'butt', 'line-join': 'round' },
-        paint: { 'line-color': '#ffffff', 'line-width': caseW, 'line-dasharray': [1, 1] },
-      }] : []),
-      {
-        id, type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom, filter: f,
-        layout: capJoin,
-        paint: { 'line-color': color, 'line-width': roadW(base) },
-      },
-    ];
+  // Roads. From afar they are the lines of an atlas; from zoom 15 on they turn
+  // into the street itself, at its real width, with a surface, lane markings
+  // and pavements. One layer draws all classes, so crossings stay clean.
+  const R = V.roads;
+  const CLASSES = ['service', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
+  const cls = (of, other) => ['match', ['get', 'class'], ...CLASSES.flatMap((c) => [c, of(c)]), other ?? of('minor')];
+  const atlas = (c) => p[c === 'tertiary' ? 'secondary' : c], atlasCase = (c) => (c === 'service' ? p.minorCase : p[(c === 'tertiary' ? 'secondary' : c) + 'Case']);
+  const close = (c) => (c === 'service' ? p.asphaltService : c === 'minor' ? p.asphaltMinor : p.asphalt);
+  const AT = { service: [0, 0.2, 0.8], minor: [0.1, 0.4, 1.5], tertiary: [0.16, 0.55, 2], secondary: [0.2, 0.8, 2.4], primary: [0.4, 1.3, 2.9], trunk: [0.8, 1.6, 3.1], motorway: [0.9, 1.9, 3.4] };
+  // Width: atlas lines up to zoom 14, true metres from 16.5 on; extra = metres added on both sides together.
+  const width = (extra = 0, add = 0) => ['interpolate', ['exponential', 2], ['zoom'],
+    5, cls((c) => AT[c][0] + add * 0.3), 10, cls((c) => AT[c][1] + add * 0.6), 14, cls((c) => AT[c][2] + add),
+    16.5, cls((c) => metresToPx(roadMetres(c) + extra, 16.5) + add * 0.4), 22, cls((c) => metresToPx(roadMetres(c) + extra, 22))];
+  const FROM = { service: 14, minor: 12, tertiary: 10, secondary: 9, primary: 7, trunk: 5, motorway: 4 };
+  const isRoad = ['in', ['get', 'class'], ['literal', CLASSES]];
+  const shown = ['>=', ['zoom'], ['match', ['get', 'class'], ...CLASSES.flatMap((c) => [c, FROM[c]]), 12]];
+  const onLand = ['!', ['in', ['coalesce', ['get', 'brunnel'], ''], ['literal', ['tunnel', 'bridge']]]];
+  const onBridge = ['==', ['get', 'brunnel'], 'bridge'];
+  const line = (id, minzoom, filter, paint, layout = capJoin) => ({ id, type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom, filter: ['all', ...filter], layout: { ...layout, 'line-sort-key': cls((c) => CLASSES.indexOf(c), 0) }, paint });
+  const mix = (a, b, z0 = 15, z1 = 16.2) => ['interpolate', ['linear'], ['zoom'], z0, a, z1, b];
+  const streets = ['in', ['get', 'class'], ['literal', ['minor', 'tertiary', 'secondary', 'primary']]];
+  const lanes = (...k) => ['in', ['get', 'class'], ['literal', k]];
+  const twoWay = ['all', ['!=', ['get', 'oneway'], 1], ['!=', ['get', 'oneway'], -1]];
+  const flat = { 'line-cap': 'butt', 'line-join': 'round' };
+  const roadSet = (id, where) => {
+    const out = [line(`road-${id}case`, 4, [isRoad, where, shown], { 'line-color': mix(cls(atlasCase), R.curb ? p.mark : p.walk, 15.2, 16.4), 'line-width': width(R.curb ? 0.9 : 0.5, 1.6) })];
+    if (R.curb) out.push(line(`road-${id}curb`, 15, [isRoad, where, ['!=', ['get', 'class'], 'service']], { 'line-color': p.motorwayCase, 'line-width': width(0.9, 1.2), 'line-dasharray': [0.16, 0.16], 'line-opacity': mix(0, 1, 15, 15.6) }, flat));
+    out.push(line(`road-${id}fill`, 4, [isRoad, where, shown], { 'line-color': mix(cls(atlas), cls(close)), 'line-width': width() }));
+    if (R.surface) out.push(line(`road-${id}surface`, 16.6, [isRoad, where], { 'line-pattern': surfaceExpr(R.surface, CLASSES, roadMetres), 'line-width': width(), 'line-opacity': mix(0, 1, 16.6, 17.2) }));
+    return out;
   };
+  // Lane markings, in metres: dash lengths are multiples of the line's width.
+  const paintW = (m) => ['interpolate', ['exponential', 2], ['zoom'], 16, 0.7, 17.5, Math.max(0.9, metresToPx(m, 17.5)), 22, metresToPx(m, 22)];
+  const gap = (inset) => ['interpolate', ['exponential', 2], ['zoom'], 16, cls((c) => metresToPx(roadMetres(c) - inset, 16)), 22, cls((c) => metresToPx(roadMetres(c) - inset, 22))];
+  const markFade = mix(0, theme === 'night' ? 0.8 : 0.9, 16, 16.6);
+  const marks = [];
+  if (R.edge) marks.push(line('road-mark-edge', 16, [lanes('primary', 'trunk', 'motorway', 'secondary'), ['!=', ['get', 'brunnel'], 'tunnel']], { 'line-color': p.mark, 'line-width': paintW(0.14), 'line-gap-width': gap(0.9), 'line-opacity': markFade }, flat));
+  if (R.centre === 'double') marks.push(line('road-mark-centre', 16, [lanes('tertiary', 'primary', 'secondary'), twoWay, ['!=', ['get', 'brunnel'], 'tunnel']], { 'line-color': p.markb, 'line-width': paintW(0.12), 'line-gap-width': ['interpolate', ['exponential', 2], ['zoom'], 16, 0.7, 22, metresToPx(0.2, 22)], 'line-opacity': markFade }, flat));
+  if (R.centre) marks.push(line('road-mark-lane', 16, [R.centre === 'double' ? ['any', lanes('trunk', 'motorway'), ['all', lanes('primary', 'secondary'), ['!', twoWay]]] : lanes('tertiary', 'secondary', 'primary', 'trunk', 'motorway', ...(look === 'lego' || look === 'kart' ? ['minor'] : [])), ['!=', ['get', 'brunnel'], 'tunnel']], { 'line-color': p.mark, 'line-width': paintW(0.16), 'line-dasharray': [18, 24], 'line-opacity': markFade }, flat));
 
   const layers = [
     groundTex('bg')
@@ -122,12 +144,22 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     fill('landuse-pitch', 'landuse', ['in', ['get', 'class'], ['literal', ['pitch', 'stadium', 'playground']]], 'pitch'),
     fill('aeroway', 'aeroway', ['==', ['geometry-type'], 'Polygon'], 'aeroway'),
 
+    // Hills, lit in the look's own light; gone by the time streets are read.
+    { id: 'relief', type: 'hillshade', source: 'relief', maxzoom: 15, paint: { 'hillshade-shadow-color': rgba(V.relief.shadow, theme === 'night' ? 0.75 : 0.6), 'hillshade-highlight-color': rgba(V.relief.light, theme === 'night' ? 0.12 : 0.4), 'hillshade-accent-color': rgba(V.relief.shadow, 0.25), 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 6, V.relief.strength * 0.6, 12, V.relief.strength, 14, V.relief.strength * 0.7, 15, 0] } },
     {
       id: 'waterway', type: 'line', source: 'omt', 'source-layer': 'waterway',
       filter: ['!=', ['get', 'brunnel'], 'tunnel'], layout: capJoin,
       paint: { 'line-color': p.waterLine, 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 8, 0.5, 14, 2, 20, 12] },
     },
+    { // the bank: sand, quay or ink line just outside the water
+      id: 'water-shore', type: 'line', source: 'omt', 'source-layer': 'water', minzoom: 11, filter: ['!=', ['get', 'brunnel'], 'tunnel'], layout: { 'line-join': 'round' },
+      paint: { 'line-color': p.shore, 'line-width': widthExpr(look === 'west' ? 3 : 7, { z10: 1, z14: look === 'west' ? 2 : 3 }) },
+    },
     fill('water', 'water', ['!=', ['get', 'brunnel'], 'tunnel'], 'water'),
+    { // shallows along the edge
+      id: 'water-foam', type: 'line', source: 'omt', 'source-layer': 'water', minzoom: 12, filter: ['!=', ['get', 'brunnel'], 'tunnel'], layout: { 'line-join': 'round' },
+      paint: { 'line-color': p.foam, 'line-width': widthExpr(2.4, { z14: 1.6 }), 'line-blur': widthExpr(1, { z14: 0.6 }), 'line-opacity': 0.7 },
+    },
 
     {
       id: 'aeroway-runway', type: 'line', source: 'omt', 'source-layer': 'aeroway', minzoom: 11,
@@ -140,31 +172,32 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       id: 'tunnel', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 12,
       filter: ['all', ['==', ['get', 'brunnel'], 'tunnel'], ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor']]]],
       layout: capJoin,
-      paint: { 'line-color': p.minor, 'line-opacity': 0.5, 'line-width': roadW(1), 'line-dasharray': [1, 0.5] },
+      paint: { 'line-color': p.minor, 'line-opacity': 0.4, 'line-width': width(), 'line-dasharray': [1, 0.5] },
     },
 
     {
       id: 'path', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 14,
       filter: ['all', ['in', ['get', 'class'], ['literal', ['path', 'track']]], ['!=', ['get', 'brunnel'], 'tunnel']],
       layout: capJoin,
-      paint: { 'line-color': p.path, 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1, 18, 3, 20, 6], 'line-dasharray': block ? [2, 1] : [2, 1.5] },
+      paint: { 'line-color': p.path, 'line-width': widthExpr(1.5, { z14: 0.9 }), 'line-dasharray': block ? [2, 1] : [2, 1.2] },
     },
-    ...road('road-service', ['service'], p.service, p.minorCase, 0.5, 14),
-    ...road('road-minor', ['minor'], p.minor, p.minorCase, 0.8, 12),
-    ...road('road-secondary', ['secondary', 'tertiary'], p.secondary, p.secondaryCase, 1.1, 9),
-    ...road('road-primary', ['primary'], p.primary, p.primaryCase, 1.3, 7),
-    ...road('road-trunk', ['trunk'], p.trunk, p.trunkCase, 1.5, 5),
-    ...road('road-motorway', ['motorway'], p.motorway, p.motorwayCase, 1.6, 4),
+    // Pavements lie under every road, so they never cut across one.
+    ...(R.walk ? [line('road-walk', 15.4, [streets, onLand], { 'line-color': p.walk, 'line-width': width(4.6), 'line-opacity': mix(0, 1, 15.4, 16.2) })] : []),
+    // Light spilling from neon roads.
+    ...(R.glow ? [line('road-glow', 11, [lanes('motorway', 'trunk', 'primary', 'secondary'), onLand], { 'line-color': cls(atlas), 'line-width': width(9, 7), 'line-blur': ['interpolate', ['exponential', 2], ['zoom'], 11, 5, 16, 14, 20, 120], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0.3, 16, 0.34, 18, 0.2] })] : []),
+    ...roadSet('', onLand),
     {
       id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 10,
       filter: ['all', ['in', ['get', 'class'], ['literal', ['rail', 'transit']]], ['!=', ['get', 'brunnel'], 'tunnel']],
-      paint: { 'line-color': p.rail, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 16, 2, 20, 4] },
+      paint: { 'line-color': p.rail, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 15, 1.4, 17, 1] , 'line-gap-width': ['interpolate', ['exponential', 2], ['zoom'], 15.5, 0, 16.5, metresToPx(1.4, 16.5), 22, metresToPx(1.4, 22)] },
     },
     {
       id: 'rail-ties', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 13,
       filter: ['all', ['in', ['get', 'class'], ['literal', ['rail', 'transit']]], ['!=', ['get', 'brunnel'], 'tunnel']],
-      paint: { 'line-color': p.rail, 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 3, 18, 8], 'line-dasharray': [0.2, 2] },
+      paint: { 'line-color': p.rail, 'line-width': widthExpr(2.4, { z14: 3 }), 'line-dasharray': [0.12, 0.36] },
     },
+    ...roadSet('bridge-', onBridge),
+    ...marks,
 
     {
       id: 'boundary', type: 'line', source: 'omt', 'source-layer': 'boundary',
@@ -175,29 +208,19 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     // Flat building footprints (also visible when 3D is off).
     {
       id: 'building', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13,
-      paint: block
-        ? { 'fill-pattern': textureId('roofslab', p.roofslab) }
-        : { 'fill-color': p.building, 'fill-outline-color': p.buildingOutline, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 1] },
+      paint: { 'fill-color': p.building, 'fill-outline-color': p.buildingOutline, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 1] },
     },
   ];
 
   if (buildings3d) {
     // 3D buildings come from the 'wb-blocks' source, which js/blocks.js fills
     // from the tile buildings: each building gets walls picked by its height
-    // and footprint size, and a roof shaped to its size. The block look uses
-    // pixel textures; game looks use their own textures or plain colours.
-    const BLOCK_TEX = { plank: 'wallplank', brick: 'wallbrick', stone: 'wallstone', hall: 'wallhall', quartz: 'wallquartz', tile: 'rooftile', slate: 'roofslate', edge: 'roofedge', box: 'roofbox', slab: 'roofslab' };
-    const texOf = (k) => (block ? BLOCK_TEX[k] : T && T.walls ? T.walls[k] : null);
-    const hexOf = (k) => (block ? p[BLOCK_TEX[k]] : p.houses[k]);
-    const textured = block || !!(T && T.walls);
+    // and footprint size, painted by facades.js, voxelart.js or smoothart.js.
+    // Sloped roofs, trees, lamps, shadows and night light are js/scenery.js.
+    const tex = (k) => textureId(V.walls[k], p.houses[k]);
     const looks = ['match', ['get', 't']];
-    // A look may add kinds of its own (colour variety, chimneys, chequered trim).
-    const kinds = !block && T && T.walls ? Object.keys(T.walls) : Object.keys(BLOCK_TEX);
-    for (const k of kinds) {
-      if (k === 'slab') continue;
-      looks.push(k, textured ? textureId(texOf(k), hexOf(k)) : hexOf(k));
-    }
-    looks.push(textured ? textureId(texOf('slab'), hexOf('slab')) : hexOf('slab'));
+    for (const k of Object.keys(V.walls)) if (k !== 'slab') looks.push(k, tex(k));
+    looks.push(tex('slab'));
     // One fixed-size image per kind: the patched map library keeps its ground size
     // the same at every zoom (see blockart.js), so nothing depends on the zoom.
     const pattern = levelled(looks, TEXTURE_LEVELS[0]);
@@ -205,10 +228,10 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       id: 'building-3d', type: 'fill-extrusion', source: 'wb-blocks', minzoom: 14,
       ...(T && T.studs ? { filter: ['!', ['in', ['get', 't'], ['literal', ['stud', 'rbrick']]]] } : {}),
       paint: {
-        ...(textured ? { 'fill-extrusion-pattern': pattern } : { 'fill-extrusion-color': looks }),
+        'fill-extrusion-pattern': pattern,
         'fill-extrusion-height': ['get', 'top'],
         'fill-extrusion-base': ['get', 'base'],
-        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, textured ? 1 : 0.92],
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
         'fill-extrusion-vertical-gradient': false,
       },
     });
@@ -259,10 +282,10 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
       id: 'road-label', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 13,
       filter: ['!', ['in', ['get', 'class'], ['literal', ['rail', 'transit', 'ferry']]]],
       layout: {
-        'symbol-placement': 'line', 'text-field': NAME, 'text-font': block || lab.bold ? fontB : fontR,
+        'symbol-placement': 'line', 'text-field': NAME, 'text-font': fontL,
         'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 18, 14], 'text-max-angle': 30,
       },
-      paint: { 'text-color': p.roadLabel, 'text-halo-color': block ? p.labelHalo : p.labelHalo, 'text-halo-width': halo, 'text-halo-blur': haloBlur },
+      paint: { 'text-color': p.roadLabel, 'text-halo-color': p.labelHalo, 'text-halo-width': halo, 'text-halo-blur': haloBlur },
     },
     {
       id: 'housenumber', type: 'symbol', source: 'omt', 'source-layer': 'housenumber', minzoom: 17,
@@ -303,16 +326,19 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
     },
   );
 
+  const W = worldOf(look, theme); // the sun, the same one the scenery is lit by
   return {
     version: 8,
     name: `waybound-${look}-${theme}`,
-    glyphs: CONFIG.glyphs,
+    ...(own ? {} : { glyphs: CONFIG.glyphs }), // without a glyph address the map library draws the letters itself
     sprite: CONFIG.sprite,
     sources: {
       omt: {
         type: 'vector', url: CONFIG.tiles,
         attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>',
       },
+      // Terrain Tiles on AWS Open Data, the same free source as the rally notes (js/rally/elevation.js).
+      relief: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 12, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">Terrain Tiles</a>' },
       ...(buildings3d ? { 'wb-blocks': { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 } } : {}),
     },
     sky: {
@@ -321,9 +347,7 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
         : { 'sky-color': block ? '#7fb2ff' : '#a7cdf2', 'horizon-color': '#e6f0fa', 'fog-color': '#ffffff', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.9 }),
       ...(T ? T.sky[theme] : {}),
     },
-    light: theme === 'night'
-      ? { anchor: 'viewport', color: '#9fb0d0', intensity: 0.3 }
-      : { anchor: 'viewport', color: '#ffffff', intensity: 0.4 },
+    light: { anchor: 'map', position: [1.4, W ? W.azimuth : 225, W ? 90 - W.altitude : 45], color: theme === 'night' ? '#b4c2e6' : '#fff6e6', intensity: theme === 'night' ? 0.28 : 0.42 },
     layers,
   };
 }
@@ -332,12 +356,13 @@ export function buildStyle({ look = 'normal', theme = 'day', buildings3d = true 
 // labels and place badges on top. No 3D buildings: the imagery shows them.
 function satelliteStyle(theme) {
   const base = buildStyle({ look: 'normal', theme: 'day', buildings3d: false });
-  const keep = (l) => l.type === 'symbol' || /^(road-|rail|path|tunnel|boundary)/.test(l.id);
+  const keep = (l) => l.type === 'symbol' || /^(road-(bridge-)?(case|fill)$|rail|path|tunnel|boundary)/.test(l.id);
   const layers = base.layers.filter(keep).map((l) => {
     const c = JSON.parse(JSON.stringify(l));
     if (c.type === 'line') {
-      c.paint['line-opacity'] = /-case$/.test(c.id) ? 0.35 : 0.55;
-      if (c.id.startsWith('road-minor') || c.id.startsWith('road-service') || c.id === 'path') c.minzoom = Math.max(c.minzoom || 0, 15);
+      c.paint['line-opacity'] = /case$/.test(c.id) ? 0.35 : 0.55;
+      if (/^road-/.test(c.id)) c.filter = ['all', c.filter, ['any', ['>=', ['zoom'], 15], ['!', ['in', ['get', 'class'], ['literal', ['minor', 'service']]]]]];
+      if (c.id === 'path') c.minzoom = Math.max(c.minzoom || 0, 15);
     }
     if (c.type === 'symbol') {
       c.paint = { ...c.paint, 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.85)', 'text-halo-width': 1.6, 'text-halo-blur': 0.3 };
@@ -351,7 +376,7 @@ function satelliteStyle(theme) {
     ...base,
     name: `waybound-satellite-${theme}`,
     sources: {
-      ...base.sources,
+      omt: base.sources.omt,
       sat: { type: 'raster', tiles: [url], tileSize: 256, maxzoom: 19, attribution: sat.attribution },
     },
     layers: [

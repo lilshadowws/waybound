@@ -396,8 +396,13 @@ function draw(id) {
     if (st.shadow) { g.shadowColor = st.shadow; g.shadowOffsetY = dpr; g.shadowBlur = dpr; }
     if (st.glow) { g.shadowColor = st.glow; g.shadowBlur = dpr * 3; }
     g.drawImage(gc, px / 2 - w / 2, px / 2 - h / 2, w, h);
-  } else {
+  } else { // no icon sprite (yet): our own symbol, so a place always shows what it is
     pending.add(id);
+    const grp = GROUP[key] || 'other', s = px * st.size * 0.42;
+    if (st.glow) { g.shadowColor = st.glow; g.shadowBlur = dpr * 3; }
+    const t = document.createElement('canvas'); t.width = t.height = px; // on its own sheet: some symbols cut holes
+    const tg = t.getContext('2d'); tg.fillStyle = tg.strokeStyle = st.color; tg.lineWidth = s * 0.2;
+    (PIN_KEY[key] || PIN_GLYPH[grp] || PIN_GLYPH.other)(tg, px / 2, px / 2, s); g.drawImage(t, 0, 0);
   }
   const data = g.getImageData(0, 0, px, H);
   return { image: { width: px, height: H, data: new Uint8Array(data.data.buffer) }, pixelRatio: dpr };

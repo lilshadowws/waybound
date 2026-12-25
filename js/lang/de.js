@@ -13,7 +13,7 @@ export const DE = {
 
   // ---- map styles ----
   'Game worlds': 'Spielwelten', 'Classic': 'Klassisch',
-  'Sun-bleached open-world crime city': 'Sonnengebleichte Gangsterstadt', 'Crumbling gothic ruins under grey skies': 'Gotische Ruinen unter grauem Himmel',
+  'Sun-bleached open-world crime city': 'Sonnengebleichte Gangsterstadt', 'Crumbling gothic ruins in golden light': 'Gotische Ruinen in goldenem Licht',
   'Rain-soaked megacity glowing after dark': 'Verregnete Megacity, die nachts leuchtet', 'Dusty frontier towns on a sepia chart': 'Staubige Westernstädte auf vergilbter Karte',
   'Bright, chunky raceway world': 'Bunte, knubbelige Rennwelt', 'A holographic map of glowing blue ruins': 'Hologrammkarte leuchtend blauer Ruinen',
   'Plastic bricks on a green baseplate': 'Plastiksteine auf grüner Bauplatte', 'Blocky pixel world': 'Klobige Pixelwelt',
