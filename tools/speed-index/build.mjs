@@ -6,11 +6,13 @@
 //                                    a way in two extracts (at a border) is kept once.
 //   --gip gip.geojsonseq.gz          Austrian speed limits: the Max Speed layer of GIP's reference
 //                                    export, as GeoJSONSeq from gip.sh. Optional.
+//   --official nl=nl.jsonl.gz        Another official source of js/limitsources.js, as written by
+//                                    official.mjs. Repeatable. Each is also listed as an area to save.
 //   --regions AT=states.geojsonseq   States (admin_level=4 boundaries with an ISO3166-2 code) from
 //                                    `osmium export` with regions-export.json. Repeatable. Each gets a
 //                                    list of its tiles (regions/<code>.json), so the app can save a
 //                                    whole state for offline use.
-//   --out speed-index                output folder (12/<x>/<y>.json and index.json)
+//   --out speed-index                output folder (12/<x>/<y>.json.gz and index.json)
 //
 // Run by .github/workflows/pages.yml; see tools/speed-index/README.md.
 
@@ -19,24 +21,26 @@ import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { tagLimit, hasLimitTags } from '../../js/limitrules.js';
-import { Z, VERSION, MARGIN, CLASSES, SRC_OSM, SRC_GIP, tileX, tileY, tileBounds, encodeLine, gipLimit } from '../../js/speedtiles.js';
+import { SOURCES } from '../../js/limitsources.js';
+import { Z, VERSION, MARGIN, CLASSES, SRC_OSM, tileX, tileY, tileBounds, encodeLine, gipLimit } from '../../js/speedtiles.js';
 
-const args = { osm: [], gip: null, regions: [], out: 'speed-index', tolerance: 2 };
+const args = { osm: [], gip: null, official: [], regions: [], out: 'speed-index', tolerance: 2 };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const k = argv[i], v = argv[i + 1];
   if (k === '--osm') { const [cc, file] = v.split('='); args.osm.push({ cc: cc.toUpperCase(), file }); i++; }
   else if (k === '--gip') { args.gip = v; i++; }
+  else if (k === '--official') { const [id, file] = v.split('='); if (!SOURCES[id]) { console.error(`Unknown source ${id}`); process.exit(2); } args.official.push({ id, file }); i++; }
   else if (k === '--regions') { const [cc, file] = v.split('='); args.regions.push({ cc: cc.toUpperCase(), file }); i++; }
   else if (k === '--out') { args.out = v; i++; }
   else if (k === '--tolerance') { args.tolerance = Number(v); i++; }
   else { console.error(`Unknown argument ${k}`); process.exit(2); }
 }
 
-const tiles = new Map(); // "x/y" -> { lines: [], countries: { AT: n } }
+const tiles = new Map(); // "x/y" -> { lines: [encoded line as text], countries: { AT: n }, official: [source ids] }
 const tileBytes = new Map(); // "x/y" -> bytes of the written tile
 const seen = new Set();  // OSM way ids already taken
-const stats = { osm: 0, osmTagged: 0, gip: 0, gipSkipped: 0, points: 0 };
+const stats = { osm: 0, osmTagged: 0, gip: 0, gipSkipped: 0, official: {}, points: 0 };
 
 function lines(file) {
   let stream = fs.createReadStream(file);
@@ -80,7 +84,8 @@ function simplify(pts, tol) {
   return pts.filter((_, i) => keep[i]);
 }
 
-// Adds a line to every tile it passes, clipped to runs of segments near that tile.
+// Adds a line to every tile it passes, clipped to runs of segments near that tile. src: SRC_OSM or the id
+// of an official source.
 function add(src, cls, fwd, bwd, rawPts, cc) {
   const pts = simplify(rawPts.map(([lon, lat]) => [lon, lat]), args.tolerance);
   if (pts.length < 2) return;
@@ -98,11 +103,13 @@ function add(src, cls, fwd, bwd, rawPts, cc) {
   for (const [key, segs] of segTiles) {
     const [x, y] = key.split('/').map(Number);
     let t = tiles.get(key);
-    if (!t) { t = { lines: [], countries: {} }; tiles.set(key, t); }
+    if (!t) { t = { lines: [], countries: {}, official: [] }; tiles.set(key, t); }
     if (cc) t.countries[cc] = (t.countries[cc] || 0) + 1;
+    let n = SRC_OSM;
+    if (src !== SRC_OSM) { if (!t.official.includes(src)) t.official.push(src); n = t.official.indexOf(src) + 1; }
     // consecutive segments make one run
     let run = null;
-    const flush = () => { if (run) { t.lines.push(encodeLine(src, cls, fwd, bwd, run, x, y)); stats.points += run.length; run = null; } };
+    const flush = () => { if (run) { t.lines.push(JSON.stringify(encodeLine(n, cls, fwd, bwd, run, x, y))); stats.points += run.length; run = null; } };
     let prev = -2;
     for (const i of segs) {
       if (i !== prev + 1) { flush(); run = [pts[i]]; }
@@ -180,7 +187,7 @@ async function readGip(file) {
   for (const recs of edges.values()) {
     const marks = [...new Set(recs.flatMap((r) => [r.from, r.to]))].sort((a, b) => a - b);
     let last = null; // neighbouring parts with the same limits are joined
-    const flush = () => { if (last) { stats.gip++; add(SRC_GIP, 'road', last.fwd, last.bwd, last.pts, 'AT'); last = null; } };
+    const flush = () => { if (last) { stats.gip++; add('gip', 'road', last.fwd, last.bwd, last.pts, 'AT'); last = null; } };
     for (let i = 0; i + 1 < marks.length; i++) {
       const [a, b] = [marks[i], marks[i + 1]];
       const here = recs.filter((r) => r.from <= a && r.to >= b);
@@ -201,12 +208,23 @@ async function readGip(file) {
 
 for (const o of args.osm) { console.log(`Reading OSM ${o.cc} from ${o.file}`); await readOsm(o); }
 if (args.gip) { console.log(`Reading GIP from ${args.gip}`); await readGip(args.gip); }
+for (const { id, file } of args.official) {
+  let n = 0;
+  for await (const line of lines(file)) {
+    if (!line) continue;
+    const [fwd, bwd, pts] = JSON.parse(line);
+    add(id, 'road', fwd, bwd, pts, SOURCES[id].cc); n++;
+  }
+  stats.official[id] = n;
+  console.log(`Official limits ${id}: ${n} lines`);
+}
 
 let bytes = 0;
 for (const [key, t] of tiles) {
   const c = Object.entries(t.countries).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-  const json = JSON.stringify({ v: VERSION, c, w: t.lines });
-  const file = path.join(args.out, String(Z), `${key}.json`);
+  const json = zlib.gzipSync(`{"v":${VERSION},"c":${JSON.stringify(c)},${t.official.length ? `"s":${JSON.stringify(t.official)},` : ''}"w":[${t.lines.join(',')}]}`, { level: 9 });
+  t.lines = null;
+  const file = path.join(args.out, String(Z), `${key}.json.gz`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, json);
   bytes += json.length;
@@ -260,13 +278,15 @@ function tileInRegion(x, y, reg) {
 }
 const regions = [];
 for (const r of args.regions) { console.log(`Reading states of ${r.cc} from ${r.file}`); regions.push(...await readRegions(r)); }
+// A source outside the countries with a full index is one area to save: the tiles it has limits in.
+for (const { id } of args.official) if (!args.osm.some((o) => o.cc === SOURCES[id].cc)) regions.push({ id, name: SOURCES[id].name, c: SOURCES[id].cc, source: id });
 const regionList = [];
 for (const reg of regions) {
   const list = [];
   let rb = 0;
-  for (const key of tiles.keys()) {
+  for (const [key, t] of tiles) {
     const [x, y] = key.split('/').map(Number);
-    if (tileInRegion(x, y, reg)) { list.push([x, y]); rb += tileBytes.get(key) || 0; }
+    if (reg.source ? t.official.includes(reg.source) : tileInRegion(x, y, reg)) { list.push([x, y]); rb += tileBytes.get(key) || 0; }
   }
   if (!list.length) continue;
   fs.mkdirSync(path.join(args.out, 'regions'), { recursive: true });
@@ -276,9 +296,9 @@ for (const reg of regions) {
 }
 regionList.sort((a, b) => a.c.localeCompare(b.c) || a.name.localeCompare(b.name));
 const manifest = {
-  v: VERSION, z: Z, built: new Date().toISOString(), tiles: tiles.size, bytes,
-  osm: args.osm.map((o) => o.cc), gip: stats.gip > 0, regions: regionList,
-  attribution: ['© OpenStreetMap contributors (ODbL)', ...(args.gip ? ['Datenquelle: gip.gv.at (CC BY 4.0)'] : [])],
+  v: VERSION, z: Z, gz: true, built: new Date().toISOString(), tiles: tiles.size, bytes,
+  osm: args.osm.map((o) => o.cc), gip: stats.gip > 0, official: [...(stats.gip ? ['gip'] : []), ...Object.keys(stats.official).filter((id) => stats.official[id])], regions: regionList,
+  attribution: ['© OpenStreetMap contributors (ODbL)', ...(args.gip ? ['gip'] : []), ...args.official.map((o) => o.id)].map((a) => (SOURCES[a] ? `${SOURCES[a].credit} (${SOURCES[a].licence})` : a)),
 };
 fs.mkdirSync(args.out, { recursive: true });
 fs.writeFileSync(path.join(args.out, 'index.json'), JSON.stringify(manifest, null, 1));

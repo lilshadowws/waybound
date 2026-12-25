@@ -1,6 +1,7 @@
 # Static speed index
 
-Speed limits for Austria and Germany, cut into small tiles that the app downloads around you and
+Official speed limits of every country with usable open data, plus the OpenStreetMap limits of Austria
+and Germany, cut into small tiles that the app downloads around you and
 keeps for a saved offline area. Built once a month by `.github/workflows/pages.yml` and published
 with the app on GitHub Pages under `speed-index/`.
 
@@ -16,7 +17,25 @@ link, averaged where the limit changes along it: a link that is partly 50 and pa
 Index version 1 was built from it, and the app still filters those tiles (`averagedGipLimit` in
 `js/speedtiles.js`) for states saved on a phone.
 
-Both are credited in Settings → Credits.
+## Official sources of other countries
+
+`js/limitsources.js` lists them (name, licence, credit), `sources.mjs` says how each is downloaded and
+read, and `official.mjs` turns one into clean lines. `.github/workflows/limits.yml` runs one job per
+source; `pages.yml` puts the results into the index. In the app they rank like GIP: after a limit mapped
+in OpenStreetMap on the road itself, before any guess.
+
+What keeps bad numbers out (`normalize.mjs`):
+
+- A value no sign shows (59) is dropped, never rounded. When more than 2% are like that, the source holds
+  averages or measured speeds and is refused as a whole.
+- Fewer limits than a source's `min` means a broken download. Either way the last good copy is used.
+- Records on the same line that disagree give the lower limit, never a value in between.
+
+To add a source, write both entries and run `node tools/speed-index/official.mjs --source <id> --peek` to
+see its fields. Pushing to a branch runs all sources and prints the size of the index. GitHub Pages takes
+at most 1 GB.
+
+All sources are credited in Settings → Credits.
 
 ## Setting it up
 
@@ -35,7 +54,7 @@ Both are credited in Settings → Credits.
 osmium tags-filter austria-latest.osm.pbf -o roads.osm.pbf w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link
 osmium export roads.osm.pbf -c tools/speed-index/osmium-export.json -f geojsonseq --geometry-types=linestring -o - | gzip -1 > at.geojsonseq.gz
 tools/speed-index/gip.sh https://open.gip.gv.at/ogd/C_gip_reference_ogd.zip gip.geojsonseq.gz   # optional
-node tools/speed-index/build.mjs --osm AT=at.geojsonseq.gz --gip gip.geojsonseq.gz --out speed-index
+node tools/speed-index/build.mjs --osm AT=at.geojsonseq.gz --gip gip.geojsonseq.gz --official nl=nl.jsonl.gz --out speed-index
 ```
 
 ## States

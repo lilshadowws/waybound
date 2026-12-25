@@ -1,0 +1,102 @@
+# Downloads the official speed limits of every source in tools/speed-index/sources.mjs, one job each, and
+# hands them to pages.yml as artifacts limits-<id>. A source that fails, or whose data looks wrong,
+# falls back to its last good copy.
+#
+# Also runs by itself when the importer changes on a branch, to see that every source still works.
+name: Speed limit sources
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ['claude/project-thread-18zsf2']
+    paths: ['tools/speed-index/**', 'js/limitsources.js', '.github/workflows/limits.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      ids: ${{ steps.ids.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ids
+        run: echo "ids=$(node tools/speed-index/official.mjs --list)" >> "$GITHUB_OUTPUT"
+
+  source:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(needs.list.outputs.ids) }}
+    name: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: The last good copy
+        uses: actions/cache/restore@v4
+        with:
+          path: last
+          key: limits-${{ matrix.id }}-${{ github.run_id }}
+          restore-keys: limits-${{ matrix.id }}-
+      - name: Download and check
+        id: get
+        continue-on-error: true
+        env:
+          ID: ${{ matrix.id }}
+          NODE_OPTIONS: --max-old-space-size=12000
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q >/dev/null && sudo apt-get install -yq osmium-tool gdal-bin unzip >/dev/null
+          print="$(node tools/speed-index/official.mjs --fingerprint "$ID")"
+          # While working on a branch, a source that is read as before is not downloaded again.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ] && [ "$(cat last/fingerprint 2>/dev/null)" = "$print" ]; then echo "$ID: unchanged"; exit 0; fi
+          args=()
+          extract="$(node tools/speed-index/official.mjs --roads-of "$ID")"
+          if [ -n "$extract" ]; then
+            url="https://download.geofabrik.de/$extract-latest.osm.pbf"
+            tools/speed-index/download.sh "$url" roads.osm.pbf "$url.md5"
+            osmium tags-filter roads.osm.pbf -o filtered.osm.pbf w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link
+            osmium export filtered.osm.pbf -c tools/speed-index/osmium-export.json -f geojsonseq --geometry-types=linestring -o - | gzip -1 > roads.geojsonseq.gz
+            args+=(--roads roads.geojsonseq.gz)
+          fi
+          mkdir -p new
+          node tools/speed-index/official.mjs --source "$ID" --out "new/$ID.jsonl.gz" --work work "${args[@]}"
+          echo "$print" > new/fingerprint
+          rm -rf last && mv new last
+      - name: Keep it as the last good copy
+        if: steps.get.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: last
+          key: limits-${{ matrix.id }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: limits-${{ matrix.id }}
+          path: last/*.jsonl.gz
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Say so when it failed
+        if: steps.get.outcome != 'success'
+        run: |
+          if ls last/*.jsonl.gz >/dev/null 2>&1; then echo "::warning::${{ matrix.id }} failed; its last good copy is used."; else echo "::error::${{ matrix.id }} failed and there is no earlier copy."; exit 1; fi
+
+  # On a branch: how big the index gets with every source in it.
+  size:
+    needs: source
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'limits-*', path: official, merge-multiple: true }
+      - env: { NODE_OPTIONS: --max-old-space-size=12000 }
+        run: |
+          args=(); for f in official/*.jsonl.gz; do args+=(--official "$(basename "$f" .jsonl.gz)=$f"); done
+          node tools/speed-index/build.mjs --out index "${args[@]}"
+          du -sm index; cat index/index.json
