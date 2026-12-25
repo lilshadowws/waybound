@@ -97,6 +97,8 @@ export function publishLocation(p, { speed = p.coords.speed, course = p.coords.h
 // ---------- Account ----------
 export async function signInWith(provider) {
   await open();
+  // A way of signing in that is not set up would end on a bare error page, so ask first.
+  try { const r = await fetch(`${cfg.url}/auth/v1/settings`, { headers: { apikey: cfg.key } }); if (r.ok && (await r.json()).external?.[provider] === false) throw friendly({ code: 'provider_disabled' }); } catch (e) { if (!(e instanceof TypeError)) throw e; }
   const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: location.origin + location.pathname, queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined } });
   if (error) throw friendly(error);
 }

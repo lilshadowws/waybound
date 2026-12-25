@@ -1,18 +1,22 @@
 // A whole party of clients against the real Supabase services. Start them first: tests/supabase/up.sh
 // Not part of the quick tests (no .test in the name), because it needs Docker.
+// Against the shared project instead: WB_URL, WB_KEY, WB_RUN and WB_PASS, with the accounts <name>-<run>@example.com
+// (ana, ben, cem, dia, p0 to p11) made and confirmed beforehand. They are deleted at the end.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { createClient } from '../vendor/supabase/supabase.js';
 import { createCore } from '../js/party/core.js';
 
-const URL_ = 'http://127.0.0.1:54321';
-const ANON = await (await fetch(URL_ + '/anon')).text();
+const REMOTE = !!process.env.WB_URL, URL_ = process.env.WB_URL || 'http://127.0.0.1:54321';
+const ANON = process.env.WB_KEY || await (await fetch(URL_ + '/anon')).text();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn, ms = 15000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v) { if (process.env.SLOW && Date.now() - t > 1000) console.log('     slow:', what, Date.now() - t); return v; } if (Date.now() - t > ms) throw new Error('timed out waiting: ' + what); await sleep(50); } };
 const fails = async (codeWanted, p) => { try { await p; } catch (e) { assert.equal(e.code, codeWanted, `${e.code} ${e.cause?.message || ''}`); return; } assert.fail('should have failed: ' + codeWanted); };
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
-const run = crypto.randomBytes(3).toString('hex');
+const run = process.env.WB_RUN || crypto.randomBytes(3).toString('hex'), PASS = process.env.WB_PASS || 'secret-' + run;
 
+const everybody = [];
+const cleanUp = async () => { if (REMOTE) for (const sb of everybody) await sb.rpc('delete_account').then(() => {}, () => {}); };
 let cut = new Set(); // names whose network is down
 class Socket extends WebSocket { constructor(name, ...a) { super(...a); Socket.all.push([name, this]); } send(d) { if (!cut.has(this.owner)) super.send(d); } }
 Socket.all = [];
@@ -24,7 +28,7 @@ async function player(name, { storage = memory(), session = null } = {}) {
     realtime: { transport: Transport },
   });
   if (session) await sb.auth.setSession(session);
-  else { const { error } = await sb.auth.signUp({ email: `${name}-${run}@example.com`, password: 'secret-' + run }); assert.ifError(error); }
+  else { const { error } = await sb.auth[REMOTE ? 'signInWithPassword' : 'signUp']({ email: `${name}-${run}@example.com`, password: PASS }); assert.ifError(error); everybody.push(sb); }
   const { data } = await sb.auth.getSession();
   const core = createCore({ sb, storage, tickMs: 300, beatMoving: 1000, beatStill: 1500, retryMs: 300 });
   const events = []; core.onEvent((e) => events.push(e));
@@ -36,7 +40,7 @@ async function player(name, { storage = memory(), session = null } = {}) {
 const drop = (p) => { cut.add(p.name); for (const [n, s] of Socket.all) if (n === p.name) s.close(); };
 const restore = (p) => { cut.delete(p.name); p.core.wake(); };
 const pos = (p, lat, lon, s = 10, h = 90) => p.core.position({ lat, lon, s, h, a: 5, t: p.core.now() });
-const test = async (name, fn) => { const t = Date.now(); await fn(); console.log(`ok   ${name} (${Date.now() - t} ms)`); };
+const test = async (name, fn) => { const t = Date.now(); try { await fn(); } catch (e) { console.log('FAIL ' + name); cut.clear(); await cleanUp(); throw e; } console.log(`ok   ${name} (${Date.now() - t} ms)`); };
 
 const [ana, ben, cem, dia] = await Promise.all(['ana', 'ben', 'cem', 'dia'].map((n) => player(n)));
 
@@ -266,5 +270,6 @@ await test('deleting the account removes everything', async () => {
 });
 
 for (const p of [ana, ben, cem, dia]) p.core.stop();
+await cleanUp();
 console.log('party.live: all passed');
 process.exit(0);

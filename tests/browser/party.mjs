@@ -1,5 +1,6 @@
 // Three phones in one party, in real browsers against the real Supabase services on this machine:
 //   tests/supabase/up.sh && node tests/browser/party.mjs          (needs Docker and Playwright, about a minute)
+//   WB_URL, WB_KEY, WB_RUN and WB_PASS run it against the shared project, see tests/party.live.mjs (anna, ben, cleo)
 //   SHOTS=folder also saves pictures of the screens
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
@@ -9,7 +10,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright'); } catch { pw = require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
-const root = path.resolve(import.meta.dirname, '../..'), API = 'http://127.0.0.1:54321';
+const root = path.resolve(import.meta.dirname, '../..'), REMOTE = !!process.env.WB_URL, API = process.env.WB_URL || 'http://127.0.0.1:54321';
 const TYPE = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/json', wasm: 'application/wasm' };
 const server = http.createServer((q, s) => {
   const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
@@ -17,13 +18,13 @@ const server = http.createServer((q, s) => {
   s.writeHead(200, { 'content-type': TYPE[f.split('.').pop()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
 }).listen(0);
 const HOME = `http://localhost:${server.address().port}/`;
-const key = await (await fetch(API + '/anon')).text();
+const key = process.env.WB_KEY || await (await fetch(API + '/anon')).text();
 const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180);
 const at = (e, n = 0) => [O[0] + e / KX, O[1] + n / 110540];
 const metres = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * 110540);
-const run = Date.now().toString(36).slice(-5);
+const run = process.env.WB_RUN || Date.now().toString(36).slice(-5);
 
-const browser = await pw.chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+const browser = await pw.chromium.launch({ ...(REMOTE && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } } : {}), args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
 const phones = [];
 async function phone(name, opts = {}) {
   const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], deviceScaleFactor: process.env.SHOTS ? 2 : 1, serviceWorkers: 'block', locale: opts.locale || 'en-GB', permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
@@ -32,6 +33,7 @@ async function phone(name, opts = {}) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (process.env.DEBUG) console.log(name, m.text()); });
   await page.route(/^https:/, (r) => {
+    if (r.request().url().startsWith(API)) return r.continue();
     const m = /routed-\w+\/route\/v1\/driving\/([^?]+)/.exec(r.request().url());
     if (!m) return r.abort();
     const pts = decodeURIComponent(m[1]).split(';').map((c) => c.split(',').map(Number)), line = [], legs = [];
@@ -59,7 +61,7 @@ async function phone(name, opts = {}) {
     const f = Element.prototype.requestFullscreen; if (f) Element.prototype.requestFullscreen = () => Promise.resolve();
   }, { supabase: { url: API, key }, KX });
   const P = {
-    name: `${name}_${run}`, page, ctx, errors, mail: `${name}.${run}@example.com`,
+    name: `${name}_${run}`, page, ctx, errors, mail: `${name}-${run}@example.com`,
     go: async (q = '') => { await page.goto(`${HOME}?debug${q}`); await page.waitForFunction(() => window.gpsReady()); },
     act: (a) => page.locator(`[data-p="${a}"]`).first().click(),
     panel: async (v) => { if (!(await page.locator('#sheet-body [data-p]').count()) || !(await page.locator('#sheet').isVisible())) await page.locator('#btn-friends').click(); if (v === 'home') { const b = page.locator('#sheet-body [data-p="home"]'); if (await b.count()) await b.click(); } },
@@ -72,8 +74,8 @@ async function phone(name, opts = {}) {
     shot: async (n) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); },
     signUp: async () => {
       await P.panel(); await P.act('email');
-      await page.locator('[name=email]').fill(P.mail); await page.locator('[name=pass]').fill('correct horse 1');
-      await P.act('signup');
+      await page.locator('[name=email]').fill(P.mail); await page.locator('[name=pass]').fill(process.env.WB_PASS || 'correct horse 1');
+      if (REMOTE) await page.locator('form[data-form=email] button[type=submit]').click(); else await P.act('signup');
       await page.locator('form[data-form=username] input').fill(P.name);
       await page.locator('form[data-form=username] button').click();
       await P.until('profile', '(s) => !!s.profile');
@@ -235,6 +237,7 @@ await check('the host leaves: somebody else takes over; the profile can be chang
   await anna.until('fox', '(s) => s.profile.icon === "fox"'); await anna.page.waitForTimeout(300); await anna.shot('11-profile');
 });
 await check('no script errors', async () => { for (const p of phones) assert.deepEqual(p.errors, [], p.name); });
+if (REMOTE) for (const p of phones) await p.state('(s, S) => S.deleteAccount()').catch(() => {});
 await browser.close(); server.close();
 console.log(failed ? `${failed} failed` : 'party: all browser tests passed');
 process.exit(failed ? 1 : 0);
