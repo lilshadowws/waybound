@@ -48,20 +48,36 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Same-origin app files: network first so updates arrive, cache when offline.
-  if (url.origin === location.origin) {
-    e.respondWith(fetch(e.request).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
-      return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true })));
-    return;
-  }
+  if (url.origin === location.origin) { e.respondWith(appFile(e)); return; }
 
   if (url.hostname === 'tiles.openfreemap.org') {
     const isTile = /\/\d+\/\d+\/\d+(\.\w+)?$/.test(url.pathname) && !url.pathname.startsWith('/fonts/') && !url.pathname.startsWith('/sprites/');
     e.respondWith(isTile ? tile(e.request) : support(e.request));
   }
 });
+
+// App files: network first so updates arrive, the stored copy when offline. On a connection that hangs, the page is
+// taken from the phone after 3 seconds, and then all its files are, so that one start never mixes two versions
+// (a file that stalls later on has 8 seconds).
+let weak = false;
+function appFile(e) {
+  const page = e.request.mode === 'navigate', stored = () => caches.match(e.request, { ignoreSearch: true }), stop = new AbortController();
+  if (page) weak = false;
+  const net = async () => {
+    const res = await fetch(e.request, { signal: stop.signal });
+    if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)).catch(() => {}); }
+    return res;
+  };
+  if (weak) return stored().then((hit) => hit || net());
+  return new Promise((done, fail) => {
+    const fromPhone = async (err) => {
+      const hit = await stored();
+      if (hit) { weak = true; done(hit); stop.abort(); } else if (err) fail(err); // (a hung request would hold up the next start)
+    };
+    const timer = setTimeout(fromPhone, page ? 3000 : 8000);
+    net().then((res) => { clearTimeout(timer); done(res); }, (err) => { clearTimeout(timer); fromPhone(err); });
+  });
+}
 
 // Map tiles: the saved area first, then tiles seen before, then the network (kept for next time).
 async function tile(req) {

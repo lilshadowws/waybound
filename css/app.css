@@ -488,6 +488,8 @@ body.has-limit .drive-pill { left: calc(102px + var(--lb-w, 22px) + 8px + var(--
 }
 /* With a panel open on a phone, messages lie over the search bar, not over the list or the text field. */
 @media (max-width: 759px) { body.sheet-open:not(.navigating) .toast { bottom: auto; top: calc(10px + var(--safe-top)); } }
+/* On its side during a trip: beside the turn banner, never over it. */
+@media (max-height: 480px) { body.navigating .toast { left: calc(var(--gap) + var(--safe-left) + min(400px, 48vw) + 8px); right: calc(var(--gap) + var(--safe-right) + 62px); transform: none; width: auto; max-width: none; bottom: auto; top: calc(var(--gap) + var(--safe-top)); padding: 10px 12px; font-size: 14px; flex-wrap: wrap; gap: 4px 12px; } }
 .toast button { flex: none; background: transparent; border: 0; color: #9cc1ff; font-weight: 700; padding: 10px 4px; margin: -10px 0; cursor: pointer; }
 
 /* The distance scale takes the look's colours, font and corners. */

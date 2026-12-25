@@ -1,7 +1,7 @@
 // Three phones in one party, in real browsers against the real Supabase services on this machine:
 //   tests/supabase/up.sh && node tests/browser/party.mjs          (needs Docker and Playwright, about a minute)
 //   WB_URL, WB_KEY, WB_RUN and WB_PASS run it against the shared project, see tests/party.live.mjs (anna, ben, cleo)
-//   SHOTS=folder also saves pictures of the screens, LOOK=block THEME=day picks the map style for them
+//   SKIP='smoothly|voice' leaves out steps nothing later needs; SHOTS=folder also saves pictures of the screens, LOOK=block THEME=day picks the map style for them
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import http from 'node:http';
@@ -27,7 +27,7 @@ const run = process.env.WB_RUN || Date.now().toString(36).slice(-5);
 const browser = await pw.chromium.launch({ ...(REMOTE && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } } : {}), args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
 const phones = [];
 async function phone(name, opts = {}) {
-  const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], deviceScaleFactor: process.env.SHOTS ? 2 : 1, serviceWorkers: 'block', locale: opts.locale || 'en-GB', permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
+  const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], deviceScaleFactor: process.env.SHOTS ? Number(process.env.SCALE || 2) : 1, serviceWorkers: 'block', locale: opts.locale || 'en-GB', permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
   ctx.setDefaultTimeout(8000);
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -90,6 +90,7 @@ let failed = 0;
 const T0 = Date.now();
 async function check(name, fn) {
   if (failed && !process.env.ALL) return; // later steps build on the earlier ones
+  if (process.env.SKIP && new RegExp(process.env.SKIP).test(name)) return;
   try { const x = await fn(); console.log(`ok   ${name}${x ? ' — ' + x : ''} (${Math.round((Date.now() - T0) / 1000)} s)`); }
   catch (e) {
     failed++; console.log(`FAIL ${name}\n     ${e.stack.split('\n').slice(0, 22).join('\n     ')}`);
@@ -204,7 +205,7 @@ await check('a reload brings you back into the party', async () => {
   return `${t} ms`;
 });
 await check('navigation to the party place shows the live arrival time to the others', async () => {
-  await anna.panel('home'); await anna.act('meetdone');
+  await anna.panel('home'); if (await anna.state('(s) => !!s.party.plan.meet')) await anna.act('meetdone');
   await anna.until('meeting point gone', '(s) => !s.party.plan.meet');
   await anna.act('route'); await anna.page.locator('#rt-start').click();
   await anna.page.waitForFunction(() => document.body.classList.contains('navigating'));
@@ -214,6 +215,38 @@ await check('navigation to the party place shows the live arrival time to the ot
   await anna.page.waitForTimeout(800); await anna.shot('08-navigation');
   const over = await anna.page.evaluate(() => { const a = document.querySelector('.party-bar').getBoundingClientRect(), b = document.documentElement; return [a.right > b.clientWidth, a.height]; });
   assert.equal(over[0], false, 'fits the screen'); assert.ok(over[1] <= 56, `bar is ${over[1]} px high`);
+});
+await check('a reload during the trip brings back the trip and the party; a report and a meeting point reach the driver', async () => {
+  const p = anna.page;
+  await p.reload();
+  await p.waitForFunction(() => document.body.classList.contains('navigating'), null, { timeout: 15000 });
+  await anna.until('party', '(s) => s.members.length === 3 && s.link === "on"', 10000);
+  await ben.until('anna still navigates', '(s) => s.members.find((m) => m.role === "host").trip?.st === "nav"', 10000);
+  const spot = at(320, 240); // ahead of Anna, who drives from at(0) to at(4000, 3000)
+  await anna.drive(at(0), 14, Math.atan2(4000, 3000) * 180 / Math.PI);
+  await ben.state('(s, S, a) => S.sendAlert({ type: "mobile", lat: a[1], lon: a[0] })', spot);
+  await p.waitForFunction(() => !document.getElementById('hz-banner').classList.contains('hidden'), null, { timeout: 12000 });
+  await ben.panel('home'); await ben.act('regroup');
+  await anna.toast('Meeting point'); await anna.shot('12-meeting-point-on-the-way');
+  assert.ok(await p.evaluate(() => document.body.classList.contains('navigating')), 'the trip goes on until the driver decides');
+  await p.locator('#toast button', { hasText: 'Route' }).click({ timeout: 3000 });
+  await p.locator('#rt-start').waitFor();
+  await anna.close();
+  await anna.state('(s, S) => S.plan("meet_clear")');
+});
+await check('everything stays on the screen: small phone and sideways, on a trip, in German', async () => {
+  const p = cleo.page, out = [];
+  await cleo.panel('home'); await cleo.act('route'); await p.locator('#rt-start').click();
+  await p.waitForFunction(() => document.body.classList.contains('navigating'));
+  await p.evaluate(() => { document.getElementById('toast').innerHTML = '<span>Es gibt eine natürliche Stimme (einmal 63 MB laden).</span><button>Laden</button>'; document.getElementById('toast').className = 'toast'; });
+  for (const [w, h] of [[320, 568], [844, 390], [568, 320], [1280, 800]]) {
+    await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(700); await cleo.shot(`13-${w}x${h}`);
+    out.push(...await p.evaluate(([w, h]) => [...document.querySelectorAll('button, .party-bar, #nav-banner, #nav-footer, #speed, #limit')].filter((e) => { const r = e.getBoundingClientRect(); if (!r.width || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || e.closest('.maplibregl-marker, #sheet')) return false; let q = e.parentElement; while (q && !/auto|scroll/.test(getComputedStyle(q).overflowX + getComputedStyle(q).overflowY)) q = q.parentElement; return (!q || q === document.body) && (r.left < -1 || r.right > w + 1 || r.top < -1 || r.bottom > h + 1); }).map((e) => `${w}x${h}: ${e.id || e.className || e.dataset.p}`), [w, h]));
+    const over = await p.evaluate(() => { const v = [...document.querySelectorAll('.party-bar, #nav-banner, #nav-footer, #btn-friends, #btn-locate, #btn-report, #speed, #toast')].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width).map((e) => [e.id || 'party-bar', e.getBoundingClientRect()]); const r = []; v.forEach(([a, x], i) => v.slice(i + 1).forEach(([b, y]) => { if (x.left < y.right - 2 && y.left < x.right - 2 && x.top < y.bottom - 2 && y.top < x.bottom - 2 && !document.querySelector('#' + a + ' #' + b)) r.push(a + ' over ' + b); })); return r; });
+    out.push(...over.map((x) => `${w}x${h}: ${x}`));
+  }
+  await p.setViewportSize(pw.devices['Pixel 7'].viewport);
+  assert.deepEqual(out, []);
 });
 await check('host settings, map style for all, kick', async () => {
   await anna.panel('home'); await anna.act('host');
