@@ -504,7 +504,7 @@ begin
   return private.party_json((x.p).id, me);
 end $$;
 
--- When the host has not been heard of for 5 minutes, any member can take over.
+-- When the host has not been heard of for 2 minutes, any member can take over.
 create function public.party_claim_host() returns jsonb language plpgsql security definer set search_path = '' as $$
 declare me uuid := private.me(); x record;
 begin
