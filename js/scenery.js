@@ -317,7 +317,9 @@ export function createScenery(map, getLook) {
     const p0 = items[0][0][0][0];
     if (!O || Math.hypot(mercX(p0[0]) - O.x, mercY(p0[1]) - O.y) / O.k > 25000) { // far from the old origin: start again there
       O = originAt(mercX(p0[0]), mercY(p0[1])); props = null; placed = '';
-      const old = [...chunks]; chunks.clear(); for (const [k, c] of old) { release(c); chunk(k, c.items); }
+      // Tiles that are still close are placed again; those far away are forgotten (blocks.js brings them back when needed).
+      const old = [...chunks]; chunks.clear();
+      for (const [k, c] of old) { release(c); const q = c.items[0][0][0][0]; if (Math.hypot(mercX(q[0]) - O.x, mercY(q[1]) - O.y) / O.k <= 25000) chunk(k, c.items); }
     }
     const X = (lon) => (mercX(lon) - O.x) / O.k, Y = (lat) => (O.y - mercY(lat)) / O.k, cells = new Map();
     for (const [poly, made] of items) {
@@ -472,5 +474,5 @@ export function createScenery(map, getLook) {
   let tick = 0;
   map.on('move', () => { judge(); const n = Date.now(); if (n - tick > 700) { tick = n; populate(); } }); // while driving the map never settles
   const stats = () => { let near = 0, all = 0; for (const c of chunks.values()) for (const q of c.cells) { all += q.items.length; if (q.near) near += q.items.length; } return { chunks: chunks.size, buildings: all, near, tris: Math.round(drawn), props: props ? props.n : 0, ms: Math.round(spent), quality, busy: !!refining }; };
-  return { chunk, drop, populate, stats };
+  return { chunk, drop, has: (key) => !refreshWorld() || chunks.has(key), populate, stats };
 }

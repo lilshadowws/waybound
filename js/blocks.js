@@ -652,7 +652,7 @@ export function createBlocks(map, look = () => 'block') {
       // A tile's group also picks up edge pieces from whichever neighbours
       // are loaded, so it wobbles a little as the view moves. Only upload it
       // again when it really grew (more detailed tiles came in).
-      if (t && t.mode === mode && (t.sig === sig || (!moved && grp.keys.length <= t.count * 1.05 + 10))) { t.used = tick; continue; }
+      if (t && t.mode === mode && scenery.has(tk) && (t.sig === sig || (!moved && grp.keys.length <= t.count * 1.05 + 10))) { t.used = tick; continue; }
       const features = [], items = [];
       for (let i = 0; i < grp.keys.length; i++) {
         let made = cache.get(grp.keys[i]);
