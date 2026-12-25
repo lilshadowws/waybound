@@ -13,6 +13,7 @@ import * as hazards from './hazards.js';
 import * as offline from './offline.js';
 import * as limits from './limits.js';
 import * as speedIndex from './speedindex.js';
+import { SOURCES as LIMIT_SOURCES } from './limitsources.js';
 import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
@@ -1998,15 +1999,15 @@ function settingsPageHtml(page) {
     <div class="setting"><span>${tr('Speed limit bar')}</span>${switchBtn('limits', S.limitsOn, tr('Speed limit bar'))}</div>
     <div class="setting"><span>${tr('Speed trap alerts')}</span>${switchBtn('alerts', S.alerts, tr('Speed trap alerts'))}</div>
     <div class="setting"><span>${tr('Fixed cameras from OpenStreetMap')}</span>${switchBtn('osm', S.osmCams, tr('Fixed cameras from OpenStreetMap'))}</div>
-    <p class="note">${tr('The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and, in Austria and Germany, from a speed index served with the app that also works offline and adds the Austrian authorities\' official limits (GIP). The small label above the number says where it came from: OSM, GIP, "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.')}</p>
+    <p class="note">${tr('The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and from the official speed limits that authorities publish in several countries, which are served with the app and can be saved for offline use. The small label above the number says where it came from: OSM, the name of the official source (such as GIP in Austria), "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.')}</p>
     <p class="note">${tr('Rules differ by country. In Germany and Switzerland, drivers may not use speed camera warnings while driving. In Austria, apps that show reported locations are generally allowed, but radar detector devices are not. Check the rules where you drive and switch alerts off where they are banned.')}</p>
 `;
     case 'offline': return `
     <div id="off-info" class="note"></div>
     <div class="row" id="off-btns"></div>
-    <p class="note">${tr('Saves the map, place names, the shops, petrol stations, restaurants and other places (with their opening hours, for search by name or kind), fixed speed cameras and (in Austria and Germany) speed limits around you on this phone, so the map still draws, search still finds places, the cameras still warn and the limit still shows with a weak or no connection. Works in every country. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.')}</p>
+    <p class="note">${tr('Saves the map, place names, the shops, petrol stations, restaurants and other places (with their opening hours, for search by name or kind), fixed speed cameras and (in countries with official data) speed limits around you on this phone, so the map still draws, search still finds places, the cameras still warn and the limit still shows with a weak or no connection. Works in every country. Reported traps you saw are kept too. 10 km takes roughly 15 to 25 MB, 25 km roughly 60 to 100 MB. Needs a connection while saving.')}</p>
     <h3>${tr('Speed limits offline')}</h3>
-    <p class="note">${tr('Saves the speed limits of a whole state on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.')}</p>
+    <p class="note">${tr('Saves the speed limits of a whole state or country on this phone, so the limit bar keeps working there with no connection, even outside a saved map area. Updated monthly: tap Update when a newer version is out.')}</p>
     <div id="lim-regions" class="lim-regions"><p class="note">${tr('Loading the list…')}</p></div>
     <div class="row"><button class="btn small" id="cache-clear">${tr('Clear map cache and reload')}</button></div>
     <p class="note">${tr('Throws away the map pieces and app files this phone remembered and loads everything fresh. A saved area, saved speed limits and downloaded natural voices stay.')}</p>
@@ -2026,7 +2027,8 @@ function settingsPageHtml(page) {
     <p class="note" id="scr-info"></p>
     ${localStorage.getItem('wb.firebase') ? `<div class="row"><button class="btn small" id="sb-reset">${tr('Forget Firebase settings on this device')}</button></div>` : ''}
     <h3>${tr('Credits')}</h3>
-    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Austrian speed limits: Datenquelle: <a href="https://www.gip.gv.at/" target="_blank" rel="noopener">gip.gv.at</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>).</p>`;
+    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). </p>
+    <p class="note">${tr('Official speed limits')}: ${Object.values(LIMIT_SOURCES).map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${escapeHtml(s.credit)}</a> (${escapeHtml(s.licence)})`).join('; ')}. ${tr('Changed for the app: joined, simplified and cut into tiles.')}</p>`;
     default: return '';
   }
 }
@@ -2194,7 +2196,11 @@ async function renderLimitRegions() {
   if (!list.length && !Object.keys(saved).length) { box.innerHTML = `<p class="note">${tr('No list of states available right now (it needs a connection once).')}</p>`; return; }
   const rows = list.length ? list : Object.entries(saved).map(([id, r]) => ({ id, name: r.name, c: r.c, bytes: r.bytes }));
   rows.sort((a, b) => (!!saved[b.id] - !!saved[a.id]) || a.c.localeCompare(b.c) || a.name.localeCompare(b.name));
-  const country = { AT: 'Austria', DE: 'Germany' };
+  let names = null;
+  try { names = new Intl.DisplayNames([uiLang()], { type: 'region' }); } catch { /* codes then */ }
+  const country = (cc) => { try { return names?.of(cc) || cc; } catch { return cc; } };
+  // A whole country's official limits are listed under the country's name alone.
+  const nameOf = (r) => (LIMIT_SOURCES[r.id] && !r.id.includes('-') ? country(r.c) : r.name);
   box.innerHTML = (regErr ? `<p class="note">${escapeHtml(regErr)}</p>` : '') + rows.map((r) => {
     const sv = saved[r.id];
     const busy = regJob && regJob.id === r.id;
@@ -2202,7 +2208,7 @@ async function renderLimitRegions() {
     const btns = busy ? `<button class="btn small" data-regcancel="1">${tr('Cancel')}</button>`
       : (sv ? `${sv.outdated ? `<button class="btn small" data-regsave="${escapeHtml(r.id)}">${tr('Update')}</button>` : ''}<button class="btn small" data-regremove="${escapeHtml(r.id)}">${tr('Remove')}</button>`
         : `<button class="btn small" data-regsave="${escapeHtml(r.id)}"${regJob ? ' disabled' : ''}>${tr('Save')}</button>`);
-    return `<div class="setting lim-region"><span>${escapeHtml(r.name)} <small>${escapeHtml(country[r.c] ? tr(country[r.c]) : r.c)} · <span data-regstate="${escapeHtml(r.id)}">${state}</span></small></span><span class="row">${btns}</span></div>`;
+    return `<div class="setting lim-region"><span>${escapeHtml(nameOf(r))} <small>${escapeHtml(nameOf(r) === country(r.c) ? tr('official limits') : country(r.c))} · <span data-regstate="${escapeHtml(r.id)}">${state}</span></small></span><span class="row">${btns}</span></div>`;
   }).join('');
   box.querySelectorAll('[data-regsave]').forEach((b) => { b.onclick = () => startRegionSave(b.dataset.regsave); });
   box.querySelectorAll('[data-regremove]').forEach((b) => { b.onclick = async () => { await speedIndex.removeRegion(b.dataset.regremove); regErr = ''; renderLimitRegions(); }; });
