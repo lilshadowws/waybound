@@ -41,7 +41,7 @@ uniform vec3 uSun; uniform float uNight,uFade; out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing&&n.z<-0.2) n=-n; int s=int(vS+0.5); vec3 c=vC; vec2 u=vUv; vec2 w=fwidth(u); float px=max(w.x,w.y);
  float d=max(dot(n,uSun),0.0); vec3 sunC=mix(vec3(1.0,0.95,0.86),vec3(0.55,0.65,0.95),uNight);
- vec3 L=mix(vec3(0.60,0.64,0.72),vec3(0.62,0.68,0.85),uNight)*(0.80+0.18*n.z)+sunC*d*0.46;
+ vec3 L=mix(vec3(0.60,0.64,0.72),vec3(0.66,0.69,0.78),uNight)*(0.80+0.18*n.z)+sunC*d*0.46;
  if(s==5){ o=vec4(c*uFade,uFade); return; }
  float k=1.0;
  if(s==1){ float f=1.0-smoothstep(0.08,0.3,px); float r=floor(u.y/0.36); float x=abs(fract(u.x/0.3+0.5*mod(r,2.0))-0.5)*2.0; float y=fract(u.y/0.36); k=mix(1.0,(0.78+0.34*sqrt(max(1.0-x*x,0.0)))*(y<0.16?0.7:1.0)*(0.92+0.16*h(vec2(floor(u.x/0.3+0.5*mod(r,2.0)),r))),f); }
@@ -204,9 +204,9 @@ export function createScenery(map, getLook) {
     const t0 = performance.now(); let n = 0, changed = false, more = false;
     for (const [d, q] of all) {
       n += q.items.length;
-      const near = d < 1500 && (n <= NEAR_MAX || d < CELL);
+      const near = d < 1500 && (n <= nearMax() || d < CELL);
       if (near && !q.near) { if (performance.now() - t0 > 9) { more = true; continue; } const t = performance.now(); q.near = buildNear(R.gl, q); spent += performance.now() - t; changed = true; }
-      else if (!near && q.near && n > NEAR_MAX * 1.35) { free(q.near); q.near = null; changed = true; }
+      else if (!near && q.near && n > nearMax() * 1.35) { free(q.near); q.near = null; changed = true; }
     }
     if (changed) { roofProps(); map.triggerRepaint(); }
     if (more && !refining) refining = setTimeout(() => { refining = 0; refine(); }, 24);
@@ -343,8 +343,22 @@ export function createScenery(map, getLook) {
   const hash = (i, j, s) => { let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(s + 11, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; h = Math.imul(h, 2246822507); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
   const choose = (w, r) => { const e = Object.entries(w); let t = e.reduce((s, [, v]) => s + v, 0) * r; for (const [k, v] of e) if ((t -= v) <= 0) return k; return e[0][0]; };
   let raster = null, drawn = 0;
+  // Phones that cannot keep up get less scenery: 2 everything, 1 about half, 0 the nearest houses only.
+  // Judged by the time between pictures while the map moves.
+  let quality = (globalThis.navigator && navigator.deviceMemory <= 2) ? 1 : 2, lastMove = 0;
+  const gaps = [];
+  function judge() {
+    const now = performance.now(), d = now - lastMove; lastMove = now;
+    if (d > 250 || !quality) return; // the start of a movement
+    gaps.push(d); if (gaps.length < 90) return;
+    const mid = gaps.sort((a, b) => a - b)[45]; gaps.length = 0;
+    if (mid > 34) { quality--; placed = ''; }
+  }
+  const nearMax = () => [350, 800, NEAR_MAX][quality], propMax = () => [250, 550, MAX_PROPS][quality];
+  const pause = () => new Promise((r) => setTimeout(r));
+  let run = 0;
 
-  function populate() {
+  async function populate() {
     const look = getLook(), W = WORLD[look];
     refine();
     if (!W || !O || !refreshWorld() || !map.getSource('wb-blocks') || map.getZoom() < PROP_ZOOM - 0.3) return;
@@ -356,7 +370,9 @@ export function createScenery(map, getLook) {
     const snap = reach / 3, sx = Math.round(gx / snap) * snap, sy = Math.round(gy / snap) * snap;
     const key = `${look}|${reach}|${sx}|${sy}|${chunks.size}`;
     if (key === placed) return;
-    placed = key;
+    placed = key; const mine = ++run;
+    // Done in four short pieces, so no single picture has to wait for all of it.
+    await pause(); if (mine !== run) return;
     const N = reach * 2 + 40, h = N / 2; // one pixel a metre
     if (!raster) { raster = document.createElement('canvas'); }
     raster.width = N; raster.height = N;
@@ -386,6 +402,7 @@ export function createScenery(map, getLook) {
     }
     g.fillStyle = 'rgb(255,0,0)'; g.strokeStyle = 'rgb(255,0,0)'; g.lineWidth = 2;
     for (const ch of chunks.values()) for (const q of ch.cells) for (const { poly } of q.items) { if (off(poly[0][0])) continue; g.beginPath(); trace(poly, true); g.fill('evenodd'); g.stroke(); }
+    await pause(); if (mine !== run || !O) return;
     const px = g.getImageData(0, 0, N, N).data;
     const val = (x, y) => { const i = x | 0, j = y | 0; return i < 0 || j < 0 || i >= N || j >= N ? 255 : px[(j * N + i) * 4]; };
     const clear = (x, y, r, lim = 150) => val(x, y) < lim && val(x + r, y) < lim && val(x - r, y) < lim && val(x, y + r) < lim && val(x, y - r) < lim;
@@ -422,6 +439,7 @@ export function createScenery(map, getLook) {
         }
       }
     }
+    await pause(); if (mine !== run || !O) return;
     // Everywhere else: trees and things on a jittered lattice.
     for (const [cell, salt] of [[8, 1], [19, 2]]) {
       const i0 = Math.floor((sx - reach) / cell), i1 = Math.floor((sx + reach) / cell), j0 = Math.floor((sy - reach) / cell), j1 = Math.floor((sy + reach) / cell);
@@ -439,19 +457,19 @@ export function createScenery(map, getLook) {
     }
     cand.sort((p, r) => p[0] - r[0]);
     const f = 1 / O.k / unit, ox = (sx / unit - O.x) / O.k, oy = (O.y - sy / unit) / O.k, list = {}, lights = [], blobs = [];
-    for (const [, k, x, y, a, s] of cand.slice(0, MAX_PROPS)) {
+    for (const [, k, x, y, a, s] of cand.slice(0, propMax())) {
       const X = ox + (x - h) * f, Y = oy - (y - h) * f, e = extents[k];
       (list[k] = list[k] || []).push(X, Y, 0, s, a, 0.93 + ((x * 7 + y * 3) % 5) * 0.035);
       blobs.push(X, Y, e.h * s * 0.9, (BLOB[k] ?? Math.max(0.25, e.r * 0.72)) * s);
       if (LIGHTS[k]) { const arm = ARM[k] ? 1.4 : 0; lights.push(X + Math.cos(a) * arm, Y + Math.sin(a) * arm, LIGHTS[k], LIGHT_COL[k] ?? 4); }
     }
-    props = { list, lights, blobs, dirty: true, n: Math.min(cand.length, MAX_PROPS) };
+    props = { list, lights, blobs, dirty: true, n: Math.min(cand.length, propMax()) };
     map.triggerRepaint();
   }
 
   map.on('style.load', () => { worldKey = ''; refreshWorld(); placed = ''; if (!world) { props = null; } try { attach(); } catch (e) { console.warn('No 3D scenery on this device:', e); } });
   let tick = 0;
-  map.on('move', () => { const n = Date.now(); if (n - tick > 700) { tick = n; populate(); } }); // while driving the map never settles
-  const stats = () => { let near = 0, all = 0; for (const c of chunks.values()) for (const q of c.cells) { all += q.items.length; if (q.near) near += q.items.length; } return { chunks: chunks.size, buildings: all, near, tris: Math.round(drawn), props: props ? props.n : 0, ms: Math.round(spent), busy: !!refining }; };
+  map.on('move', () => { judge(); const n = Date.now(); if (n - tick > 700) { tick = n; populate(); } }); // while driving the map never settles
+  const stats = () => { let near = 0, all = 0; for (const c of chunks.values()) for (const q of c.cells) { all += q.items.length; if (q.near) near += q.items.length; } return { chunks: chunks.size, buildings: all, near, tris: Math.round(drawn), props: props ? props.n : 0, ms: Math.round(spent), quality, busy: !!refining }; };
   return { chunk, drop, populate, stats };
 }
