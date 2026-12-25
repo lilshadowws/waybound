@@ -62,3 +62,19 @@ const cut = cutRoad([[0.0301, 0.03], [0.0601, 0.03], [0.1201, 0.03]], at);
 assert.deepEqual(cut.map((r) => r.fwd), [50, 100]);
 assert.ok(Math.abs(cut[0].pts.at(-1)[0] - 0.04) < 3e-4 && Math.abs(cut[1].pts.at(-1)[0] - 0.1) < 3e-4);
 console.log('official sources ok');
+
+// Comparison with OpenStreetMap: the closest road along the line, whichever way it is drawn; not a crossing one
+{
+  const { osmAt } = await import('../tools/speed-index/crosscheck.mjs');
+  const way = (tags, ...p) => ({ tags, geometry: p.map(([lon, lat]) => ({ lon, lat })) });
+  const s = { at: [5.001, 52], brg: 90 };
+  const road = way({ maxspeed: '80', 'maxspeed:backward': '60' }, [5, 52.00002], [5.002, 52.00002]);
+  assert.deepEqual(osmAt(s, [road, way({ maxspeed: '30' }, [5.001, 51.999], [5.001, 52.001])]), { fwd: 80, bwd: 60 });
+  assert.deepEqual(osmAt({ ...s, brg: 270 }, [road]), { fwd: 60, bwd: 80 });
+  assert.equal(osmAt(s, [way({ maxspeed: '30' }, [5, 52.001], [5.002, 52.001])]), null);
+  // Victoria: the direction of travel is a compass word, the line may be drawn either way
+  const { compassDir } = await import('../tools/speed-index/sources.mjs');
+  const north = { type: 'LineString', coordinates: [[145, -38], [145, -37.99]] };
+  assert.deepEqual(['North', 'South', 'North East', 'East', null].map((d) => compassDir(d, north)), [1, -1, 1, undefined, undefined]);
+}
+console.log('comparison ok');

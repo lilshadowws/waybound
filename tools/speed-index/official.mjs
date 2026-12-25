@@ -6,6 +6,7 @@
 //   official.mjs --source nl --out nl.jsonl.gz [--work dir] [--roads osm.geojsonseq.gz]
 //   official.mjs --source nl --peek          only the fields and most common values, for writing sources.mjs
 //   official.mjs --roads-of nz               the Geofabrik extract a source needs, if any
+//   official.mjs --fingerprint nz            changes when a source is read differently
 //
 // The fields and values of the first records are always logged, to see what changed when a source breaks.
 //
@@ -14,6 +15,7 @@
 
 import fs from 'node:fs';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
@@ -24,7 +26,7 @@ import { DOWNLOADS } from './sources.mjs';
 import { SOURCES } from '../../js/limitsources.js';
 import { readValue, makeStats, combine, join, lengthKm, refuse } from './normalize.mjs';
 import { clipToZones } from './zones.mjs';
-import { crosscheck, MIN_AGREE, ENOUGH } from './crosscheck.mjs';
+import { crosscheck, MIN_AGREE, MIN_PART, ENOUGH } from './crosscheck.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (k) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? null : (process.argv[i + 1] ?? true); };
@@ -62,14 +64,14 @@ async function* pages(count, ahead, load) {
 
 const KINDS = {
   // An ArcGIS layer (FeatureServer or MapServer), page by page.
-  async *arcgis({ url, where = '1=1', fields = ['*'], page = 1000 }) {
+  async *arcgis({ url, where = '1=1', fields = ['*'], page = 1000, offset }) {
     const q = (o) => `${url}/query?${new URLSearchParams({ where, ...o })}`;
     const meta = await getJson(`${url}?f=json`);
     const { count } = await getJson(q({ returnCountOnly: 'true', f: 'json' }));
     const size = Math.min(page, meta.maxRecordCount || page);
     const oid = meta.objectIdField || meta.fields.find((f) => f.type === 'esriFieldTypeOID')?.name;
     console.log(`${meta.name}: ${count} records, ${meta.geometryType}`);
-    const load = (i) => getJson(q({ outFields: fields.join(','), outSR: '4326', geometryPrecision: '6', orderByFields: oid, resultOffset: String(i * size), resultRecordCount: String(size), f: 'geojson' }));
+    const load = (i) => getJson(q({ outFields: fields.join(','), outSR: '4326', geometryPrecision: '6', ...(offset ? { maxAllowableOffset: String(offset) } : {}), orderByFields: oid, resultOffset: String(i * size), resultRecordCount: String(size), f: 'geojson' }));
     let got = 0;
     for await (const json of pages(Math.ceil(count / size), 4, load)) { got += json.features.length; yield* json.features; }
     if (got < count * 0.99) throw new Error(`only ${got} of ${count} records arrived`);
@@ -94,7 +96,9 @@ const KINDS = {
   },
 
   // A WFS that can answer in GeoJSON. type: the layer's name, or a pattern for it.
-  async *wfs({ url, type, page = 5000, sort, version = '2.0.0', format = 'application/json' }) {
+  // whole: ask for everything at once (servers without a sort order refuse pages).
+  // key: a unique, indexed number to page by, for large layers (skipping ahead gets slower and slower).
+  async *wfs({ url, type, page = 5000, sort, key, whole = false, version = '2.0.0', format = 'application/json' }) {
     if (type instanceof RegExp) {
       const caps = await (await fetch(`${url}?service=WFS&request=GetCapabilities&version=${version}`, { headers: UA })).text();
       const names = [...caps.matchAll(/<(?:\w+:)?FeatureType\b[^>]*>\s*(?:<(?:\w+:)?Name[^>]*>)([^<]+)/g)].map((m) => m[1]);
@@ -103,10 +107,11 @@ const KINDS = {
       console.log(`Layer ${hit} of ${names.join(', ').slice(0, 500)}`);
       type = hit;
     }
-    for (let start = 0; ; start += page) {
-      const json = await getJson(`${url}?${new URLSearchParams({ service: 'WFS', version, request: 'GetFeature', typeNames: type, outputFormat: format, srsName: 'EPSG:4326', count: String(page), startIndex: String(start), ...(sort ? { sortBy: sort } : {}) })}`);
+    for (let start = 0, last = -1; ; start += page) {
+      const json = await getJson(`${url}?${new URLSearchParams({ service: 'WFS', version, request: 'GetFeature', typeNames: type, outputFormat: format, srsName: 'EPSG:4326', ...(whole ? {} : { count: String(page) }), ...(whole ? {} : key ? { cql_filter: `${key} > ${last}`, sortBy: key } : { startIndex: String(start), ...(sort ? { sortBy: sort } : {}) }) })}`);
+      if (key && json.features.length) last = json.features[json.features.length - 1].properties[key];
       yield* json.features;
-      if (json.features.length < page) return;
+      if (whole || json.features.length < page) return;
     }
   },
 
@@ -125,8 +130,12 @@ const KINDS = {
   async *jartic({ page, link }, work) {
     const html = await (await fetch(page, { headers: UA })).text();
     const links = [...new Set([...html.matchAll(/href="([^"]+)"/g)].map((m) => new URL(m[1], page).href))];
-    const hits = links.filter((l) => link.test(l));
-    if (!hits.length) throw new Error(`no files linked; links: ${links.map((l) => l.split('/').slice(-2).join('/')).join(' ').slice(0, 1500)}`);
+    // The list may also stand in a script of the page.
+    const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => new URL(m[1], page).href).filter((u) => new URL(u).host === new URL(page).host);
+    const code = [html, ...await Promise.all(scripts.map((u) => fetch(u, { headers: UA }).then((q) => q.text()).catch(() => '')))];
+    for (const m of code.join('\n').matchAll(/["'(]([^"'()\s]+\.(?:zip|csv))["')]/gi)) try { links.push(new URL(m[1], page).href); } catch { /* not a link */ }
+    const hits = [...new Set(links.filter((l) => link.test(l)))];
+    if (!hits.length) throw new Error(`no files linked; scripts: ${scripts.join(' ')}; near typeD: ${[...code.join('\n').matchAll(/.{0,160}(?:typeD|\.csv|\.zip).{0,200}/gi)].map((m) => m[0].trim()).slice(0, 14).join(' ## ')}`);
     console.log(`${hits.length} files, first ${hits[0]}`);
     let shown = false;
     for (const [i, url] of hits.entries()) {
@@ -211,13 +220,32 @@ export function toRecords(def, feature, stats) {
   stats.used++;
   stats.values[fwd || bwd] = (stats.values[fwd || bwd] || 0) + 1;
   return def.zones ? [{ kmh: fwd || bwd, geometry: feature.geometry, rank: r.rank || 0 }]
-    : linesOf(feature.geometry).filter((p) => p.length > 1 && p.every(([x, y]) => Math.abs(x) <= 180 && Math.abs(y) <= 85)).map((pts) => ({ fwd, bwd, pts: pts.map(([x, y]) => [x, y]) }));
+    : (def.group ? (l) => l.map((x) => ({ ...x, group: def.group(feature.properties) })) : (l) => l)(linesOf(feature.geometry).filter((p) => p.length > 1 && p.every(([x, y]) => Math.abs(x) <= 180 && Math.abs(y) <= 85)).map((pts) => ({ fwd, bwd, pts: pts.map(([x, y]) => [x, y]) })));
+}
+
+// For a source put together from many authorities (US states): each part has to agree with OpenStreetMap by
+// itself, and one that does not, or that cannot be compared, is left out.
+async function keepGood(id, records) {
+  const parts = Map.groupBy(records, (r) => r.group), good = [];
+  for (const [g, list] of parts) {
+    const c = await crosscheck(list, 160);
+    const ok = c && c.n >= 25 && c.agree / c.n >= MIN_PART;
+    console.log(`${id} ${g}: ${list.length} lines, ${c ? `agrees at ${c.agree} of ${c.n}` : 'not compared'}${ok ? '' : ', left out'}${c && !ok ? ` (${Object.entries(c.wrong).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} x${v}`).join('; ')})` : ''}`);
+    if (ok) for (const r of list) good.push(r);
+    await new Promise((q) => setTimeout(q, 1500)); // the Overpass servers are shared
+  }
+  return good;
 }
 
 const PEEK = 20000;
 async function main() {
   if (has('list')) { console.log(JSON.stringify(Object.keys(DOWNLOADS))); return; }
   if (has('roads-of')) { console.log(DOWNLOADS[arg('roads-of')]?.roads || ''); return; }
+  if (has('fingerprint')) {
+    const show = (v) => JSON.stringify(v, (_, x) => (typeof x === 'function' || x instanceof RegExp ? String(x) : x));
+    console.log(crypto.createHash('sha1').update(show(DOWNLOADS[arg('fingerprint')])).update(fs.readFileSync(path.join(here, 'normalize.mjs'))).digest('hex'));
+    return;
+  }
   const id = arg('source'), def = DOWNLOADS[id];
   if (!def || !SOURCES[id]) throw new Error(`Unknown source ${id}`);
   const work = arg('work') || fs.mkdtempSync(path.join(os.tmpdir(), 'limits-'));
@@ -250,6 +278,7 @@ async function main() {
   }
   const before = records.length;
   records = join(combine(records));
+  if (def.group) records = await keepGood(id, records);
   const check = await crosscheck(records);
   if (!check) console.log(`${id}: OpenStreetMap could not be asked, not compared`);
   else {

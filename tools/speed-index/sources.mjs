@@ -53,7 +53,7 @@ export const DOWNLOADS = {
     min: 500000,
   },
   fi: {
-    get: { kind: 'wfs', url: 'https://avoinapi.vaylapilvi.fi/vaylatiedot/ows', type: 'digiroad:dr_nopeusrajoitus', sort: 'id' },
+    get: { kind: 'wfs', url: 'https://avoinapi.vaylapilvi.fi/vaylatiedot/ows', type: 'digiroad:dr_nopeusrajoitus', key: 'id_pk', page: 20000 },
     read: (p) => ({ value: p.arvo, dir: { 2: 1, 3: -1 }[p.vaik_suunt] }), // 1 both, 2 along, 3 against
     min: 100000,
   },
@@ -72,12 +72,12 @@ export const DOWNLOADS = {
   },
   jp: {
     // Limits decided by the prefectural police. 112: on a stretch; 113 varies and 114 is an area (zone 30).
-    get: { kind: 'jartic', page: 'https://www.jartic.or.jp/service/opendata/', link: /typeD_(?!kisei_73).*\.(zip|csv)$|_k_2\.\d\.(zip|csv)$/i },
+    get: { kind: 'jartic', page: 'https://www.jartic.or.jp/service/opendata/', link: /typeD.*\.(zip|csv)$|_k_\d\.\d\.(zip|csv)$/i },
     read: (p) => (p['共通規制種別コード'] === '112' ? { value: p['速度'] } : null),
     min: 20000,
   },
   nz: {
-    get: { kind: 'arcgis', url: 'https://services.arcgis.com/CXBb7LAjgIIdcsPt/ArcGIS/rest/services/SpeedLimitZoneFull__View/FeatureServer/0', where: "speedCategoryName='Permanent'", fields: ['speedLimitZoneValue', 'speedCategoryName', 'speedLimitZoneLanePurposeName'], page: 200 },
+    get: { kind: 'arcgis', url: 'https://services.arcgis.com/CXBb7LAjgIIdcsPt/ArcGIS/rest/services/SpeedLimitZoneFull__View/FeatureServer/0', where: "speedCategoryName='Permanent'", fields: ['speedLimitZoneValue', 'speedCategoryName', 'speedLimitZoneLanePurposeName'], page: 200, offset: 0.00002 },
     zones: true, roads: 'australia-oceania/new-zealand',
     read: (p) => ({ value: p.speedLimitZoneValue }),
     min: 2000,
@@ -96,34 +96,25 @@ export const DOWNLOADS = {
     min: 200000,
   },
   us: {
-    get: { kind: 'arcgis', url: 'https://geo.dot.gov/server/rest/services/Hosted/FHWA__2022_Speed_Limit_Study_Results__All_States/FeatureServer/0', where: 'speed_limit > 0', fields: ['speed_limit'], page: 2000 },
+    get: { kind: 'arcgis', url: 'https://geo.dot.gov/server/rest/services/Hosted/FHWA__2022_Speed_Limit_Study_Results__All_States/FeatureServer/0', where: 'speed_limit > 0', fields: ['speed_limit', 'state_code'], page: 2000 },
+    group: (p) => p.state_code, // sent in by each state: some mixed up directions, trucks or old limits
     unit: 'mph',
     read: (p) => ({ value: p.speed_limit }),
     min: 50000,
   },
   'be-bru': {
-    get: { kind: 'wfs', url: 'https://data.mobility.brussels/geoserver/bm_network/wfs', type: 'bm_network:ville30' },
+    get: { kind: 'wfs', url: 'https://data.mobility.brussels/geoserver/bm_network/wfs', type: 'bm_network:ville30', whole: true },
     read: (p) => ({ value: p.speed }),
     min: 1000,
   },
-  'de-be': { get: { kind: 'wfs', url: 'https://gdi.berlin.de/services/wfs/tempolimits', type: /tempo/i }, read: (p) => (p.zeit_t ? null : { value: p.wert_ves }), min: 5000 },
-  'de-hh': {
-    get: { kind: 'ogcapi', url: 'https://api.hamburg.de/datasets/v1/zulaessige_hoechstgeschwindigkeiten/collections/zulaessige_hoechstgeschwindigkeiten' },
-    read: (p) => ({ fwd: p.geschwindigkeit_in, bwd: p.geschwindigkeit_gegen }),
-    min: 5000,
-  },
-  'ch-zh': { get: { kind: 'wfs', url: 'https://maps.zh.ch/wfs/TBAGeschZHWFS', type: /./, format: 'application/json; subtype=geojson' }, read: () => null, min: 500 },
-  'ch-be': { get: { kind: 'arcgis', url: 'https://map.bern.ch/arcgis/rest/services/Geoportal/Signalisierte_Hoechstgeschwindigkeit/MapServer/0' }, read: (p) => ({ value: p.V_SIG }), min: 500 },
+  'de-be': { get: { kind: 'wfs', url: 'https://gdi.berlin.de/services/wfs/tempolimits', type: /tempo/i }, read: (p) => (p.zeit_t || p.dann_t ? null : { value: p.wert_ves }), min: 15000 },
+  'ch-zh': { get: { kind: 'wfs', url: 'https://maps.zh.ch/wfs/TBAGeschZHWFS', type: /./, format: 'application/json; subtype=geojson' }, read: (p) => ({ value: p.geschw }), min: 1000 },
+  'ch-be': { get: { kind: 'arcgis', url: 'https://map.bern.ch/arcgis/rest/services/Geoportal/Signalisierte_Hoechstgeschwindigkeit/MapServer/0' }, read: (p) => ({ value: p.V_sig }), min: 1500 },
   'fr-01': {
     get: { kind: 'arcgis', url: 'https://geodata.ain.fr/server/rest/services/Hosted/externe_BDR_RD_AXE/FeatureServer/15' },
-    read: (p) => ({ fwd: p.sens_croissant_PR ?? p.sens_croissant_pr, bwd: p.sens_decroissant_PR ?? p.sens_decroissant_pr }),
-    min: 500,
+    read: (p) => ({ fwd: p.sens_croissant_pr, bwd: p.sens_decroissant_pr }), // -1: not given
+    min: 2000,
   },
-  'fr-06': {
-    get: { kind: 'file', url: 'https://www.data.gouv.fr/api/1/datasets/r/018b73f4-3575-4286-bcc5-d01ad8b3402e' },
-    read: (p) => ({ value: p.limitation }),
-    min: 500,
-  },
-  'fr-48': { get: { kind: 'file', url: 'https://www.data.gouv.fr/api/1/datasets/r/7f46806d-aa70-462e-9265-55537538015d' }, read: (p) => ({ value: p.vitesse ?? p.limitation }), min: 100 },
-  'fr-nantes': { get: { kind: 'file', url: 'https://www.data.gouv.fr/api/1/datasets/r/043c0db6-ba9c-4384-a423-a2e2aebd5c1e' }, read: (p) => ({ value: p.vitesse ?? p.vitesse_max }), min: 500 },
+  'fr-48': { get: { kind: 'file', url: 'https://www.data.gouv.fr/api/1/datasets/r/7f46806d-aa70-462e-9265-55537538015d' }, read: (p) => (/^du /i.test(p.info || '') ? null : { value: p.vitesse, dir: { Croissant: 1, 'Décroissant': -1 }[p.lateralite] }), min: 1000 },
+  'fr-nantes': { get: { kind: 'file', url: 'https://www.data.gouv.fr/api/1/datasets/r/043c0db6-ba9c-4384-a423-a2e2aebd5c1e' }, read: (p) => ({ value: p.vitesse }), min: 15000 },
 };

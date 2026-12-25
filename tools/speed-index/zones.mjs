@@ -6,6 +6,7 @@ import readline from 'node:readline';
 import zlib from 'node:zlib';
 
 const CELL = 0.01; // degrees, for finding the areas near a point quickly
+const BAND = 0.002;
 const cell = (x, y) => `${Math.floor(x / CELL)}/${Math.floor(y / CELL)}`;
 
 const ringsOf = (g) => (g?.type === 'Polygon' ? g.coordinates : g?.type === 'MultiPolygon' ? g.coordinates.flat() : []);
@@ -16,29 +17,36 @@ function prepare({ kmh, geometry, rank }) {
   for (const r of ringsOf(geometry)) for (let i = 1; i < r.length; i++) {
     const [ax, ay] = r[i - 1], [bx, by] = r[i];
     box[0] = Math.min(box[0], ax); box[1] = Math.min(box[1], ay); box[2] = Math.max(box[2], ax); box[3] = Math.max(box[3], ay);
-    for (let b = Math.floor(Math.min(ay, by) / CELL); b <= Math.floor(Math.max(ay, by) / CELL); b++) { if (!bands.has(b)) bands.set(b, []); bands.get(b).push([ax, ay, bx, by]); }
+    if (ay === by) continue; // never crossed by a level ray
+    for (let b = Math.floor(Math.min(ay, by) / BAND); b <= Math.floor(Math.max(ay, by) / BAND); b++) { if (!bands.has(b)) bands.set(b, []); bands.get(b).push(ax, ay, bx, by); }
   }
   return { kmh, rank, bands, box, size: (box[2] - box[0]) * (box[3] - box[1]) };
 }
 function inside(z, x, y) {
   if (x < z.box[0] || x > z.box[2] || y < z.box[1] || y > z.box[3]) return false;
   let c = false;
-  for (const [ax, ay, bx, by] of z.bands.get(Math.floor(y / CELL)) || []) if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) c = !c;
+  const e = z.bands.get(Math.floor(y / BAND)) || [];
+  for (let i = 0; i < e.length; i += 4) if ((e[i + 1] > y) !== (e[i + 3] > y) && x < ((e[i + 2] - e[i]) * (y - e[i + 1])) / (e[i + 3] - e[i + 1]) + e[i]) c = !c;
   return c;
 }
 
+// The limit at a point: of the areas around it the highest rank, then the smallest one (a school street
+// inside a town). 0 where there is none.
 export function makeZones(list) {
-  const zones = list.map(prepare).filter((z) => z.size >= 0), grid = new Map(), wide = [];
-  for (const z of zones) {
+  const grid = new Map(), wide = [];
+  // In the order they count, so the first area that holds the point is the answer and the huge ones,
+  // which are slow to test, are rarely reached.
+  const zones = list.map(prepare).filter((z) => z.size > 0).sort((a, b) => b.rank - a.rank || a.size - b.size);
+  zones.forEach((z, n) => {
+    z.n = n;
     const x0 = Math.floor(z.box[0] / CELL), x1 = Math.floor(z.box[2] / CELL), y0 = Math.floor(z.box[1] / CELL), y1 = Math.floor(z.box[3] / CELL);
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 20000) { wide.push(z); continue; }
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 5000) { wide.push(z); return; }
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k = `${x}/${y}`; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(z); }
-  }
-  // The limit at a point: of the areas around it the highest rank, then the smallest one (a school street
-  // inside a town). 0 where there is none.
+  });
   return (x, y) => {
     let best = null;
-    for (const z of [...(grid.get(cell(x, y)) || []), ...wide]) if (inside(z, x, y) && (!best || z.rank > best.rank || (z.rank === best.rank && z.size < best.size))) best = z;
+    for (const z of grid.get(cell(x, y)) || []) if (inside(z, x, y)) { best = z; break; }
+    for (const z of wide) { if (best && best.n < z.n) break; if (inside(z, x, y)) { best = z; break; } }
     return best ? best.kmh : 0;
   };
 }

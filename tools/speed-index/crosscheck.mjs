@@ -5,7 +5,7 @@
 import { tagLimit } from '../../js/limitrules.js';
 
 const HOSTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
-export const MIN_AGREE = 0.6, ENOUGH = 40;
+export const MIN_AGREE = 0.7, MIN_PART = 0.75, ENOUGH = 40;
 const rad = Math.PI / 180;
 
 async function overpass(query) {
@@ -48,7 +48,7 @@ export function osmAt(s, ways) {
 }
 
 // Returns { n, agree, wrong: [...] }, or null when OpenStreetMap could not be asked.
-export async function crosscheck(records, spots = 240, random = Math.random) {
+export async function crosscheck(records, spots = 400, random = Math.random) {
   const picked = Array.from({ length: Math.min(spots, records.length) }, () => spot(records[Math.floor(random() * records.length)]));
   let n = 0, agree = 0;
   const wrong = {};
