@@ -33,11 +33,12 @@ const arg = (k) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? nu
 const has = (k) => process.argv.includes(`--${k}`);
 const UA = { 'User-Agent': 'speed-index-builder', 'X-Client': 'speed-index-builder' };
 
-async function getJson(url, tries = 5) {
+async function getJson(url, { text = false, tries = 5 } = {}) {
   for (let n = 1; ; n++) {
     try {
       const res = await fetch(url, { headers: { ...UA, Accept: 'application/json, application/geo+json;q=0.9, */*;q=0.1' }, signal: AbortSignal.timeout(120e3) });
       if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { final: res.status >= 400 && res.status < 500 && res.status !== 429 });
+      if (text) return await res.text();
       const json = await res.json();
       if (json.error) throw new Error(JSON.stringify(json.error).slice(0, 200)); // ArcGIS answers 200 with an error
       return json;
@@ -99,7 +100,7 @@ const KINDS = {
   // key: a unique, indexed number to page by, for large layers (skipping ahead gets slower and slower).
   async *wfs({ url, type, page = 5000, sort, key, version = '2.0.0', format = 'application/json' }) {
     if (type instanceof RegExp) {
-      const caps = await (await fetch(`${url}?service=WFS&request=GetCapabilities&version=${version}`, { headers: UA })).text();
+      const caps = await getJson(`${url}?service=WFS&request=GetCapabilities&version=${version}`, { text: true });
       const names = [...caps.matchAll(/<(?:\w+:)?FeatureType\b[^>]*>\s*(?:<(?:\w+:)?Name[^>]*>)([^<]+)/g)].map((m) => m[1]);
       const hit = names.find((n) => type.test(n));
       if (!hit) throw new Error(`no layer like ${type} among ${names.slice(0, 40).join(', ') || caps.slice(0, 300)}`);
