@@ -70,6 +70,16 @@ export const DOWNLOADS = {
     read: (p) => ({ value: p.SPEED_LIMIT, dir: p.BOUND || undefined }), // the exceptions to the general 50 km/h
     min: 2000,
   },
+  jp: {
+    // Limits decided by the prefectural police. 112: on a stretch (113 varies, 114 is a zone). Left out: limits
+    // for some vehicles or hours only, and those for one side of the road, as the side is only in words.
+    get: { kind: 'jartic', base: 'https://www.jartic.or.jp/d/opendata', type: 'typeD' },
+    read: (p) => (p['共通規制種別コード'] === '112' && /^(1|10)?$/.test(p['対象車両コード1_A'] || '')
+      && ![p['対象車両コード1_B'], p['対象車両コード1_C'], p['対象車両コード1_D']].some((v) => v && v !== '0')
+      && /^[0:]*$/.test(p['規制時間1_開始'] || '') && /^(24:?00|2359)?$/.test(p['規制時間1_終了'] || '') && !p['規制曜日コード1']
+      && !p['対象車両コード2_A'] && !p['意思決定廃止日'] && p['片側・両側コード'] !== '2' ? { value: p['速度'] } : null),
+    min: 50000,
+  },
   nz: {
     get: { kind: 'arcgis', url: 'https://services.arcgis.com/CXBb7LAjgIIdcsPt/ArcGIS/rest/services/SpeedLimitZoneFull__View/FeatureServer/0', where: "speedCategoryName='Permanent'", fields: ['speedLimitZoneValue', 'speedCategoryName', 'speedLimitZoneLanePurposeName'], page: 200, offset: 0.00002 },
     zones: true, roads: 'australia-oceania/new-zealand',
