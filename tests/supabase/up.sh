@@ -28,7 +28,7 @@ docker run -d --name wb-auth --network host -e GOTRUE_API_HOST=127.0.0.1 -e GOTR
   -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_DATABASE_URL=postgres://supabase_auth_admin:$PASS@127.0.0.1:5432/postgres \
   -e GOTRUE_SITE_URL=http://127.0.0.1:8000 -e GOTRUE_URI_ALLOW_LIST='http://127.0.0.1:8000/**' -e GOTRUE_JWT_SECRET=$SECRET -e GOTRUE_JWT_EXP="${JWT_EXP:-3600}" \
   -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e GOTRUE_JWT_ADMIN_ROLES=service_role \
-  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=true -e GOTRUE_RATE_LIMIT_TOKEN_REFRESH=10000 $AUTH >/dev/null
+  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_PASSWORD_MIN_LENGTH=12 -e GOTRUE_MAILER_AUTOCONFIRM=true -e GOTRUE_RATE_LIMIT_TOKEN_REFRESH=10000 $AUTH >/dev/null
 docker run -d --name wb-rest --network host -e PGRST_DB_URI=postgres://authenticator:$PASS@127.0.0.1:5432/postgres -e PGRST_DB_SCHEMAS=public \
   -e PGRST_DB_MAX_ROWS=1000 -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET=$SECRET $REST >/dev/null
 docker run -d --name realtime-dev.wb-realtime --network host -e PORT=4000 -e DB_HOST=127.0.0.1 -e DB_PORT=5432 -e DB_USER=supabase_admin -e DB_PASSWORD=$PASS \

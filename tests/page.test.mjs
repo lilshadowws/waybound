@@ -10,7 +10,7 @@ const page = read('index.html');
 const rules = Object.fromEntries(page.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)[1].split(';').map((r) => r.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
 
 // Scripts: only our own files, and the one in the page, named by its checksum
-const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+const inline = [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)].filter((m) => !/\bsrc=/i.test(m[1])).map((m) => `'sha256-${createHash('sha256').update(m[2]).digest('base64')}'`);
 assert.deepEqual(rules['script-src'], ["'self'", "'wasm-unsafe-eval'", ...inline], 'the script in index.html changed: its new checksum belongs into script-src');
 for (const [k, v] of Object.entries(rules)) assert.ok(!v.some((x) => /unsafe-eval'/.test(x) && x !== "'wasm-unsafe-eval'" || /^(\*|https?:|wss?:)$/.test(x)), `${k} lets everything through`);
 for (const k of ['object-src', 'base-uri', 'form-action', 'frame-src']) assert.deepEqual(rules[k], ["'none'"], k);

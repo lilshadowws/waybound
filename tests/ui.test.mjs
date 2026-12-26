@@ -85,7 +85,7 @@ for (const f of fs.readdirSync(new URL('js', root), { recursive: true })) if (f.
 
 // Text on the main surfaces is readable in every look (WCAG: 4.5 to 1).
 const css = read('css/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
-const varsOf = (sel) => { const m = css.match(new RegExp('(?:^|\\n)' + sel.replace(/[.]/g, '\\.') + ' \\{([^}]*)\\}')); return m ? Object.fromEntries([...m[1].matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map((x) => [x[1], x[2]])) : {}; };
+const varsOf = (sel) => { const at = ('\n' + css).indexOf(`\n${sel} {`); return at >= 0 ? Object.fromEntries([...css.slice(at, css.indexOf('}', at)).matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map((x) => [x[1], x[2]])) : {}; };
 const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 for (const look of ['', ...Object.keys(LOOKS)]) for (const night of [false, true]) {

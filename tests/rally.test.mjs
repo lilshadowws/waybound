@@ -322,7 +322,9 @@ assert.equal(roundDistance(63), 70);
   assert.deepEqual(parseGpx('<gpx><rte><rtept lat="1" lon="2"/><rtept lat="1.1" lon="2.1"/></rte></gpx>').points, [[2, 1], [2.1, 1.1]]);
   assert.equal(parseGpx('not xml').points.length, 0);
   const back = parseGpx(toGpx('A & B', g.points));
-  assert.equal(back.name, 'A &amp; B'.replace('&amp;', '&amp;'));
+  assert.equal(back.name, 'A & B');
+  for (const n of ['Tom & Anna <3 "Rax" [Nord]', "&amp; stays &amp;", 'Großglockner 🏔']) assert.equal(parseGpx(toGpx(n, g.points)).name, n, 'a name comes back as it was');
+  for (const [xml, n] of [['&#75;&#x61;r&#x74;', 'Kart'], ['<![CDATA[ A &amp; B [1] <b> ]]>', 'A &amp; B [1] <b>'], ['a&#0;b&#x110000;c', 'a b c'], ['&auml; & x', '&auml; & x']]) assert.equal(parseGpx(`<gpx><trk><name>${xml}</name></trk></gpx>`).name, n, xml);
   assert.deepEqual(back.points, g.points);
   // a winding 600-point track becomes at most 25 points that keep its corners
   const track = road().straight(500, 5).arc(50, 90, 'L', 5).straight(500, 5).arc(30, 120, 'R', 5).straight(800, 5).coords();

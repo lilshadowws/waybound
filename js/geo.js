@@ -11,6 +11,9 @@ export function distance(a, b) { // [lon, lat] pairs, metres
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
 }
 
+// About a kilometre: for what the phone keeps for itself only to know the area, the exact spot is nobody's business.
+export const rough = ([lon, lat]) => [Number(lon.toFixed(2)), Number(lat.toFixed(2))];
+
 export function bearing(a, b) {
   const y = Math.sin((b[0] - a[0]) * rad) * Math.cos(b[1] * rad);
   const x = Math.cos(a[1] * rad) * Math.sin(b[1] * rad) - Math.sin(a[1] * rad) * Math.cos(b[1] * rad) * Math.cos((b[0] - a[0]) * rad);

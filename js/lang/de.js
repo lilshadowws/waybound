@@ -78,7 +78,7 @@ export const DE = {
   'Join my Waybound party with code {code}': 'Komm in meine Waybound-Party, Code {code}', 'Waybound party': 'Waybound-Party', 'Invite link copied': 'Einladungslink kopiert', 'Joined {name}': 'Beigetreten: {name}',
   'Wrong email or password.': 'E-Mail oder Passwort ist falsch.',
   'You did not allow the sign-in': 'Du hast die Anmeldung nicht erlaubt', 'That link is too old or was used already': 'Dieser Link ist zu alt oder wurde schon benutzt', 'Signing in did not work. Please try again.': 'Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.',
-  'That email already has an account. Sign in instead.': 'Zu dieser E-Mail gibt es schon ein Konto. Melde dich stattdessen an.', 'Use at least 10 characters for the password.': 'Das Passwort braucht mindestens 10 Zeichen.',
+  'That email already has an account. Sign in instead.': 'Zu dieser E-Mail gibt es schon ein Konto. Melde dich stattdessen an.', 'Use at least {n} characters for the password.': 'Das Passwort braucht mindestens {n} Zeichen.',
   'Not allowed. Check that the database rules from the README are published.': 'Nicht erlaubt. Prüfe, ob die Datenbankregeln aus der README veröffentlicht sind.',
   'Username: 3 to 20 letters, numbers or _': 'Benutzername: 3 bis 20 Buchstaben, Ziffern oder _', 'That username is taken': 'Dieser Benutzername ist vergeben', 'No user called {name}': 'Niemand heißt {name}', 'That is you': 'Das bist du',
   'Party codes have 6 letters or numbers': 'Partycodes haben 6 Buchstaben oder Ziffern', 'No party with code {code}': 'Keine Party mit dem Code {code}',

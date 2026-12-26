@@ -5,6 +5,7 @@
 // by the service worker (sw.js); this saves a whole area on purpose.
 import { tr } from './i18n.js';
 import { CONFIG } from './config.js';
+import { rough } from './geo.js';
 import * as hazards from './hazards.js';
 import * as speedIndex from './speedindex.js';
 import * as poi from './poi.js';
@@ -14,6 +15,7 @@ const KEY = 'wb.offlineArea';
 const MAX_ZOOM = 14; // the vector tiles stop here; higher zooms draw from them
 
 export const info = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } };
+try { const s = info(); if (s?.center) localStorage.setItem(KEY, JSON.stringify({ ...s, center: rough(s.center) })); } catch { /* blocked */ } // older versions kept the exact spot
 
 const tileX = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);
 const tileY = (lat, z) => {
@@ -91,7 +93,7 @@ export async function saveArea(map, center, radiusKm, onProgress = () => {}, sig
     if (err.name === 'AbortError') throw err;
     return 0; // the map is still saved; places can be searched online
   });
-  const saved = { center, radiusKm, t: Date.now(), tiles: urls.length - failed, limitTiles, places };
+  const saved = { center: rough(center), radiusKm, t: Date.now(), tiles: urls.length - failed, limitTiles, places };
   localStorage.setItem(KEY, JSON.stringify(saved));
   return saved;
 }

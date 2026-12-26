@@ -14,6 +14,8 @@ const raw = async (x, f, a = {}) => { const r = await x.sb.rpc(f, a); return r.e
 const friends = async (a, b) => { await a.core.addFriend(b.st.profile.username); await b.core.respond(a.id, true); await until('friends', () => [[a, b], [b, a]].every(([x, y]) => x.st.friends.some((f) => f.id === y.id))); };
 const times = (n, fn) => Promise.all(Array.from({ length: n }, (_, i) => fn(i)));
 const reloads = (x) => { let n = 0; const rpc = x.sb.rpc.bind(x.sb); x.sb.rpc = (f, a) => { if (f === 'my_state') n++; return rpc(f, a); }; return () => n; };
+// Connected, and done with what a phone loads once more as soon as it is: on a slow computer that takes a while
+const quiet = async (x) => { await until(x.name + ' connected', () => x.st.live); for (let n = -1, m; n !== (m = x.calls.filter((c) => c === 'my_state').length); n = m) await sleep(700); };
 // Joins a channel, past the app, and asks for everything that was said there before
 const listen = async (x, topic) => {
   const sb = createClient(API, ANON, { auth: { persistSession: false, autoRefreshToken: false }, realtime: { transport: WebSocket } }); await sb.auth.setSession(x.session);
@@ -77,7 +79,7 @@ await Promise.all([
   }),
 
   test('strangers can not disturb: no reloads, no endless requests', async (join) => {
-    const [ana, eve] = await join('ana', 'eve'); await sleep(500); const n = reloads(ana), name = ana.st.profile.username;
+    const [ana, eve] = await join('ana', 'eve'); await quiet(ana); const n = reloads(ana), name = ana.st.profile.username;
     await times(8, () => raw(eve, 'friend_remove', { p_id: ana.id })); await sleep(700); assert.equal(n(), 0);
     assert.equal(await raw(eve, 'friend_request', { p_username: name }), 'requested'); await until('ana sees it', () => ana.st.incoming.length === 1); const once = n();
     for (let i = 0; i < 5; i++) assert.equal(await raw(eve, 'friend_request', { p_username: name }), 'requested'); await sleep(700); assert.equal(n(), once, 'asked once, told once');
