@@ -116,19 +116,25 @@ function parapet(b, kit, z, h, mat) {
   if (rs !== b.rings) { mesh.surf('plain'); kit.cap(b, b.rings, z + 0.02, mat); }
   mesh.surf('brick'); kit.band(b, rs, z, z + h, mat);
   mesh.tint(0.86); kit.band(b, inn.map((r) => r.slice().reverse()), z, z + h, mat); mesh.tint(b.tone);
-  mesh.surf('row');
   rs.forEach((r, k) => {
+    const lens = r.map((_, i) => { const a = mid[k][i], c = mid[k][(i + 1) % r.length]; return Math.hypot(c[0] - a[0], c[1] - a[1]); }), short = lens.map((l) => l < 0.85 * p); // no room for two studs
     for (let i = 0; i < r.length; i++) {
-      const j = (i + 1) % r.length, a = mid[k][i], c = mid[k][j], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      const j = (i + 1) % r.length, a = mid[k][i], c = mid[k][j], len = lens[i];
       if (len < 0.01) continue;
       // Studs stand on the corners and evenly between them, so the spacing gives way by a few percent, never the stud.
       const n = Math.max(1, Math.round(len / p)), ux = (c[0] - a[0]) / len, uy = (c[1] - a[1]) / len;
-      const U = (q) => [((q[0] - a[0]) * ux + (q[1] - a[1]) * uy) * (n / len) * p, ((q[0] - a[0]) * -uy + (q[1] - a[1]) * ux) + p / 2];
-      const o0 = r[i], o1 = r[j], i0 = inn[k][i], i1 = inn[k][j], T = (q) => [q[0], q[1], z + h];
-      if (len < p * 0.6) mesh.surf('plain');
-      mesh.tri(T(o0), T(o1), T(i1), mat, [U(o0), U(o1), U(i1)], [0, 0, 1]); mesh.tri(T(o0), T(i1), T(i0), mat, [U(o0), U(i1), U(i0)], [0, 0, 1]);
-      if (len < p * 0.6) { mesh.surf('row'); continue; }
-      b.rows.push([a[0], a[1], (ux * len) / n, (uy * len) / n, n, z + h, mat, b.tone]);
+      const U = (q) => [((q[0] - a[0]) * ux + (q[1] - a[1]) * uy) * (n / len) * p, ((q[0] - a[0]) * -uy + (q[1] - a[1]) * ux) + p / 2], T = (q) => [q[0], q[1], z + h];
+      const top = (o0, o1, i1, i0, how) => { mesh.surf(how); mesh.tri(T(o0), T(o1), T(i1), mat, [U(o0), U(o1), U(i1)], [0, 0, 1]); mesh.tri(T(o0), T(i1), T(i0), mat, [U(o0), U(i1), U(i0)], [0, 0, 1]); };
+      const o0 = r[i], o1 = r[j], i0 = inn[k][i], i1 = inn[k][j];
+      if (short[i]) { top(o0, o1, i1, i0, 'plain'); continue; }
+      // Next to a short step the corner has no stud: smooth tile there.
+      const first = short[(i + r.length - 1) % r.length] ? 1 : 0;
+      const cut = (u) => [[o0, o1], [i0, i1]].map(([q, w]) => { const f = Math.min(1, Math.max(0, (u * p - U(q)[0]) / (U(w)[0] - U(q)[0] || 1))); return [q[0] + (w[0] - q[0]) * f, q[1] + (w[1] - q[1]) * f]; });
+      const s0 = first ? cut(0.5) : [o0, i0], s1 = short[j] ? cut(n - 0.5) : [o1, i1];
+      if (first) top(o0, s0[0], s0[1], i0, 'plain');
+      if (short[j]) top(s1[0], o1, i1, s1[1], 'plain');
+      top(s0[0], s1[0], s1[1], s0[1], n > first ? 'row' : 'plain');
+      if (n > first) b.rows.push([a[0] + (ux * len * first) / n, a[1] + (uy * len * first) / n, (ux * len) / n, (uy * len) / n, n - first, z + h, mat, b.tone]);
     }
   });
   mesh.surf('');
