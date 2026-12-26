@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { serve, listen, playwright } from './server.mjs';
+import { toGpx } from '../../js/rally/routes.js';
 const pw = playwright(), { server, home: HOME } = await serve();
 const browser = await pw.chromium.launch();
 const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180), at = (e, n = 0) => [O[0] + e / KX, O[1] + n / 110540];
@@ -72,6 +73,16 @@ await check('a camera from the map data', async () => {
   await page.evaluate((p) => window.wbMap.jumpTo({ center: p, zoom: 16 }), at(400)); await page.waitForTimeout(400);
   const box = await page.locator('#map').boundingBox(); await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await page.waitForTimeout(300); await clean();
   return [...asked].sort().join(', ') + ' answered with markup';
+});
+await check('a route from a strange GPX file: opened, kept, driven', async () => {
+  const name = bad('Loop'), gpx = toGpx(name, [at(0), at(700), at(1500), at(1500, 1500)]), list = async () => { await page.evaluate(() => document.getElementById('sheet-close')?.click()); await page.locator('#btn-settings').click(); await page.locator('[data-page=rally]').click(); };
+  for (const file of [gpx, gpx.replace(/<name>.*<\/name>/g, () => `<name><![CDATA[${name}]]></name>`)]) {
+    await list(); const choose = page.waitForEvent('filechooser'); await page.locator('#cr-import').click(); await (await choose).setFiles({ name: 'x.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(file) });
+    await page.locator('#cr-name').waitFor(); assert.equal(await page.locator('#cr-name').inputValue(), name); await page.locator('#cr-info', { hasText: /km/ }).waitFor(); await clean();
+    await page.locator('#cr-save').click(); await list(); await clean('Loop');
+  }
+  assert.equal(await page.locator('.cr-row').count(), 2); await page.locator('[data-crdrive]').first().click(); await page.waitForFunction(() => document.body.classList.contains('navigating')); await clean();
+  await page.locator('#nav-more').click(); await page.locator('#nav-end').click(); await page.waitForFunction(() => !document.body.classList.contains('navigating')); await clean();
 });
 await check('a natural voice that is not the file it should be: refused, and nothing of it is kept', async () => {
   const from = []; let fixed = 404;

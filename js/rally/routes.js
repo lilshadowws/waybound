@@ -38,10 +38,18 @@ export function encodePolyline(coords, precision = 6) {
 }
 export const decodeGeometry = (s) => (s ? decodePolyline(s, 6) : []);
 
+// Characters with a special meaning are written another way in XML: &amp; &#38; &#x26;
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const plain = (s) => s.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,7})|#x([\da-fA-F]{1,6}));/g, (all, name, dec, hex) => {
+  if (name) return NAMED[name];
+  const n = dec ? Number(dec) : parseInt(hex, 16);
+  return n > 31 && n <= 0x10ffff ? String.fromCodePoint(n) : ' ';
+});
+
 // GPX: track points, else route points, else waypoints. Returns [[lon, lat], ...] and the name.
 export function parseGpx(text) {
   const src = String(text || '');
-  const nameM = src.match(/<name>\s*(?:<!\[CDATA\[)?([^<\]]*)/i);
+  const nameM = src.match(/<name>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))/i);
   const grab = (tag) => {
     const out = [];
     const re = new RegExp(`<${tag}\\b([^>]*)>`, 'gi');
@@ -58,7 +66,7 @@ export function parseGpx(text) {
   let pts = grab('trkpt');
   if (pts.length < 2) pts = grab('rtept');
   if (pts.length < 2) pts = grab('wpt');
-  return { name: nameM ? nameM[1].trim() : '', points: pts };
+  return { name: nameM ? (nameM[1] ?? plain(nameM[2])).trim() : '', points: pts };
 }
 
 export function toGpx(name, coords) {

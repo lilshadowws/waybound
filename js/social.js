@@ -122,10 +122,11 @@ export async function emailSignIn(email, password, create) {
 function friendly(err) {
   const map = {
     invalid_credentials: 'Wrong email or password.', user_already_exists: 'That email already has an account. Sign in instead.', email_exists: 'That email already has an account. Sign in instead.',
-    weak_password: 'Use at least 10 characters for the password.', email_not_confirmed: 'Open the link in the mail we sent you first.',
+    weak_password: 'Use at least {n} characters for the password.', email_not_confirmed: 'Open the link in the mail we sent you first.',
     over_email_send_rate_limit: 'Too many mails were sent just now. Use Google, or try again in an hour.', provider_disabled: 'This way of signing in is not switched on yet.',
   };
-  return new Error(map[err.code] ? tr(map[err.code]) : /provider is not enabled/i.test(err.message) ? tr(map.provider_disabled) : /fetch|network/i.test(err.message) ? tr(TEXT.network) : err.message);
+  const n = /at least (\d+)/.exec(err.message)?.[1] || 12; // how long a password has to be is set on the server, which says so
+  return new Error(map[err.code] ? tr(map[err.code], { n }) : /provider is not enabled/i.test(err.message) ? tr(map.provider_disabled) : /fetch|network/i.test(err.message) ? tr(TEXT.network) : err.message);
 }
 export async function signOut() {
   if (!core) return;

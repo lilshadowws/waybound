@@ -181,7 +181,7 @@ let osmLoading = false;
 let osmFailedAt = 0;
 const OSM_PREFIX = 'wb.osmcams.';
 
-// A saved set of cameras that covers `here` (any age: an old camera list beats none offline).
+// A saved set of cameras that covers `here` (any age: an old camera list beats none offline). Its name says the rough place it is for.
 function cachedCams(here, maxAge = Infinity) {
   let best = null;
   for (let i = 0; i < localStorage.length; i++) {
@@ -189,10 +189,10 @@ function cachedCams(here, maxAge = Infinity) {
     if (!key.startsWith(OSM_PREFIX)) continue;
     try {
       const e = JSON.parse(localStorage.getItem(key));
-      const c = e.center || key.slice(OSM_PREFIX.length).split(',').reverse().map(Number); // old entries: tenth-degree key
+      const c = key.slice(OSM_PREFIX.length).split(',').reverse().map(Number);
       const r = e.radiusKm || 20;
-      if (Date.now() - e.t > maxAge || distance(c, here) > r * 0.9 * 1000) continue;
-      if (!best || e.t > best.t) best = { ...e, center: c };
+      if (!(Date.now() - e.t > maxAge || distance(c, here) > r * 0.9 * 1000) && (!best || e.t > best.t)) best = e;
+      if (e.center) { delete e.center; localStorage.setItem(key, JSON.stringify(e)); } // older versions kept the exact spot as well
     } catch { /* ignore */ }
   }
   return best;
@@ -300,7 +300,7 @@ export async function loadOsm(here, { force = false, radiusKm = 25 } = {}) {
     }
     if (!json) throw lastErr || new Error(tr('Overpass unavailable'));
     const found = { v: 2, ...parseCameras(json.elements) };
-    try { localStorage.setItem(`${OSM_PREFIX}${here[1].toFixed(2)},${here[0].toFixed(2)}`, JSON.stringify({ t: Date.now(), center: here, radiusKm, ...found })); } catch { /* full */ }
+    try { localStorage.setItem(`${OSM_PREFIX}${here[1].toFixed(2)},${here[0].toFixed(2)}`, JSON.stringify({ t: Date.now(), radiusKm, ...found })); } catch { /* full */ }
     useCams(found, here);
     return true;
   } catch (err) {

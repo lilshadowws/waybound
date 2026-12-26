@@ -72,6 +72,12 @@ await Promise.all([
       assert.equal(await p.page.getByText('0800').count(), 0); assert.equal(p.page.url(), HOME, 'gone from the address');
     }
   }),
+  check('a new account by email: the server says how long the password has to be, in our own words, then it works', async () => {
+    const p = await phone('off'), f = p.page.locator('form[data-form=email]'); await p.page.goto(HOME); await p.page.locator('#btn-friends').click(); await p.page.locator('[data-p=email]').click();
+    const fill = async (pass) => { await f.locator('[name=email]').fill(`mail-${run}@example.com`); await f.locator('[name=pass]').fill(pass); await f.locator('[data-p=signup]').click(); };
+    await fill('elevenchars'); await p.page.locator('#sheet .error', { hasText: 'Use at least 12 characters for the password.' }).waitFor(); assert.ok(await p.state('(s) => !s.user'));
+    await fill('twelve chars'); await p.until('signed in', '(s) => !!s.user'); await p.page.locator('form[data-form=username]').waitFor(); assert.deepEqual(p.seen.errors, []);
+  }),
   check('Google not set up yet: said, not a bare error page', async () => {
     const p = await phone('off'); await p.page.goto(HOME); await p.google(); await p.page.getByText('not switched on yet').waitFor(); assert.equal(p.seen.asked, null); assert.deepEqual(p.seen.errors, []);
   }),

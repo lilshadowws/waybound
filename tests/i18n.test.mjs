@@ -28,7 +28,7 @@ for (const f of fs.readdirSync(new URL('js', root), { recursive: true })) {
 }
 assert.ok(need.size > 250, 'found the texts: ' + need.size);
 for (const m of read('js/app.js').matchAll(/\{ id: '\w+', icon: '[^']+', title: '([^']+)'/g)) add(m[1], 'settings page');
-const html = read('index.html').replace(/<script[\s\S]*?<\/script>|<head>[\s\S]*?<\/head>|<!--[\s\S]*?-->/g, '');
+const html = read('index.html').split('</head>')[1]; // what can be seen
 for (const m of html.matchAll(/>([^<>]+)</g)) add(m[1].trim(), 'index.html');
 for (const m of html.matchAll(/(?:title|aria-label|placeholder|data-tr)="([^"]+)"/g)) add(m[1], 'index.html');
 for (const c of CATEGORIES) add(c.label, 'poicats');
