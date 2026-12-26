@@ -42,7 +42,7 @@ export function patch(s) {
   if (found.length !== 1) throw new Error(`the size of the patterns: found ${found.length} times`);
   const [all, fn, c, map, tile, scale, px, a, b] = found[0];
   s = swap(s, all, `function ${fn}(${c},${map},${tile},Z){const Q=Z||${map}.transform.tileZoom,${scale}=1/${px}(${tile},1,Q),${a}Q${b}Z?1:${c}.fromScale,Z?1:${c}.toScale],u_fade:Z?0:${c}.t,`);
-  const call = [...s.matchAll(new RegExp(`${fn.replace('$', '\\$')}\\((\\w+,\\w+,\\w+)\\),\\{u_height_factor:`, 'g'))];
+  const call = [...s.matchAll(new RegExp(`${fn}\\((\\w+,\\w+,\\w+)\\),\\{u_height_factor:`, 'g'))];
   if (call.length !== 1) throw new Error(`the walls: found ${call.length} times`);
   return swap(s, call[0][0], `${fn}(${call[0][1]},19),{u_height_factor:`);
 }

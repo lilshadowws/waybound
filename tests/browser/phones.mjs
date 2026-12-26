@@ -56,7 +56,7 @@ export async function phone(name, opts = {}) {
     see: (text, ms = 8000) => page.getByText(text).first().waitFor({ timeout: ms }),
     close: async () => { if (await page.locator('#sheet').isVisible()) await page.locator('#sheet-close').click(); },
     toast: (text, ms = 8000) => page.waitForFunction((t) => window.toasts.some((x) => x.includes(t)), text, { timeout: ms }),
-    state: (f, ...a) => page.evaluate(`(async () => { const s = (await import('/js/social.js')); return (${f})(s.state, s, ...${JSON.stringify(a)}); })()`),
+    state: (f, ...a) => page.evaluate(new Function('a', `return import('/js/social.js').then((s) => (${f})(s.state, s, ...a))`), a),
     until: async (what, f, ms = 10000, ...a) => { const t = Date.now(); for (;;) { if (await P.state(f, ...a)) return Date.now() - t; if (Date.now() - t > ms) throw new Error(`${name}: ${what} did not happen in ${ms} ms`); await page.waitForTimeout(100); } },
     drive: (p, speed = 0, heading = 90) => page.evaluate((d) => window.drive(d), { p, speed, heading }),
     shot: async (n) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); },
