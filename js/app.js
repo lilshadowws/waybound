@@ -23,7 +23,8 @@ import { drawMeter, meterStyle, LIMIT_MARK } from './meters.js';
 import { SpeedTracker } from './speed.js';
 import { createBlocks } from './blocks.js';
 import { loadMapFonts } from './mapfonts.js';
-import { createLocationMarker } from './locmark.js';
+import { createLocationMarker, cursorPictures } from './locmark.js';
+import { CURSOR_COLOURS, cursorColour, cursorGlow } from './cursorcolors.js';
 import { Compass } from './compass.js';
 import { LANGS, chooseLang, instruction, instructionThen, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
 import { createSpeaker } from './speaker.js';
@@ -67,6 +68,7 @@ const S = {
   look: (() => { const l = store.get('look', 'cyber'); return isLook(l) ? l : 'cyber'; })(), // see LOOKS in themes.js
   themeMode: store.get('themeMode', 'auto'), // 'auto' | 'day' | 'night'
   theme: 'day',                              // effective theme
+  cursor: store.get('cursor', {}),           // colour of the cursor in each look: { look: id }, see cursorcolors.js
   buildings3d: store.get('buildings3d', true),
   imperial: store.get('imperial', false),
   sound: store.get('sound', store.get('voice', true) ? 'all' : 'alerts'), // 'all', 'alerts' (warnings only) or 'mute'
@@ -258,6 +260,7 @@ function applyStyle() {
   fontsReady(wanted).then(() => { if (S.look === wanted) map.setStyle(buildStyle({ look: S.look, theme: S.theme, buildings3d: S.buildings3d }), { diff: false }); });
   updateFabs();
   renderLimit(true);
+  paintGlow();
   const bg = S.look === 'satellite' ? '#0b0f14' : palette(S.look, S.theme).bg;
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', bg));
   paintPage();
@@ -404,7 +407,10 @@ meEl.innerHTML = '<div class="halo"></div><div class="cone hidden"></div>';
 const glide = new Glide();
 const camEase = new CameraEase(0.7);
 const meMarker = new maplibregl.Marker({ element: meEl, rotationAlignment: 'map', pitchAlignment: 'map' });
-const locMark = createLocationMarker(map, () => S.look); // the 3D "you" object
+const myColour = () => cursorColour(S.look, S.cursor[S.look]);
+const locMark = createLocationMarker(map, () => S.look, myColour, () => S.theme === 'night'); // the 3D "you" object
+const paintGlow = () => meEl.style.setProperty('--glow', cursorGlow(S.look, S.cursor[S.look])); // empty: the look's own (css/app.css)
+paintGlow();
 let meAdded = false;
 let prevFix = null;
 let firstFix = true;
@@ -2062,6 +2068,28 @@ const keepTurnsRow = () => `<div class="setting"><span>${tr('Keep the normal tur
     ${S.rallyTurns ? '' : `<p class="note">${tr('While this is off, pace notes replace the turn directions, so only the pace notes speak in car navigation.')}</p>`}`;
 const paceLangRow = (label = tr('Pace notes|language')) => `<div class="setting"><span>${label}</span>${langSelect('pacelang', S.paceLang, ['same', tr('Same as the directions')], tr('Language of the pace notes'))}</div>`;
 
+// The colours of the cursor, each as a picture of it on a road of the map style you see.
+const CURSOR_PX = 144;
+let cursorPics = { look: null, list: [] };
+function cursorGrid() {
+  const p = S.look === 'satellite' ? { minor: '#8f918b', bg: '#55633f' } : palette(S.look, S.theme), now = myColour();
+  return `<div class="icon-grid cursor-grid" role="radiogroup" aria-label="${tr('Cursor colour')}" style="--road: ${p.minor}; --ground: ${p.bg}">${CURSOR_COLOURS[S.look].map((c) => `<button class="icon-pick ${c === now ? 'on' : ''}" role="radio" aria-checked="${c === now}" data-cursor="${c.id}"><canvas width="${CURSOR_PX}" height="${CURSOR_PX}"></canvas><span>${tr(c.name)}</span></button>`).join('')}</div>`;
+}
+function paintCursorGrid() {
+  if (cursorPics.look !== S.look) cursorPics = { look: S.look, list: [] };
+  const { look, list } = cursorPics, spots = [...document.querySelectorAll('[data-cursor] canvas')];
+  const show = (i) => spots[i].getContext('2d').putImageData(list[i], 0, 0);
+  let paint = null;
+  const next = () => { // one at a time, so that the page opens at once
+    if (!spots[0].isConnected || list.length === spots.length) return;
+    if (!paint) paint = cursorPictures(look, CURSOR_PX);
+    else { list.push(new ImageData(paint(CURSOR_COLOURS[look][list.length]), CURSOR_PX, CURSOR_PX)); show(list.length - 1); }
+    setTimeout(next);
+  };
+  list.forEach((_, i) => show(i));
+  setTimeout(next, 30);
+}
+
 function settingsPageHtml(page) {
   switch (page) {
     case 'driving': return `
@@ -2105,7 +2133,10 @@ function settingsPageHtml(page) {
     <div class="setting"><span>${tr('Map style')}</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)}</button></div>
     <div class="setting"><span>${tr('Theme')}</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${tr(m[0].toUpperCase() + m.slice(1))}</button>`).join('')}</div></div>
     <div class="setting"><span>${tr('3D buildings')}</span>${switchBtn('3d', S.buildings3d, tr('3D buildings'))}</div>
-    <div class="setting"><span>${tr('Units')}</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>`;
+    <div class="setting"><span>${tr('Units')}</span><div class="seg"><button data-units="km" class="${S.imperial ? '' : 'on'}">km/h</button><button data-units="mi" class="${S.imperial ? 'on' : ''}">mph</button></div></div>
+    <h3>${tr('Cursor colour')}</h3>
+    ${cursorGrid()}
+    <p class="note">${tr('Every map style has its own colours and remembers the one you picked.')}</p>`;
     case 'rally': return `
     <div class="setting"><span>${tr('Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
     ${paceLangRow(tr('Language of the pace notes'))}
@@ -2232,6 +2263,8 @@ function renderSettings(page = S.setPage || 'home') {
   // One line per setting: what a tap on it does with the value; the page is drawn again where you were.
   const pick = (attr, fn) => $('sheet').querySelectorAll(`[data-${attr}]`).forEach((b) => { b.onclick = async () => { await fn(b.dataset[attr]); const y = $('sheet').scrollTop; renderSettings(); $('sheet').scrollTop = y; }; });
   const keep = (key, value) => { S[key] = value; store.set(key, value); };
+  if (page === 'map') paintCursorGrid();
+  pick('cursor', (v) => { keep('cursor', { ...S.cursor, [S.look]: v }); paintGlow(); locMark.redraw(); });
   pick('sound', (v) => setSound(v));
   pick('brief', (v) => keep('brief', v === '1'));
   pick('loudvoice', (v) => keep('loudVoice', v === '1'));
