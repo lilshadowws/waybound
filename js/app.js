@@ -411,6 +411,14 @@ const myColour = () => cursorColour(S.look, S.cursor[S.look]);
 const locMark = createLocationMarker(map, () => S.look, myColour, () => S.theme === 'night'); // the 3D "you" object
 const paintGlow = () => meEl.style.setProperty('--glow', cursorGlow(S.look, S.cursor[S.look])); // empty: the look's own (css/app.css)
 paintGlow();
+// How far the map is tilted (the tangent), and how much of that lies along the way you face: a cursor that
+// stands tall hides the ground behind it, and with it a part of its glow (css/app.css).
+let tilted = '';
+function tiltGlow(face) {
+  const t = Math.tan((map.getPitch() * Math.PI) / 180), v = [t, Math.max(0, t * Math.cos((((face ?? 0) - map.getBearing()) * Math.PI) / 180))].map((x) => x.toFixed(2));
+  if (v.join() === tilted) return;
+  tilted = v.join(); meEl.style.setProperty('--tilt', v[0]); meEl.style.setProperty('--behind', v[1]);
+}
 let meAdded = false;
 let prevFix = null;
 let firstFix = true;
@@ -713,6 +721,7 @@ function followFrame(ts) {
   // The cursor faces the way you travel when moving, and the way the phone faces (compass) when not.
   const face = g.course !== null && S.speed > 1.5 ? g.course : (compass.heading ?? g.course);
   if (face !== null && (compass.heading !== null || S.speed > 0.8)) meMarker.setRotation(face);
+  tiltGlow(face);
   if ((locFrame++ & 1) === 0) locMark.set(pos, face);
 
   const navCam = S.nav ? !S.nav.free : S.drive && !S.driveFree;
