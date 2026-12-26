@@ -130,7 +130,12 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     state.ready = true;
     state.profile = s.profile;
     state.needsUsername = !s.profile;
-    if (!s.profile) { emit(); return; }
+    if (!s.profile) { // new here, or the account was deleted, perhaps on another device: nothing may go on without it
+      closeAll(); wishes.clear();
+      Object.assign(state, { live: false, friends: [], incoming: [], outgoing: [], friendParties: [], party: null });
+      state.locations.clear(); dms.take(null); applyParty(null);
+      emit(); return;
+    }
     save('me', s.profile);
     state.incoming = s.incoming; state.outgoing = s.outgoing; state.friendParties = s.friendParties;
     state.friends = s.friends.map(({ key, loc, ...f }) => f).sort((a, b) => a.username.localeCompare(b.username));
