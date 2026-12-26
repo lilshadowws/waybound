@@ -1,7 +1,4 @@
-// Makes vendor/maplibre-gl.js: the original from npm with Waybound's three changes to the pattern shaders.
-//
-//   npm pack maplibre-gl@5.24.2 && tar xzf maplibre-gl-5.24.2.tgz      (in an empty folder)
-//   node tools/maplibre/patch.mjs <that folder>/package                 then: node tools/vendor.mjs --write
+// Waybound's three changes to the pattern shaders of MapLibre. build.mjs applies them to the original from npm.
 //
 // 1. Full float precision: phones otherwise compute texture coordinates in half precision and windows wobble at close zoom.
 // 2. Building patterns have a fixed size on the ground (texel = 1 CSS px at zoom 19) instead of a fixed size in screen
@@ -9,8 +6,6 @@
 // 3. wbAA averages several texture samples along the slant: map textures have no mipmaps, and thin lines otherwise shimmer
 //    on walls seen at a grazing angle. Far away they fade to the average of 16 spread-out samples.
 // Every change has to be found exactly as often as expected; a new MapLibre that moved something stops here.
-import fs from 'node:fs';
-import path from 'node:path';
 
 const swap = (s, from, to, times = 1) => {
   const n = s.split(from).length - 1;
@@ -50,13 +45,4 @@ export function patch(s) {
   const call = [...s.matchAll(new RegExp(`${fn.replace('$', '\\$')}\\((\\w+,\\w+,\\w+)\\),\\{u_height_factor:`, 'g'))];
   if (call.length !== 1) throw new Error(`the walls: found ${call.length} times`);
   return swap(s, call[0][0], `${fn}(${call[0][1]},19),{u_height_factor:`);
-}
-
-if (process.argv[1] === import.meta.filename) {
-  const from = process.argv[2], to = process.argv[3] || path.resolve(import.meta.dirname, '../../vendor');
-  if (!from) { console.error('usage: node tools/maplibre/patch.mjs <package folder> [where to]'); process.exit(1); }
-  const { version } = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8'));
-  fs.writeFileSync(path.join(to, 'maplibre-gl.js'), patch(fs.readFileSync(path.join(from, 'dist/maplibre-gl.js'), 'utf8')));
-  fs.copyFileSync(path.join(from, 'dist/maplibre-gl.css'), path.join(to, 'maplibre-gl.css'));
-  console.log(`MapLibre ${version} with Waybound's pattern shaders`);
 }
