@@ -157,31 +157,84 @@ export function createMixer({
     if (on) { context(); resume(); } else scheduleIdle();
   }
   // One volume control for all voices. They go down to a fifth while the app speaks a direction or warning.
+  //
+  // Two ways to play a voice:
+  //  - Web Audio, in a context of its own that is made after the microphone opened (so with the phone's call settings).
+  //  - "direct": a plain audio element. iPhones and Safari always use it, because there Web Audio is turned down or goes
+  //    silent while the microphone is open, and only the element takes part in the echo cancellation. An iPhone does not
+  //    let a page set its volume, so there the voices pause while the app speaks. Other browsers fall back to
+  //    it when their context does not run, or when a voice arrives but Web Audio gets nothing of it.
   const DUCK = 0.2;
+  const apple = /^Apple/.test((win.navigator && win.navigator.vendor) || '');
   function voiceBus(volume = 1) {
-    const c = context(), g = c.createGain();
+    let c = null, g = null, direct = apple || !Ctx, stuck = 0, lastTime = -1;
     let vol = volume, low = active > 0;
-    g.gain.value = low ? vol * DUCK : vol;
-    g.connect(c.destination);
-    const ramp = (s) => g.gain.setTargetAtTime(low ? vol * DUCK : vol, c.currentTime, s);
+    const voices = new Set();
+    const level = () => (low ? vol * DUCK : vol);
+    if (!direct) {
+      try { c = new Ctx({ latencyHint: 'interactive' }); g = c.createGain(); g.gain.value = level(); g.connect(c.destination); } catch { direct = true; }
+    }
+    const wake = () => { if (c && c.state !== 'running' && c.state !== 'closed') Promise.resolve(c.resume()).catch(() => {}); for (const v of voices) v.wake(); };
+    const ramp = (s) => { if (g) g.gain.setTargetAtTime(level(), c.currentTime, s); for (const v of voices) v.paint(); };
     const off = onActive((on) => { low = on; ramp(on ? 0.04 : 0.25); });
+    wake();
+    // Phones stop sound for a call, Siri or a locked screen: start it again by itself, at the latest with the next tap.
+    const watch = setInterval(() => {
+      wake();
+      if (!c) return;
+      stuck = c.state === 'running' && c.currentTime !== lastTime ? 0 : stuck + 1;
+      lastTime = c.currentTime;
+      if (stuck >= 3) for (const v of voices) v.goDirect();
+    }, 1000);
+    const doc = win.document;
+    for (const e of ['touchend', 'click', 'visibilitychange']) doc?.addEventListener(e, wake, { capture: true, passive: true });
     return {
       setVolume(v) { vol = v; ramp(0.05); },
-      get gain() { return g.gain.value; },
-      add(stream) { // one person's voice
-        const src = c.createMediaStreamSource(stream), own = c.createGain(), an = c.createAnalyser();
-        an.fftSize = 512; src.connect(an); an.connect(own); own.connect(g);
-        // Chrome only delivers a remote voice to Web Audio while a media element holds it, too; silent, so it is not heard twice.
-        const el = win.Audio ? new win.Audio() : null;
-        if (el) { el.muted = true; el.srcObject = stream; Promise.resolve(el.play()).catch(() => {}); }
-        const buf = new Float32Array(an.fftSize);
-        return {
-          setGain(v) { own.gain.setTargetAtTime(v, c.currentTime, 0.03); },
-          level() { an.getFloatTimeDomainData(buf); let s = 0; for (const x of buf) s += x * x; return Math.sqrt(s / buf.length); },
-          close() { try { src.disconnect(); an.disconnect(); own.disconnect(); } catch { /* gone */ } if (el) el.srcObject = null; },
+      get gain() { return g ? g.gain.value : level(); },
+      state: () => ({ way: direct ? 'element' : [...voices].some((v) => v.direct) ? 'fallback' : 'webaudio', ctx: c ? c.state : 'none', playing: [...voices].filter((v) => v.playing()).length }),
+      // One person's voice. arriving(): how loud it is as it comes in (0 to 1), or null when the browser does not say.
+      add(stream, arriving = () => null) {
+        let own = 1, src = null, an = null, gain = null, deaf = 0;
+        const el = win.Audio ? new win.Audio() : null; // Chrome only hands a remote voice to Web Audio while an element holds it, too
+        const buf = new Float32Array(512);
+        const peak = () => { an.getFloatTimeDomainData(buf); let s = 0; for (const x of buf) s += x * x; return Math.sqrt(s / buf.length); };
+        const v = {
+          direct,
+          paint() {
+            if (gain) gain.gain.setTargetAtTime(v.direct ? 0 : own, c.currentTime, 0.03);
+            if (!el) return;
+            const want = Math.min(1, own * level());
+            if (!v.direct) { el.muted = true; return; }
+            el.volume = want;
+            el.muted = want === 0 || (low && Math.abs(el.volume - want) > 0.01); // the volume cannot be set here
+          },
+          wake() { if (el && el.paused && el.srcObject) Promise.resolve(el.play()).catch(() => {}); },
+          goDirect() { if (v.direct || !el) return; v.direct = true; v.paint(); v.wake(); },
+          playing: () => (v.direct ? !!el && !el.paused && !el.muted : c.state === 'running'),
+          setGain(x) { own = x; v.paint(); },
+          level() {
+            const coming = arriving();
+            if (v.direct || !an) return coming ?? 0;
+            const heard = peak();
+            deaf = heard === 0 && coming > 0.01 ? deaf + 1 : 0;
+            if (deaf > 10) v.goDirect();
+            return heard;
+          },
+          close() { voices.delete(v); try { src?.disconnect(); an?.disconnect(); gain?.disconnect(); } catch { /* gone */ } if (el) { el.pause?.(); el.srcObject = null; } },
         };
+        if (!direct) {
+          try { src = c.createMediaStreamSource(stream); gain = c.createGain(); an = c.createAnalyser(); an.fftSize = 512; src.connect(an); an.connect(gain); gain.connect(g); } catch { an = null; v.direct = true; }
+        }
+        if (el) { el.autoplay = true; el.setAttribute?.('playsinline', ''); el.srcObject = stream; }
+        voices.add(v); v.paint(); v.wake();
+        return v;
       },
-      close() { off(); try { g.disconnect(); } catch { /* gone */ } },
+      close() {
+        off(); clearInterval(watch);
+        for (const e of ['touchend', 'click', 'visibilitychange']) doc?.removeEventListener(e, wake, { capture: true });
+        for (const v of [...voices]) v.close();
+        if (c) Promise.resolve(c.close()).catch(() => {});
+      },
     };
   }
 

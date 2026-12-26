@@ -45,6 +45,8 @@ async function phone(name, opts = {}) {
     const sum = (k) => legs.reduce((x, l) => x + l[k], 0);
     return r.fulfill({ json: { code: 'Ok', waypoints: [], routes: [{ duration: sum('duration'), distance: sum('distance'), geometry: { coordinates: line }, legs }] }, headers: { 'access-control-allow-origin': '*' } });
   });
+  // Safari's way of playing voices (an audio element), which Chromium can run too
+  if (opts.apple) await page.addInitScript(() => Object.defineProperty(navigator, 'vendor', { value: 'Apple Computer, Inc.' }));
   await page.addInitScript(({ supabase, KX, look, theme }) => {
     localStorage.setItem('wb.supabase', JSON.stringify(supabase));
     localStorage.setItem('wb.uiLang', '"auto"');
@@ -102,7 +104,7 @@ if (process.env.TIMES) for (const k of ['click', 'fill', 'waitFor']) { // what t
   const pr = Object.getPrototypeOf((await (await browser.newContext()).newPage()).locator('x')), f = pr[k];
   pr[k] = async function (...a) { const t = Date.now(); try { return await f.apply(this, a); } finally { if (Date.now() - t > 700) console.log(`       ${k} ${this} ${Date.now() - t} ms`); } };
 }
-const [anna, ben, cleo] = await Promise.all([phone('anna'), phone('ben'), phone('cleo', { locale: 'de-AT' })]);
+const [anna, ben, cleo] = await Promise.all([phone('anna'), phone('ben'), phone('cleo', { locale: 'de-AT', apple: true })]);
 let code;
 await check('sign up with a username', async () => {
   await Promise.all([anna.go(), ben.go()]);
@@ -175,6 +177,12 @@ await check('voice chat: everybody hears everybody, mute works', async () => {
   await Promise.all([anna, ben, cleo].map(async (x) => { await x.close(); await x.page.locator('.party-bar [data-p=voice]').click(); }));
   const hears = '(s, S, n) => window.voiceBytes().then((l) => l.filter((b) => b > 500).length >= n)';
   for (const x of [anna, ben, cleo]) await x.until('voice from both others', hears, 20000, 2);
+  // It also comes out of the speaker: through Web Audio, and on "Safari" through audio elements that really play
+  for (const [x, way] of [[anna, 'webaudio'], [ben, 'webaudio'], [cleo, 'element']]) {
+    await x.until('sound', '(s, S, way) => { const o = [...window.waybound.party.voice.peers.values()].map((p) => p.out); return o.length === 2 && o.every((v) => v?.playing() && v.direct === (way === "element")); }', 8000, way);
+    await x.until('somebody speaking', '() => window.waybound.party.voice.state.speaking.size > 0', 15000);
+  }
+  await anna.panel('home'); await anna.see('In a call with'); await anna.close();
   await anna.page.waitForTimeout(500); await anna.shot('06-voice');
   await anna.page.locator('.party-bar [data-p=mute]').click();
   await anna.page.locator('.party-bar .muted').waitFor();

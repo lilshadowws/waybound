@@ -44,7 +44,27 @@ export function createPartyUI(app) {
   const me = () => st().user?.id;
   let view = 'home', arg = null;      // page of the Friends panel
   let authMode = '', message = '';    // sign-in form and its error
-  const voice = createVoice({ social, mixer, onChange: () => { paintBar(); refreshPanel(); paintMarkers(); } });
+  const voice = createVoice({ social, mixer, onChange: () => { offerVoice(); paintBar(); refreshPanel(); paintMarkers(); } });
+  // Nobody's phone rings: say once that somebody is in the voice chat, with a button to join.
+  let asked = new Set();
+  function offerVoice() {
+    const v = voice.state;
+    for (const id of v.present.keys()) {
+      if (asked.has(id)) continue;
+      asked.add(id);
+      const m = st().members.find((x) => x.id === id);
+      if (m && !v.on && !v.busy) toast(tr('{name} is in the voice chat', { name: m.username }), { label: tr('Join'), run: () => voice.join() }, 8000);
+    }
+    asked = new Set([...asked].filter((id) => v.present.has(id)));
+  }
+  // What the voice chat is doing, in words: silence alone does not tell whether it works.
+  function voiceNote() {
+    const v = voice.state, all = [...v.present.keys()].map((id) => st().members.find((m) => m.id === id)).filter(Boolean);
+    const names = (how) => all.filter((m) => v.call(m.id) === how).map((m) => nameOf(m)).join(', ');
+    if (!all.length) return `<p class="note voice-note">${tr('Nobody else is in the voice chat yet. Everybody joins with the phone button.')}</p>`;
+    const [on, wait, bad] = ['on', 'connecting', 'failed'].map(names);
+    return `${on ? `<p class="note voice-note">${tr('In a call with {names}', { names: on })}</p>` : ''}${wait ? `<p class="note voice-note">${tr('Calling {names} …', { names: wait })}</p>` : ''}${bad ? `<p class="error voice-note">${tr('No connection to {names}: the two networks do not let a direct call through. Being in the same Wi-Fi helps. Trying again by itself.', { names: bad })}</p>` : ''}`;
+  }
   const canPlan = () => { const p = st().party; return !!p && (p.role !== 'member' || p.settings.plan !== 'host'); };
   const isHost = () => st().party?.role === 'host';
   const isMod = () => ['host', 'mod'].includes(st().party?.role);
@@ -260,7 +280,7 @@ export function createPartyUI(app) {
       html = `<div class="party-bar panel">
         <button class="pb-list" data-p="open" aria-label="${tr('Party')}">${s.link === 'on' ? '' : `<span class="pb-off">${tr(s.link === 'connecting' ? 'Connecting…' : 'Reconnecting…')}</span>`}
           ${list.map((e) => `<span class="pb-one ${e.member.status}${v.speaking.has(e.id) ? ' talking' : ''}">${face(e.member, 'tiny')}<b>${etaText(e)}</b></span>`).join('')}</button>
-        ${s.party.settings.voice === false ? '' : `<button class="icon-btn${v.on ? ' on' : ''}${v.on && v.muted ? ' muted' : ''}" data-p="${v.on ? 'mute' : 'voice'}" data-safe aria-label="${tr(v.on ? (v.muted ? 'Turn the microphone on' : 'Turn the microphone off') : 'Join the voice chat')}">${icon(v.on && !v.muted && !isMuted() ? 'mic' : v.on ? 'mic-off' : 'phone', 22)}${!v.on && v.present.size ? `<span class="badge">${v.present.size}</span>` : ''}</button>`}
+        ${s.party.settings.voice === false ? '' : `<button class="icon-btn${v.on ? ' on' : ''}${v.on && v.muted ? ' muted' : ''}${v.on && v.present.size && !v.connected() ? ' calling' : ''}" data-p="${v.on ? 'mute' : 'voice'}" data-safe aria-label="${tr(v.on ? (v.muted ? 'Turn the microphone on' : 'Turn the microphone off') : 'Join the voice chat')}">${icon(v.on && !v.muted && !isMuted() ? 'mic' : v.on ? 'mic-off' : 'phone', 22)}${!v.on && v.present.size ? `<span class="badge">${v.present.size}</span>` : ''}</button>`}
         <button class="icon-btn" data-p="chat" aria-label="${tr('Chat')}">${icon('chat', 22)}${s.unread ? `<span class="badge">${s.unread}</span>` : ''}</button></div>`;
     }
     if (html === barHtml) return;
@@ -336,6 +356,7 @@ export function createPartyUI(app) {
         <button class="btn" data-p="everyone">${icon('friends', 20)}${tr('Show everyone')}</button>
       </div>
       ${v.error ? `<p class="error">${tr({ blocked: 'The microphone is blocked. Allow it for this site in the browser settings.', nomic: 'No microphone found.', unsupported: 'This browser has no voice chat.', failed: 'The microphone could not be opened.' }[v.error])}</p>` : ''}
+      ${v.on ? voiceNote() : ''}
       ${v.on ? `<label class="setting"><span>${tr('Volume of the voices')}</span><input type="range" min="0" max="2" step="0.1" value="${v.volume}" data-range="volume"></label>${isMuted() ? `<p class="note">${tr('The host has muted you.')}</p>` : ''}` : ''}
       ${row(tr('Share my location with the party'), s.shareParty, 'shareparty')}
       ${row(tr('Read messages aloud while driving'), store.get('readChat', true), 'readchat')}
@@ -413,7 +434,7 @@ export function createPartyUI(app) {
       <h3>${tr('Icon')}</h3><div class="picks">${Object.entries(ICONS).map(([k, e]) => `<button class="pick ico${p.icon === k ? ' on' : ''}" data-p="icon:${k}" aria-label="${k}">${e || esc(p.username.slice(0, 2).toUpperCase())}</button>`).join('')}</div>
       <h3>${tr('Privacy')}</h3>
       ${row(tr('Share my location with friends'), st().shareFriends, 'sharefriends')}${row(tr('Share my location with the party'), st().shareParty, 'shareparty')}
-      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. In a voice chat, phones connect to each other directly, so the others could find out your IP address.')}</p>
+      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. In a voice chat, phones connect to each other directly, so the others could find out your IP address. How a call went (kind of connection, never its sound) is logged for a few days to find faults.')}</p>
       <div class="row"><button class="btn" data-p="signout">${tr('Sign out')}</button><button class="btn danger" data-p="delete">${tr('Delete my account')}</button></div>`;
   }
 

@@ -27,6 +27,9 @@ body.block .avatar { border-radius: 0; border: 2px solid #000; }
 .party-bar { display: flex; align-items: center; height: 46px; padding: 0 4px 0 0; gap: 2px; }
 .party-bar .icon-btn { position: relative; width: 44px; height: 44px; color: var(--fg); flex: none; }
 .party-bar .icon-btn.on { background: var(--good); color: #fff; }
+.party-bar .icon-btn.calling { animation: calling 1.2s ease-in-out infinite alternate; }
+@keyframes calling { to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .party-bar .icon-btn.calling { animation: none; opacity: .6; } }
 .party-bar .icon-btn.on.muted { background: var(--danger); }
 .party-bar .badge { position: absolute; top: 2px; right: 0; }
 .pb-list { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 6px 0 12px; border: 0; background: none; color: var(--fg); font: inherit; overflow-x: auto; scrollbar-width: none; cursor: pointer; }

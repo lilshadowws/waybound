@@ -4,13 +4,14 @@
 //  * Of two phones the one with the smaller id calls; so both never call at the same moment.
 //  * A call that breaks is repaired (ICE restart) and, if that fails, made again, for as long as you stay in the chat.
 //  * All voices run through one volume control of the app's audio mixer, which turns them down while a direction or
-//    warning is spoken. Volume is set in Web Audio, because iPhones ignore the volume of an audio element.
+//    warning is spoken.
 //  * The same calls carry the live positions, which then cost no messages (see core.js, pump).
 
 export const MAX_VOICE = 12;
 const BITRATE = 24000;
 
-// Opus for speech: small, with repair data for lost packets, and nearly silent when nobody talks.
+// Opus for speech: small, with repair data for lost packets, and nearly silent when nobody talks. Written into what the
+// other phone sent, which is what this one's encoder follows; browsers do not like their own descriptions changed.
 export function tuneSdp(sdp) {
   const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(sdp)?.[1];
   if (!pt) return sdp;
@@ -26,7 +27,10 @@ export function createVoice({ social, mixer, onChange = () => {}, win = globalTh
   const peers = new Map();   // member id -> { pc, dc, out, meter, sid, up, timer, tries, quiet }
   const present = new Map(); // member id -> their call id: who is in the voice chat, also shown to those who are not
   const silenced = new Set(); // muted by me, on this phone only
-  const st = { on: false, busy: false, muted: false, error: '', volume: 1, speaking: new Set(), present, silenced, connected: () => [...peers.values()].filter((p) => p.up).length };
+  const st = { on: false, busy: false, muted: false, error: '', volume: 1, speaking: new Set(), present, silenced, connected: () => [...peers.values()].filter((p) => p.up).length,
+    // How the call with somebody in the chat stands: 'on', 'connecting' or 'failed' (it keeps trying)
+    call: (id) => (peers.get(id)?.up ? 'on' : (fails.get(id) || 0) >= 2 ? 'failed' : 'connecting') };
+  const fails = new Map();   // member id -> calls in a row that never worked
   let mic = null, bus = null, sid = '', ping = null, meterTimer = null, lastNews = '';
   const me = () => social.state.profile?.id;
   const others = () => social.state.members.filter((m) => !m.me);
@@ -41,7 +45,9 @@ export function createVoice({ social, mixer, onChange = () => {}, win = globalTh
     try {
       mixer.unlock();
       mixer.setVoiceChat(true); // before the microphone opens, so that the phone switches its audio only once
+      social.iceServers().catch(() => {}); // have them ready for the first call
       await openMic();
+      mixer.unlock(); // opening the microphone can stop the sound of the page
       sid = Math.random().toString(36).slice(2, 10);
       st.on = true; st.muted = false;
       bus = mixer.voiceBus(st.volume);
@@ -67,7 +73,7 @@ export function createVoice({ social, mixer, onChange = () => {}, win = globalTh
   }
   function leave() {
     if (!st.on) return;
-    signal('*', { k: 'left' });
+    signal('*', { k: 'left' }); fails.clear();
     st.on = false;
     clearInterval(ping); clearInterval(meterTimer);
     for (const id of [...peers.keys()]) hangUp(id);
@@ -99,7 +105,11 @@ export function createVoice({ social, mixer, onChange = () => {}, win = globalTh
     const sender = pc.addTrack(mic.getAudioTracks()[0], mic); sender.wbAudio = true;
     const dc = p.dc = pc.createDataChannel('live', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
     dc.onmessage = (e) => { try { social.fromPeer(id, JSON.parse(e.data)); } catch { /* not ours */ } };
-    pc.ontrack = (e) => { p.out?.close(); p.out = bus.add(e.streams[0] || new win.MediaStream([e.track])); paintGains(); };
+    pc.ontrack = (e) => {
+      p.out?.close();
+      const heard = () => { try { return e.receiver.getSynchronizationSources()[0]?.audioLevel ?? null; } catch { return null; } };
+      p.out = bus.add(e.streams[0] || new win.MediaStream([e.track]), heard); paintGains();
+    };
     // Addresses are collected for a moment and sent together: every message counts for the whole party.
     pc.onicecandidate = (e) => {
       if (!e.candidate) return;
@@ -109,9 +119,9 @@ export function createVoice({ social, mixer, onChange = () => {}, win = globalTh
     pc.onconnectionstatechange = () => {
       if (peers.get(id) !== p) return;
       const s = pc.connectionState;
-      if (s === 'connected') { p.up = true; p.tries = 0; clearTimeout(p.timer); p.timer = null; limit(pc); }
+      if (s === 'connected') { p.up = true; p.tries = 0; fails.delete(id); tell(id, p, 8000); clearTimeout(p.timer); p.timer = null; limit(pc); }
       else if (s === 'disconnected') { p.up = false; repair(id, p, 2500); } // often comes back by itself
-      else if (s === 'failed') { p.up = false; repair(id, p, 0); }
+      else if (s === 'failed') { p.up = false; tell(id, p, 0); repair(id, p, 0); }
       news();
     };
     return p;
@@ -125,13 +135,12 @@ export function createVoice({ social, mixer, onChange = () => {}, win = globalTh
   async function offer(id, p, restart = false) {
     const pc = p.pc;
     p.sdpSent = false;
-    await pc.setLocalDescription(tuned(await pc.createOffer({ iceRestart: restart })));
+    await pc.setLocalDescription(await pc.createOffer({ iceRestart: restart }));
     await gathered(pc);
     if (peers.get(id) !== p) return;
     p.ice.length = 0; // they are in the description
     signal(id, { k: 'offer', sdp: pc.localDescription.sdp, for: p.sid }); p.sdpSent = true;
   }
-  const tuned = (d) => ({ type: d.type, sdp: tuneSdp(d.sdp) });
   // Wait for the addresses, but not for a slow server.
   const gathered = (pc) => new Promise((r) => {
     if (pc.iceGatheringState === 'complete') { r(); return; }
@@ -144,10 +153,27 @@ export function createVoice({ social, mixer, onChange = () => {}, win = globalTh
       p.timer = null;
       if (peers.get(id) !== p || p.up || !st.on) return;
       if (social.state.link !== 'on') { repair(id, p, 2000); return; } // no way to tell the other one yet
-      if (++p.tries > 2) { hangUp(id); signal(id, { k: 'here' }); return; } // start over
+      if (++p.tries > 2) { failed(id); hangUp(id); signal(id, { k: 'here' }); return; } // start over
       if (caller(id)) offer(id, p, true).catch(() => {}); else signal(id, { k: 'again', for: p.sid });
       repair(id, p, 6000);
     }, wait);
+  }
+  function failed(id) { fails.set(id, (fails.get(id) || 0) + 1); news(); }
+  // Tells our server once per call how it went, so that a silent call can be explained: no names, places, addresses or sound.
+  async function tell(id, p, wait) {
+    if (p.told || !p.pc) return;
+    p.told = true;
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    if (peers.get(id) !== p) return;
+    try {
+      const all = new Map(); (await p.pc.getStats()).forEach((x) => all.set(x.id, x));
+      const list = [...all.values()], pick = (t) => list.find((x) => x.type === t && (x.kind || 'audio') === 'audio') || {};
+      const pair = list.find((x) => x.type === 'candidate-pair' && x.state === 'succeeded' && x.nominated) || {};
+      const kinds = (t) => [...new Set(list.filter((x) => x.type === t).map((x) => `${x.candidateType}/${x.protocol}`))].join();
+      const inn = pick('inbound-rtp'), track = mic?.getAudioTracks()[0];
+      social.voiceReport({ state: p.pc.connectionState, ice: p.pc.iceConnectionState, way: [all.get(pair.localCandidateId)?.candidateType, all.get(pair.remoteCandidateId)?.candidateType].join('-'), mine: kinds('local-candidate'), theirs: kinds('remote-candidate'),
+        in: inn.bytesReceived || 0, energy: +(inn.totalAudioEnergy || 0).toFixed(5), out: pick('outbound-rtp').bytesSent || 0, mic: track ? `${track.readyState}${track.muted ? ' muted' : ''}${track.enabled ? '' : ' off'}` : 'none', play: bus?.state?.() });
+    } catch { /* only for finding faults */ }
   }
   function hangUp(id) {
     const p = peers.get(id);
@@ -177,30 +203,34 @@ export function createVoice({ social, mixer, onChange = () => {}, win = globalTh
         if (!p || p.sid !== d.sid || !p.pc || p.pc.signalingState === 'closed') p = await call(from, d.sid);
         if (!p) return;
         const pc = p.pc; p.sdpSent = false;
-        await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+        await pc.setRemoteDescription({ type: 'offer', sdp: tuneSdp(d.sdp) });
         await late(p);
-        await pc.setLocalDescription(tuned(await pc.createAnswer()));
+        await pc.setLocalDescription(await pc.createAnswer());
         await gathered(pc);
         if (peers.get(from) !== p) return;
         p.ice.length = 0;
         signal(from, { k: 'answer', sdp: pc.localDescription.sdp, for: d.sid }); p.sdpSent = true;
-      } else if (!p || p.sid !== d.sid || !p.pc) { /* old */ } else if (d.k === 'answer') {
-        if (p.pc.signalingState === 'have-local-offer') { await p.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }); await late(p); }
-      } else if (d.k === 'ice') {
-        p.pend.push(...(d.c || []));
-        if (p.pc.remoteDescription) await late(p);
+      } else if (!p || p.sid !== d.sid) { /* old */ } else if (d.k === 'ice') {
+        p.pend.push(...(d.c || [])); // also while our side of the call is still being made
+        if (p.pc?.remoteDescription) await late(p);
+      } else if (!p.pc) { /* too early */ } else if (d.k === 'answer') {
+        if (p.pc.signalingState === 'have-local-offer') { await p.pc.setRemoteDescription({ type: 'answer', sdp: tuneSdp(d.sdp) }); await late(p); }
       } else if (d.k === 'again' && caller(from) && !p.up) await offer(from, p, true);
     } catch (e) { console.warn('Voice:', e.message); if (p && peers.get(from) === p) repair(from, p, 1000); }
   }
   async function late(p) { for (const c of p.pend.splice(0)) await p.pc.addIceCandidate(c).catch(() => {}); }
 
   // Every 5 seconds: call those who are in the chat but not connected; forget those who went.
+  let micAt = 0;
   function check() {
+    // Another app took the microphone and did not give it back
+    const t = mic?.getAudioTracks()[0];
+    if (t?.muted && !win.document?.hidden && Date.now() - micAt > 15000) { micAt = Date.now(); openMic().catch(() => {}); }
     const known = new Set(others().map((m) => m.id));
     for (const id of [...present.keys()]) if (!known.has(id)) { present.delete(id); hangUp(id); }
     if (social.state.link !== 'on') return;
     const lost = [...present.keys()].filter((id) => { const p = peers.get(id); return !p || (!p.up && !p.timer && Date.now() - p.since > giveUp); });
-    for (const id of lost) { hangUp(id); signal(id, { k: 'here' }); }
+    for (const id of lost) { if (peers.has(id)) { tell(id, peers.get(id), 0); failed(id); } hangUp(id); signal(id, { k: 'here' }); }
   }
   // The party changed: tell newcomers that we are in the chat; somebody muted by the host stops sending.
   let before = new Set(), wasOn = false;
