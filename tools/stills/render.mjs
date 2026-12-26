@@ -27,14 +27,15 @@ async function worker(browser) {
     }, [look, theme]);
     const page = await ctx.newPage();
     try {
-      await page.goto(base + '?debug');
-      await page.addStyleTag({ content: 'body > *:not(#map), .maplibregl-control-container, .maplibregl-marker { display: none !important; }' });
-      await page.waitForFunction(() => window.wbMap && window.wbMap.isStyleLoaded(), null, { timeout: 60000 });
-      // Names and badges are too small to read in a picture this size: only the world itself.
-      await page.evaluate(() => { for (const l of window.wbMap.getStyle().layers) if (l.type === 'symbol') window.wbMap.setLayoutProperty(l.id, 'visibility', 'none'); });
       for (const p of places) {
         const t0 = Date.now(), file = path.join(out, stillUrl(p, look, theme));
         if (process.argv.includes('--missing') && fs.existsSync(file)) continue;
+        // A fresh page each time: after many jumps the app takes this slow drawing for a slow phone and leaves out roof details.
+        await page.goto(base + '?debug');
+        await page.addStyleTag({ content: 'body > *:not(#map), .maplibregl-control-container, .maplibregl-marker { display: none !important; }' });
+        await page.waitForFunction(() => window.wbMap && window.wbMap.isStyleLoaded(), null, { timeout: 60000 });
+        // Names and badges are too small to read in a picture this size: only the world itself.
+        await page.evaluate(() => { for (const l of window.wbMap.getStyle().layers) if (l.type === 'symbol') window.wbMap.setLayoutProperty(l.id, 'visibility', 'none'); });
         await page.evaluate((v) => { window.wbMap.jumpTo({ center: v.at, zoom: v.zoom, bearing: v.bearing, pitch: v.pitch }); }, p); // returns nothing: the map object would be copied out of the page
         // Done when the tiles are in, the buildings (cut up after the tiles arrive) stand, and two pictures in a row are the same.
         let png = null, extruded = 0;
@@ -65,7 +66,7 @@ async function worker(browser) {
         }, [png.toString('base64'), STILL.w, STILL.h]);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, Buffer.from(bytes));
-        console.log(file, `${(bytes.length / 1024).toFixed(0)} kB`, `${((Date.now() - t0) / 1000).toFixed(1)} s`, extruded || look === 'satellite' ? '' : 'NO BUILDINGS');
+        console.log(file, `${(bytes.length / 1024).toFixed(0)} kB`, `${((Date.now() - t0) / 1000).toFixed(1)} s`, extruded || look === 'satellite' ? '' : 'NO BUILDINGS', await page.evaluate(() => (window.wbScenery?.stats().quality ?? 2) < 2) ? 'FEWER DETAILS' : '');
       }
     } catch (e) { failed++; console.error(`FAILED ${look} ${theme}: ${e.message}`); }
     await ctx.close();
