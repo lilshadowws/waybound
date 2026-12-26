@@ -303,7 +303,12 @@ await test('guessing codes is stopped', async () => {
 });
 
 await test('deleting the account removes everything', async () => {
+  if (!ana.st.party) await ana.core.createParty('Last one');
+  await until('ana in a party', () => ana.st.link === 'on');
   await ana.core.deleteAccount();
+  await ana.core.refresh();
+  assert.ok(ana.st.needsUsername && !ana.st.party && !ana.st.friends.length && ana.st.link === 'off', 'nothing is left open');
+  await sleep(700); // the phone goes on for a moment without an account
   await until('dia lost ana', () => !dia.st.friends.length);
   assert.equal((await ana.sb.rpc('my_state')).data?.profile ?? null, null);
 });
