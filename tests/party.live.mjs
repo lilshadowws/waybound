@@ -143,12 +143,19 @@ await test('plan: simultaneous edits all count, permissions hold', async () => {
   await fails('bad_request', ana.core.settings({ settings: { evil: 1 } }));
 });
 
-await test('alerts and call set-up reach the right people', async () => {
-  const got = [], rtc = [], notMine = [];
-  ben.core.onAlert((a, m) => got.push([a.type, m.id])); cem.core.onSignal((from, d) => rtc.push([from, d.x])); ben.core.onSignal(() => notMine.push(1));
-  ana.core.sendAlert({ type: 'police', lat: 48, lon: 16 }); ana.core.signal(cem.id, { x: 7 });
-  await until('alert and signal', () => got.length && rtc.length);
-  assert.deepEqual(got, [['police', ana.id]]); assert.deepEqual(rtc, [[ana.id, 7]]); assert.equal(notMine.length, 0);
+await test('alerts, typing and read marks reach the others', async () => {
+  const got = [];
+  ben.core.onAlert((a, m) => got.push([a.type, m.id]));
+  ana.core.sendAlert({ type: 'police', lat: 48, lon: 16 });
+  await until('alert', () => got.length);
+  assert.deepEqual(got, [['police', ana.id]]);
+  ana.core.typing(true); await until('typing', () => ben.st.typing.has(ana.id) && cem.st.typing.has(ana.id));
+  ana.core.typing(false); await until('stopped', () => !ben.st.typing.has(ana.id));
+  ana.core.typing(true); await until('typing again', () => ben.st.typing.has(ana.id));
+  ana.core.send('text', 'seen?'); const last = () => ana.st.messages.findLast((m) => m.body === 'seen?');
+  await until('message, no longer typing', () => ben.st.messages.some((m) => m.body === 'seen?') && !ben.st.typing.has(ana.id));
+  assert.ok(!(ana.st.members.find((m) => m.id === ben.id).read >= last().id), 'not read yet');
+  ben.core.markRead(); await until('read mark', () => ana.st.members.find((m) => m.id === ben.id).read >= last().id);
 });
 
 await test('connection loss: others notice, messages wait, state catches up', async () => {

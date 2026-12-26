@@ -72,7 +72,7 @@ const S = {
   sound: store.get('sound', store.get('voice', true) ? 'all' : 'alerts'), // 'all', 'alerts' (warnings only) or 'mute'
   voice: true,        // anything may be spoken at all (follows `sound`)
   brief: store.get('brief', false),       // fewer directions: no early announcement
-  loudVoice: store.get('loudVoice', true), // directions made to carry over music and voice chat
+  loudVoice: store.get('loudVoice', true), // directions made to carry over music
   alertSound: store.get('alertSound', store.get('voice', true) ? 'both' : 'chime'), // 'both', 'chime' or 'none'
   alertLead: store.get('alertLead', 'normal'), // how early traps are announced: 'early', 'normal' or 'late'
   alertTypes: { police: true, mobile: true, camera: true, ...store.get('alertTypes', {}) },
@@ -2070,7 +2070,7 @@ function settingsPageHtml(page) {
     <div class="setting"><span>${tr('Fewer directions')}</span>${switchBtn('brief', S.brief, tr('Fewer directions'))}</div>
     <p class="note">${tr('Leaves out the first, early announcement of each turn.')}</p>
     <div class="setting"><span>${tr('Louder directions')}</span>${switchBtn('loudvoice', S.loudVoice, tr('Louder directions'))}</div>
-    <p class="note">${tr('Makes downloaded natural voices carry over music and voice chat. Friends in voice chat always get quieter while a direction or warning is spoken.')}</p>
+    <p class="note">${tr('Makes downloaded natural voices carry over music.')}</p>
     <h3>${tr('Natural voice')}</h3>
     <div class="setting"><span>${tr('Use natural voices')}</span>${switchBtn('natural', neural.mode === 'natural', tr('Use natural voices'))}</div>
     <p class="note">${tr('Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. In every language the best voice wins: if your phone has a premium, enhanced, Siri or network voice for it, that one speaks; otherwise a downloaded natural voice; until one is downloaded, or if it fails, the phone\'s own voice. You can override this per language below.')}</p>

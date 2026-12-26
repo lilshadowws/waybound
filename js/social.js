@@ -8,7 +8,7 @@ import { createCore, PartyError } from './party/core.js';
 const cfg = CONFIG.supabase;
 let sb = null, core = null, opening = null;
 const waiting = []; // what was asked of the core before it was there
-const blank = { ready: false, user: null, needsUsername: false, profile: null, friends: [], incoming: [], outgoing: [], friendParties: [], locations: new Map(), party: null, members: [], messages: [], unread: 0, link: 'off', sharing: true, shareFriends: true, shareParty: true };
+const blank = { ready: false, user: null, needsUsername: false, profile: null, friends: [], incoming: [], outgoing: [], friendParties: [], locations: new Map(), party: null, members: [], messages: [], unread: 0, typing: new Map(), link: 'off', sharing: true, shareFriends: true, shareParty: true };
 export let state = blank;
 
 export const configured = () => Boolean(cfg.url && cfg.key);
@@ -57,8 +57,6 @@ const later = (fn) => (...args) => { if (core) return core[fn](...args); waiting
 export const onChange = (f) => { changeFns.add(f); return () => changeFns.delete(f); };
 export const onEvent = (f) => { eventFns.add(f); return () => eventFns.delete(f); };
 export const onAlert = later('onAlert');   // (alert, member): { type, lat, lon, dir, t } from somebody in your party
-export const onSignal = later('onSignal');
-export const setPeers = later('setPeers');
 
 export function profileOf(id) { return state.members.find((m) => m.id === id) || state.friends.find((f) => f.id === id) || (state.profile?.id === id ? state.profile : null); }
 export const now = () => (core ? core.now() : Date.now()); // the clock shared by everybody
@@ -82,7 +80,7 @@ export const setProfile = does('setProfile'), addFriend = does('addFriend'), res
 export const createParty = does('createParty'), joinParty = does('joinParty'), joinFriendParty = does('joinFriendParty'), leaveParty = does('leaveParty'), endParty = does('endParty');
 export const member = does('member'), claimHost = does('claimHost'), settings = does('settings'), plan = does('plan'), setSharing = does('setSharing'), rpc = does('rpc');
 export const send = (...a) => core?.send(...a), markRead = () => core?.markRead(), setTrip = (t) => core?.setTrip(t);
-export const signal = (to, d) => !!core?.signal(to, d), fromPeer = (id, msg) => core?.fromPeer(id, msg);
+export const typing = (on) => core?.typing(on), retry = (cid) => core?.retry(cid);
 export const listen = (topic, handlers, onUp) => core?.open(topic, handlers, onUp), unlisten = (topic) => core?.close(topic);
 // { type, lat, lon, dir }: warns the others in your party; does nothing outside of one
 export const sendAlert = (a) => !!core?.sendAlert(a);
@@ -124,15 +122,3 @@ export async function signOut() {
   await sb.auth.signOut({ scope: 'local' });
 }
 export async function deleteAccount() { await does('deleteAccount')(); await sb.auth.signOut({ scope: 'local' }).catch(() => {}); }
-
-// Servers that help two phones find each other for the voice call. TURN ones (for strict mobile networks) come
-// from the "ice" function, when it is set up; the free STUN ones are enough for most home networks.
-const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
-let ice = null;
-export async function iceServers() {
-  if (ice && ice.until > Date.now()) return ice.servers;
-  let servers = null;
-  try { const { data } = await sb.functions.invoke('ice'); if (Array.isArray(data?.iceServers) && data.iceServers.length) servers = data.iceServers; } catch { /* not set up */ }
-  ice = { servers: servers || STUN, until: Date.now() + (servers ? 3 * 3600e3 : 600e3) };
-  return ice.servers;
-}

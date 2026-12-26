@@ -60,12 +60,9 @@ export function createMixer({
 } = {}) {
   const Ctx = win.AudioContext || win.webkitAudioContext;
   const session = win.navigator && win.navigator.audioSession;
-  let voiceChat = false;
-  const activeFns = new Set(); // told when a sound of the app starts and ends
   let ctx = null, active = 0, idleTimer = null, restTimer = null, busyUntil = 0, chimeBuf = null;
 
   const setSession = (type) => { try { if (session && session.type !== type) session.type = type; } catch { /* unsupported type */ } };
-  const sessionNow = () => (voiceChat ? 'play-and-record' : active ? SESSION.active : SESSION.idle);
   setSession(SESSION.idle); // before anything can make a sound: never take over other apps' audio
 
   function context() {
@@ -84,21 +81,19 @@ export function createMixer({
 
   function scheduleIdle() {
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { if (!active && !voiceChat && ctx && ctx.state === 'running') Promise.resolve(ctx.suspend()).catch(() => {}); }, idleMs);
+    idleTimer = setTimeout(() => { if (!active && ctx && ctx.state === 'running') Promise.resolve(ctx.suspend()).catch(() => {}); }, idleMs);
   }
   function begin() {
     active++;
-    if (active === 1) for (const f of activeFns) f(true);
     clearTimeout(restTimer); clearTimeout(idleTimer);
-    setSession(sessionNow());
+    setSession(SESSION.active);
     return resume();
   }
   function end() {
     active = Math.max(0, active - 1);
     if (active) return;
-    for (const f of activeFns) f(false);
     clearTimeout(restTimer);
-    restTimer = setTimeout(() => { if (!active) setSession(sessionNow()); }, restMs);
+    restTimer = setTimeout(() => { if (!active) setSession(SESSION.idle); }, restMs);
     scheduleIdle();
   }
 
@@ -146,48 +141,9 @@ export function createMixer({
   // Wrap a sound that is not ours to schedule (the phone's own speech) so the session type follows it.
   const hold = () => { begin(); let done = false; return () => { if (!done) { done = true; end(); } }; };
 
-  const onActive = (fn) => { activeFns.add(fn); return () => activeFns.delete(fn); };
-
-  // ---------- Voice chat (js/party/voice.js) ----------
-  // While the microphone is open the phone needs the "play-and-record" session, and the context stays awake.
-  function setVoiceChat(on) {
-    if (voiceChat === on) return;
-    voiceChat = on;
-    setSession(sessionNow());
-    if (on) { context(); resume(); } else scheduleIdle();
-  }
-  // One volume control for all voices. They go down to a fifth while the app speaks a direction or warning.
-  const DUCK = 0.2;
-  function voiceBus(volume = 1) {
-    const c = context(), g = c.createGain();
-    let vol = volume, low = active > 0;
-    g.gain.value = low ? vol * DUCK : vol;
-    g.connect(c.destination);
-    const ramp = (s) => g.gain.setTargetAtTime(low ? vol * DUCK : vol, c.currentTime, s);
-    const off = onActive((on) => { low = on; ramp(on ? 0.04 : 0.25); });
-    return {
-      setVolume(v) { vol = v; ramp(0.05); },
-      get gain() { return g.gain.value; },
-      add(stream) { // one person's voice
-        const src = c.createMediaStreamSource(stream), own = c.createGain(), an = c.createAnalyser();
-        an.fftSize = 512; src.connect(an); an.connect(own); own.connect(g);
-        // Chrome only delivers a remote voice to Web Audio while a media element holds it, too; silent, so it is not heard twice.
-        const el = win.Audio ? new win.Audio() : null;
-        if (el) { el.muted = true; el.srcObject = stream; Promise.resolve(el.play()).catch(() => {}); }
-        const buf = new Float32Array(an.fftSize);
-        return {
-          setGain(v) { own.gain.setTargetAtTime(v, c.currentTime, 0.03); },
-          level() { an.getFloatTimeDomainData(buf); let s = 0; for (const x of buf) s += x * x; return Math.sqrt(s / buf.length); },
-          close() { try { src.disconnect(); an.disconnect(); own.disconnect(); } catch { /* gone */ } if (el) el.srcObject = null; },
-        };
-      },
-      close() { off(); try { g.disconnect(); } catch { /* gone */ } },
-    };
-  }
-
   return {
     supported: !!Ctx,
-    unlock, play, chime, hold, onActive, setVoiceChat, voiceBus,
+    unlock, play, chime, hold,
     get unlocked() { return !!ctx && ctx.state === 'running'; },
     get ready() { return !!ctx && ctx.state !== 'closed'; },
     state: () => ({ ctx: ctx ? ctx.state : 'none', active, session: session ? session.type : null }),
