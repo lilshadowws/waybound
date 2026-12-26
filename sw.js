@@ -1,5 +1,5 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v98';
+const VERSION = 'wb-v99';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'css/nav.css', 'manifest.webmanifest',
   'js/app.js', 'js/i18n.js', 'js/icons.js', 'js/saved.js', 'js/sheetdrag.js', 'js/stills.js', 'js/lang/de.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/poi.js', 'js/poicats.js', 'js/routing.js', 'js/social.js', 'js/party/core.js', 'js/party/live.js', 'js/party/chat.js', 'js/party/ui.js', 'vendor/supabase/supabase.js', 'css/party.css', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/mapfonts.js', 'js/facades.js', 'js/groundart.js', 'js/roadart.js', 'js/roads.js', 'js/voxelart.js', 'js/mesh.js', 'js/roofs.js', 'js/brickroof.js', 'js/props.js', 'js/worldmats.js', 'js/scenery.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/limitsources.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/names.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/nav/gps.js', 'js/nav/match.js', 'js/nav/guide.js', 'js/nav/trip.js', 'js/nav/power.js', 'js/nav/alerts.js', 'js/systemvoice.js', 'js/audiomix.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js', 'js/rally/geometry.js', 'js/rally/analyze.js', 'js/rally/phrases.js', 'js/rally/caller.js', 'js/rally/elevation.js', 'js/rally/roadahead.js', 'js/rally/routes.js', 'js/rally/builder.js', 'js/rally/session.js',
@@ -58,24 +58,42 @@ self.addEventListener('fetch', (e) => {
 
 // App files: network first so updates arrive, the stored copy when offline. On a connection that hangs, the page is
 // taken from the phone after 3 seconds, and then all its files are, so that one start never mixes two versions
-// (a file that stalls later on has 8 seconds).
-let weak = false;
+// (a file that stalls later on has 8 seconds, one that is not stored 30).
+let weak = false, start = 0;
+const running = new Set(); // requests under way: { stop, client, since, silent (no answer yet) }
+// A hung request keeps its connection, and a browser has only a few per site: left alone, those of a closed page
+// (the pictures of the look menu, say) would leave none for the next start, which then got the old stored version.
+function endHung() {
+  for (const r of running) {
+    if (r.silent && Date.now() - r.since > 3000) r.stop.abort();
+    else if (r.client) self.clients.get(r.client).then((c) => { if (!c) r.stop.abort(); }).catch(() => {});
+  }
+}
+async function appNet(e, stop) {
+  const job = { stop, client: e.clientId, since: Date.now(), silent: true }, end = setTimeout(() => stop.abort(), 30000);
+  running.add(job);
+  let kept = null;
+  try {
+    const res = await fetch(e.request, { signal: stop.signal });
+    if (res.ok) { const copy = res.clone(); kept = caches.open(VERSION).then((c) => c.put(e.request, copy)).catch(() => {}); }
+    return res;
+  } finally {
+    job.silent = false; clearTimeout(end);
+    if (kept) kept.then(() => running.delete(job)); else running.delete(job); // the rest of the file is still coming
+  }
+}
 function appFile(e) {
   const page = e.request.mode === 'navigate', stored = () => caches.match(e.request, { ignoreSearch: true }), stop = new AbortController();
-  if (page) weak = false;
-  const net = async () => {
-    const res = await fetch(e.request, { signal: stop.signal });
-    if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)).catch(() => {}); }
-    return res;
-  };
-  if (weak) return stored().then((hit) => hit || net());
+  if (page) { weak = false; start++; endHung(); }
+  const mine = start; // what a page before this one still waits for says nothing about the connection now
+  if (weak) return stored().then((hit) => hit || appNet(e, stop));
   return new Promise((done, fail) => {
     const fromPhone = async (err) => {
       const hit = await stored();
-      if (hit) { weak = true; done(hit); stop.abort(); } else if (err) fail(err); // (a hung request would hold up the next start)
+      if (hit) { if (mine === start) weak = true; done(hit); stop.abort(); } else if (err) fail(err); // (a hung request would hold up the next start)
     };
     const timer = setTimeout(fromPhone, page ? 3000 : 8000);
-    net().then((res) => { clearTimeout(timer); done(res); }, (err) => { clearTimeout(timer); fromPhone(err); });
+    appNet(e, stop).then((res) => { clearTimeout(timer); done(res); }, (err) => { clearTimeout(timer); fromPhone(err); });
   });
 }
 
