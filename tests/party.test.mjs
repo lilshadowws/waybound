@@ -1,7 +1,7 @@
-// The rules of live positions, status, arrival times and voice settings, without network or browser.
+// The rules of live positions, status, arrival times and the layout of the chat, without network or browser.
 import assert from 'node:assert/strict';
 import { shouldSend, guess, RemoteTrack, statusOf, etaList, targetOf, viaPoints, encodeLine, thin, packLine } from '../js/party/live.js';
-import { tuneSdp } from '../js/party/voice.js';
+import { layout, whenText, isBigEmoji, rich } from '../js/party/chat.js';
 import { decodePolyline, distance } from '../js/geo.js';
 
 const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180);
@@ -53,10 +53,15 @@ const at = (e, n = 0) => ({ lon: O[0] + e / KX, lat: O[1] + n / 110540 });
   assert.ok(via.length > 2 && via.length <= 21); assert.deepEqual(via.at(-1), line.at(-1));
   assert.ok(via.every((p) => p[0] >= line[2000][0]), 'nobody is sent back');
 }
-{ // voice: narrow, repairs lost packets, silent when nobody talks
-  const sdp = 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=x\r\n', out = tuneSdp(sdp);
-  assert.match(out, /a=fmtp:111 [^\r]*usedtx=1[^\r]*\r\na=x/); assert.match(out, /minptime=10/); assert.match(out, /maxaveragebitrate=\d+/);
-  assert.match(tuneSdp(sdp.replace(/a=fmtp.*\r\n/, '')), /a=rtpmap:111 opus\/48000\/2\r\na=fmtp:111 /);
-  assert.equal(tuneSdp('m=video'), 'm=video');
+{ // chat: blocks of one person, times after a pause, where "New" stands
+  const T = Date.UTC(2026, 11, 26, 12), msg = (id, u, min, x = {}) => ({ id, cid: 'c' + id, u, name: u, kind: 'text', body: 'hi', t: T + min * 60e3, ...x });
+  const l = layout([msg(1, 'a', 0), msg(2, 'a', 1), msg(3, 'me', 2), msg(4, 'me', 9), msg(5, 'b', 10, { kind: 'event', body: 'joined' }), msg(6, 'me', 11), msg(7, 'a', 60)], 'me', 'c6');
+  assert.deepEqual(l.map((x) => x.type), ['time', 'msg', 'msg', 'msg', 'msg', 'event', 'new', 'msg', 'time', 'msg']);
+  assert.deepEqual(l.filter((x) => x.type === 'msg').map((x) => `${x.m.id}${x.mine ? 'm' : ''}${x.first ? 'f' : ''}${x.last ? 'l' : ''}`), ['1f', '2l', '3mfl', '4mfl', '6mfl', '7fl']);
+  const now = new Date(2026, 11, 26, 15).getTime();
+  assert.match(whenText(new Date(2026, 11, 26, 9, 5).getTime(), now), /^0?9.05/); assert.match(whenText(new Date(2026, 11, 25, 23, 59).getTime(), now), /^Yesterday, /); assert.match(whenText(new Date(2026, 11, 20, 9).getTime(), now), /20/);
+  assert.ok(isBigEmoji('👍') && isBigEmoji('👨‍👩‍👧 🇦🇹 👋🏽')); assert.ok(!isBigEmoji('👍 ok') && !isBigEmoji('123') && !isBigEmoji('😀😀😀😀') && !isBigEmoji(' '));
+  assert.equal(rich('<b>&"\''), '&lt;b&gt;&amp;&quot;&#39;'); assert.equal(rich('see https://a.at/x?a=1&b=2. ok'), 'see <a href="https://a.at/x?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">https://a.at/x?a=1&amp;b=2</a>. ok');
+  assert.ok(!/<script|onclick="|href="j/i.test(rich('javascript:alert(1) https://x.y/"onclick="1 <script>')));
 }
 console.log('party: all tests passed');

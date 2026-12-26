@@ -13,7 +13,7 @@ const code = (err) => (err && /^[a-z_]{3,30}$/.test(err.message || '') ? err.mes
 export class PartyError extends Error { constructor(c, cause) { super(c); this.code = c; this.cause = cause; } }
 
 export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beatMoving = 15000, beatStill = 60000, tickMs = 5000, retryMs = 1000 }) {
-  const listeners = new Set(), eventFns = new Set(), alertFns = new Set(), signalFns = new Set();
+  const listeners = new Set(), eventFns = new Set(), alertFns = new Set();
   const save = (k, v) => { try { if (v == null) storage.removeItem('wb.' + k); else storage.setItem('wb.' + k, JSON.stringify(v)); } catch { /* full */ } };
   const load = (k) => { try { return JSON.parse(storage.getItem('wb.' + k)); } catch { return null; } };
 
@@ -25,6 +25,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     members: [],            // { id, username, color, icon, role, muted, trip, joined, status, heard, me }
     messages: [],           // { id, u, name, kind, body, cid, t, pending, failed }
     unread: 0,
+    typing: new Map(),      // id -> until when somebody counts as typing
     link: 'off',            // 'off' (no party), 'connecting', 'on', 'reconnecting'
     shareFriends: storage.getItem('wb.share') !== 'off',
     shareParty: storage.getItem('wb.shareParty') !== 'off',
@@ -34,8 +35,10 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   let clock = 0, clockRtt = Infinity;     // shared clock minus this phone's
   const now = () => Date.now() + clock;
   const heard = new Map(), flags = new Map(); // member id -> last message, 'away' or 'bye'
-  let running = false, outbox = [], readUpTo = 0, synced = 0, peers = null;
-  let pos = null, sent = null, trip = null, tripSent = '', tripAt = 0, lastBeat = 0, lastRoom = 0, posOn = false, away = false;
+  const TYPING = 6000;
+  let typed = 0, readTimer = null;
+  let running = false, outbox = [], readUpTo = 0, synced = 0;
+  let pos = null, sent = null, trip = null, tripSent = '', tripAt = 0, lastBeat = 0, posOn = false, away = false;
   let tickTimer = null, gen = 0; // gen: goes up on every sign-in or sign-out, so late answers are dropped
 
   let queued = false;
@@ -161,13 +164,13 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     if (old && p && old.id === p.id && p.rev < old.rev) return; // an older answer that came late
     if (!p) {
       if (old) { closeAll('room:'); closeAll('feed:'); event('gone', { party: old.name }); }
-      Object.assign(state, { party: null, members: [], messages: [], unread: 0, link: 'off' });
+      Object.assign(state, { party: null, members: [], messages: [], unread: 0, typing: new Map(), link: 'off' });
       heard.clear(); flags.clear(); outbox = []; sent = null; trip = null;
       save('party', null); save('outbox', null);
       return;
     }
     const me = state.profile.id;
-    if (!old || old.id !== p.id) { state.messages = []; synced = 0; state.unread = 0; heard.clear(); flags.clear(); outbox = outbox.filter((m) => m.party === p.id); readUpTo = load('read')?.[p.id] || 0; }
+    if (!old || old.id !== p.id) { state.typing.clear(); state.messages = []; synced = 0; state.unread = 0; heard.clear(); flags.clear(); outbox = outbox.filter((m) => m.party === p.id); readUpTo = load('read')?.[p.id] || 0; }
     const { members, ...party } = p;
     state.party = party;
     const before = new Map(state.members.map((m) => [m.id, m]));
@@ -177,7 +180,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       // The live channel may already know a newer trip than the database does.
       const t = was && (was.trip?.t || 0) > (m.trip?.t || 0) ? was.trip : cleanTrip(m.trip);
       if (m.loc) setLoc(m.loc); else if (m.id !== me && !(was && isUp(roomTopic()))) state.locations.delete(m.id);
-      return { ...m, loc: undefined, trip: m.id === me ? trip : t, me: m.id === me };
+      return { ...m, loc: undefined, trip: m.id === me ? trip : t, me: m.id === me, read: was?.read || 0 };
     });
     if (old?.id === p.id && old.rev !== p.rev) event('party', { before: old, party });
     else if (!old || old.id !== p.id) event('entered', { party });
@@ -186,7 +189,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       state.link = old?.id === p.id && state.link === 'on' ? 'on' : 'connecting';
       const up = () => { if (isUp(roomTopic()) && isUp(feedTopic())) linkUp(); };
       const down = () => { if (state.party && state.link !== 'reconnecting') { state.link = 'reconnecting'; emit(); } };
-      open(roomTopic(), { loc: onLoc, hi: onHi, bye: onBye, alert: onAlertMsg, rtc: onRtc }, up, down);
+      open(roomTopic(), { loc: onLoc, hi: onHi, bye: onBye, alert: onAlertMsg, typing: onTyping, read: onRead }, up, down);
       open(feedTopic(), {
         changed: ({ rev }) => { if (!state.party || rev > state.party.rev) partySoon(); },
         chat: (m) => { if (state.link === 'on' && !behind) synced = Math.max(synced, m.id); addMessage(m); }, ended: () => partySoon(),
@@ -246,7 +249,6 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   function broadcast(ev, payload) {
     if (!state.party || !isUp(roomTopic())) return false;
     chans.get(roomTopic()).ch.send({ type: 'broadcast', event: ev, payload: { u: state.profile.id, ...payload } });
-    lastRoom = Date.now();
     return true;
   }
   function onLoc(l) {
@@ -254,6 +256,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     if (!m) return;
     hear(l.u, l.w ? 'away' : null);
     if ('e' in l && (m.trip?.t || 0) <= (l.e?.t || Infinity)) m.trip = cleanTrip(l.e);
+    sawUpTo(m, l.r);
     if (l.off) state.locations.delete(l.u); else if (l.p) setLoc({ u: l.u, lat: l.p[0], lon: l.p[1], h: l.h, s: l.s, a: l.a, t: l.t });
     emit();
   }
@@ -262,6 +265,15 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     setTimeout(() => { sent = null; tripSent = ''; pump(); }, Math.random() * 1500);
   }
   function onBye(m) { if (member(m.u)) { hear(m.u, 'bye'); emit(); } }
+  // How far somebody has read. Comes at once when they read, and with their positions, in case that got lost.
+  const sawUpTo = (m, id) => { if (Number.isSafeInteger(id) && id > (m.read || 0)) { m.read = id; return true; } return false; };
+  function onRead(x) { const m = member(x.u); if (m && sawUpTo(m, x.r)) emit(); }
+  function onTyping(x) {
+    if (!member(x.u)) return;
+    if (x.off) state.typing.delete(x.u); else { state.typing.set(x.u, Date.now() + TYPING); setTimeout(doneTyping, TYPING + 50); }
+    emit();
+  }
+  function doneTyping() { let n = 0; for (const [id, t] of state.typing) if (t <= Date.now()) { state.typing.delete(id); n++; } if (n) emit(); }
   const alertAt = new Map();
   function onAlertMsg(a) {
     const m = member(a.u);
@@ -271,7 +283,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   }
   function onRtc(s) { if (s.to === state.profile.id || s.to === '*') { const m = member(s.u); if (m) for (const f of signalFns) f(s.u, s.d, m); } }
 
-  // Sends the position if it is time to. Over the voice call's direct links when everybody is on it, which costs no messages.
+  // Sends the position if it is time to.
   function pump() {
     if (!running || !state.party) return;
     const t = now(), others = state.members.filter((m) => !m.me && m.status !== 'offline').length;
@@ -280,9 +292,8 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     const msg = show ? { p: [+pos.lat.toFixed(6), +pos.lon.toFixed(6)], h: pos.h == null ? null : Math.round(pos.h), s: Math.round(pos.s * 10) / 10, a: Math.round(pos.a || 0), t: pos.s > 1 ? pos.t : t } : { off: true, t };
     if (away) msg.w = 1;
     if (tripKey() !== tripSent || Date.now() - tripAt > 15000) msg.e = state.shareParty ? trip : null;
-    let ok = false;
-    if (peers && Date.now() - lastRoom < 20000 && peers.covers(state.members)) { peers.send({ u: state.profile.id, ...msg }); ok = true; } else ok = broadcast('loc', msg);
-    if (!ok) return;
+    if (readUpTo) msg.r = readUpTo;
+    if (!broadcast('loc', msg)) return;
     if ('e' in msg) { tripSent = tripKey(); tripAt = Date.now(); }
     sent = show ? { ...pos, t } : { t };
   }
@@ -322,6 +333,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     const same = state.messages.findIndex((x) => x.cid === m.cid);
     const mine = m.u === state.profile.id;
     if (same >= 0) { if (state.messages[same].id) return; state.messages.splice(same, 1); }
+    state.typing.delete(m.u);
     state.messages.push(m);
     state.messages.sort((a, b) => (a.id || Infinity) - (b.id || Infinity) || a.t - b.t);
     if (state.messages.length > 200) state.messages.splice(0, state.messages.length - 200);
@@ -343,7 +355,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
         } catch (e) {
           if (e.code === 'network' || e.code === 'server' || e.code === 'too_fast') break; // stays in the outbox, tried again
           outbox.shift();
-          const x = state.messages.find((y) => y.cid === m.cid); if (x) x.failed = true;
+          const x = state.messages.find((y) => y.cid === m.cid); if (x) { x.failed = true; x.pending = false; }
         }
       }
     } finally { flushing = false; save('outbox', outbox.length ? outbox : null); emit(); }
@@ -377,10 +389,10 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   function stop() {
     if (running) gen++;
     running = false;
-    clearInterval(tickTimer); clearTimeout(soonTimer); clearTimeout(partyTimer); clearTimeout(snapTimer);
+    clearInterval(tickTimer); clearTimeout(soonTimer); clearTimeout(partyTimer); clearTimeout(snapTimer); clearTimeout(readTimer);
     soonTimer = partyTimer = null; again = false;
     closeAll();
-    Object.assign(state, { user: null, profile: null, needsUsername: false, friends: [], incoming: [], outgoing: [], friendParties: [], party: null, members: [], messages: [], unread: 0, link: 'off' });
+    Object.assign(state, { user: null, profile: null, needsUsername: false, friends: [], incoming: [], outgoing: [], friendParties: [], party: null, members: [], messages: [], unread: 0, typing: new Map(), link: 'off' });
     state.locations.clear(); heard.clear(); flags.clear(); outbox = []; sent = null; trip = null; pos = null; posOn = false; lastBeat = 0;
   }
 
@@ -413,10 +425,6 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     onEvent(f) { eventFns.add(f); return () => eventFns.delete(f); },
     onAlert(f) { alertFns.add(f); return () => alertFns.delete(f); },
-    onSignal(f) { signalFns.add(f); return () => signalFns.delete(f); },
-    signal: (to, d) => broadcast('rtc', { to, d }),
-    setPeers(p) { peers = p; },     // voice.js: { covers(members), send(msg) }
-    fromPeer(id, msg) { if (msg && msg.u === id) onLoc(msg); },
     sendAlert(a) { return !!state.party && broadcast('alert', { type: a.type, lat: a.lat, lon: a.lon, dir: a.dir ?? null, t: now() }); },
 
     async setProfile(p) { const r = await rpc('set_profile', { p_username: p.username, p_color: p.color || null, p_icon: p.icon || null }); await refresh(); return r; },
@@ -452,8 +460,21 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       const m = { kind, body: body.trim().slice(0, 500), cid: uuid(), t: now(), party: state.party.id };
       outbox.push(m); save('outbox', outbox);
       state.messages.push({ ...m, id: null, u: state.profile.id, name: state.profile.username, pending: true });
+      typed = 0;
       emit(); flush();
     },
-    markRead() { const last = Math.max(readUpTo, ...state.messages.map((m) => m.id || 0)); if (state.party && last > readUpTo) { readUpTo = last; save('read', { [state.party.id]: last }); } if (state.unread) { state.unread = 0; emit(); } },
+    retry(cid) { // one that the server turned away
+      const x = state.messages.find((m) => m.cid === cid && m.failed);
+      if (!x) return;
+      Object.assign(x, { failed: false, pending: true, t: now() });
+      outbox.push({ kind: x.kind, body: x.body, cid, t: x.t, party: state.party.id }); save('outbox', outbox);
+      emit(); flush();
+    },
+    typing(on) { // tells the others now and then while you write
+      if (on ? Date.now() - typed < TYPING - 2000 : !typed) return;
+      typed = on && broadcast('typing', {}) ? Date.now() : 0;
+      if (!on) broadcast('typing', { off: 1 });
+    },
+    markRead() { const last = Math.max(readUpTo, ...state.messages.map((m) => m.id || 0)); if (state.party && last > readUpTo) { readUpTo = last; save('read', { [state.party.id]: last }); clearTimeout(readTimer); readTimer = setTimeout(() => broadcast('read', { r: readUpTo }), 500); } if (state.unread) { state.unread = 0; emit(); } },
   };
 }

@@ -10,7 +10,6 @@ export const DE = {
   '👀 Keep your eyes on the road': '👀 Augen auf die Straße', '🚗 Drive mode': '🚗 Fahrmodus', 'Exit': 'Beenden', 'Close': 'Schließen',
   'Auto': 'Auto', 'Day': 'Tag', 'Night': 'Nacht', 'auto': 'automatisch', 'day': 'Tag', 'night': 'Nacht', 'Day theme': 'Tagansicht', 'Night theme': 'Nachtansicht',
   'default': 'Standard', 'nearby': 'nahe', 'advisory': 'Richtwert',
-
   // ---- map styles ----
   'Game worlds': 'Spielwelten', 'Classic': 'Klassisch',
   'Sun-bleached open-world crime city': 'Sonnengebleichte Gangsterstadt', 'Crumbling gothic ruins in golden light': 'Gotische Ruinen in goldenem Licht',
@@ -18,7 +17,6 @@ export const DE = {
   'Bright, chunky raceway world': 'Bunte, knubbelige Rennwelt', 'A holographic map of glowing blue ruins': 'Hologrammkarte leuchtend blauer Ruinen',
   'Plastic bricks on a green baseplate': 'Plastiksteine auf grüner Bauplatte', 'Blocky pixel world': 'Klobige Pixelwelt',
   'A familiar maps look': 'Die vertraute Kartenansicht', 'Aerial imagery': 'Luftbilder',
-
   // ---- location and drive mode ----
   'Auto theme (follows sunset at your location): {theme}': 'Automatische Ansicht (nach dem Sonnenuntergang bei dir): {theme}',
   "You can change the map's appearance with the button at the top right.": 'Mit dem Knopf oben rechts änderst du das Aussehen der Karte.',
@@ -28,7 +26,6 @@ export const DE = {
   'Drive mode on: closer view in your direction of travel.': 'Fahrmodus an: nähere Ansicht in Fahrtrichtung.', 'Turn off': 'Ausschalten',
   'Auto drive mode is off. You can turn it on in More.': 'Der automatische Fahrmodus ist aus. Du kannst ihn in den Einstellungen einschalten.',
   'Tap the screen once to turn the sound on': 'Tippe einmal auf den Bildschirm, um den Ton einzuschalten',
-
   // ---- search and places ----
   'Finding {kind} nearby…': 'Suche in der Nähe: {kind} …', 'No places found': 'Keine Orte gefunden', 'Offline: places stored on this phone': 'Offline: auf diesem Handy gespeicherte Orte',
   'You are offline. Save an offline area in Settings to search places without a connection.': 'Du bist offline. Speichere in den Einstellungen ein Offline-Gebiet, um Orte ohne Verbindung zu suchen.',
@@ -42,7 +39,6 @@ export const DE = {
   'Directions': 'Route', 'Share': 'Teilen', 'Link copied': 'Link kopiert', 'Dropped pin': 'Markierung',
   'Your location is not known yet, starting from the map centre': 'Dein Standort ist noch nicht bekannt, die Route beginnt in der Kartenmitte',
   'Overpass unavailable': 'Overpass ist nicht erreichbar', 'No Overpass server': 'Kein Overpass-Server erreichbar', 'Places could not be loaded': 'Orte konnten nicht geladen werden',
-
   // ---- routes ----
   'Car': 'Auto', 'Transit': 'Öffis', 'Bike': 'Rad', 'Walk': 'Zu Fuß',
   'Start': 'Start', 'Start in {s} s': 'Start in {s} s', 'Back': 'Zurück', 'To {place}': 'Nach {place}', 'to {place}': 'bis {place}', 'via {road}': 'über {road}',
@@ -55,20 +51,17 @@ export const DE = {
   'No connection to the router: driving the saved route without turn directions': 'Keine Verbindung zum Routendienst: Die gespeicherte Route wird ohne Abbiegehinweise gefahren',
   '{mode}: routing failed ({code})': '{mode}: Routenberechnung fehlgeschlagen ({code})', 'No route for {mode}': 'Keine Route für {mode}', 'No route': 'Keine Route',
   'No public transport connection found': 'Keine Öffi-Verbindung gefunden', 'A route needs at least two points': 'Eine Route braucht mindestens zwei Punkte', 'No route through these points': 'Keine Route durch diese Punkte',
-
   // ---- navigation ----
   ', then {what} at {time}': ', dann {what} um {time}', 'your connection': 'dein Anschluss', 'Walk to {place}': 'Zu Fuß bis {place}', '{d} to go': 'noch {d}', 'Arrive {time}': 'Ankunft {time}',
   'Pace notes': 'Ansagen', 'No corners ahead': 'Keine Kurven voraus', 'Your trip': 'Deine Fahrt', 'On your route': 'Auf deiner Route', 'Coming up': 'Als Nächstes',
   'You have arrived at {place}': 'Du bist angekommen: {place}', 'Finding a new route…': 'Neue Route wird gesucht …',
   'Voice guidance': 'Sprachansagen',
-
   // ---- friends and parties ----
   'Friends and parties': 'Freunde und Partys', 'Party': 'Party', 'Party destination: {place}': 'Partyziel: {place}', 'new place': 'neuer Ort', 'Route': 'Route',
   'Go to {place}': 'Zu {place}', 'Show': 'Zeigen', 'Friend': 'Freund', 'Party destination': 'Partyziel', 'Party destination updated': 'Partyziel geändert',
   "{name}'s party": 'Party von {name}', 'My': 'mir', 
   'Start a party here': 'Hier eine Party starten',
   'Connecting…': 'Verbinden …', 'Loading…': 'Laden …',
-  
   'Save and connect': 'Speichern und verbinden', 'The config needs at least apiKey and databaseURL': 'Die Konfiguration braucht mindestens apiKey und databaseURL',
   'Sign in with email': 'Mit E-Mail anmelden', 'Email': 'E-Mail', 'Password': 'Passwort', 'Sign in': 'Anmelden', 'Create account': 'Konto erstellen', 'Join Waybound': 'Bei Waybound mitmachen',
   'Sign in, pick a username, and your friends can add you. Your location is only shared with friends and party members, and only while sharing is on.': 'Melde dich an und wähle einen Benutzernamen, dann können dich Freunde hinzufügen. Deinen Standort sehen nur Freunde und Partymitglieder, und nur solange das Teilen an ist.',
@@ -89,7 +82,6 @@ export const DE = {
   'Username: 3 to 20 letters, numbers or _': 'Benutzername: 3 bis 20 Buchstaben, Ziffern oder _', 'That username is taken': 'Dieser Benutzername ist vergeben', 'No user called {name}': 'Niemand heißt {name}', 'That is you': 'Das bist du',
   'Party codes have 6 letters or numbers': 'Partycodes haben 6 Buchstaben oder Ziffern', 'No party with code {code}': 'Keine Party mit dem Code {code}',
   'just now': 'gerade eben', '{n} min ago': 'vor {n} min', '{n} h ago': 'vor {n} h', '{n} d ago': 'vor {n} T.',
-
   // ---- speed traps ----
   'Police': 'Polizei', 'Mobile speed camera': 'Mobiler Blitzer', 'Fixed speed camera': 'Fester Blitzer',
   'Still there?': 'Noch da?', 'Yes': 'Ja', 'Gone': 'Weg', 'Thanks!': 'Danke!', 'From OpenStreetMap': 'Aus OpenStreetMap', 'limit {n}': 'Limit {n}', 'Reported {when}': 'Gemeldet {when}', 'by {name}': 'von {name}', '{n} confirmed': '{n} bestätigt',
@@ -97,7 +89,6 @@ export const DE = {
   'Sign in under Friends to report speed traps': 'Melde dich unter „Freunde“ an, um Blitzer zu melden', 'Sign in under Friends to report': 'Zum Melden unter „Freunde“ anmelden', 'Your location is not known yet': 'Dein Standort ist noch nicht bekannt',
   'Report here': 'Hier melden', 'Everyone on Waybound nearby gets a warning. Reports disappear after 2 hours unless others confirm them.': 'Alle Waybound-Nutzer in der Nähe werden gewarnt. Meldungen verschwinden nach 2 Stunden, wenn sie niemand bestätigt.',
   '{what} reported. Thanks!': '{what} gemeldet. Danke!',
-
   // ---- settings: list ----
   'on': 'an', 'off': 'aus', 'On': 'An', 'Off': 'Aus', 'Automatic': 'Automatisch', 'automatic': 'automatisch',
   'Back to Settings': 'Zurück zu den Einstellungen', '‹ Settings': '‹ Einstellungen',
@@ -106,7 +97,6 @@ export const DE = {
   'Drive mode': 'Fahrmodus', 'auto drive': 'automatischer Fahrmodus', 'auto start': 'Autostart', 'pace notes': 'Rallye-Ansagen', 'natural voice': 'natürliche Stimme', 'phone voice': 'Stimme des Handys',
   '1 custom route': '1 eigene Route', '{n} custom routes': '{n} eigene Routen', 'Speed limit bar': 'Tempolimit-Balken', 'trap alerts': 'Blitzerwarnung', 'Saved: {km} km': 'Gespeichert: {km} km', 'Nothing saved': 'Nichts gespeichert',
   'Solid status bar': 'Feste Statusleiste', 'icon': 'Symbol', 'follows the map style': 'wie der Kartenstil', 'Tips, screen info, credits': 'Tipps, Bildschirminfo, Quellen',
-
   // ---- settings: driving, language, map ----
   'Switching drive mode on starts it right away, even when you stand still. It stays until you switch it off or tap Exit.': 'Der Fahrmodus startet sofort, auch im Stand. Er bleibt an, bis du ihn ausschaltest oder auf Beenden tippst.',
   'Auto drive mode': 'Automatischer Fahrmodus', 'When on, drive mode starts by itself once you hold about 15 km/h. When off, it only starts when you switch it on above.': 'Wenn an, startet der Fahrmodus von selbst, sobald du etwa 15 km/h fährst. Wenn aus, startet er nur mit dem Schalter oben.',
@@ -120,7 +110,6 @@ export const DE = {
   "Your phone's language, or English": 'Die Sprache deines Handys, sonst Englisch',
   'The menus, settings and the text on the map screen. The spoken directions and the pace notes have their own languages: see "Voice and language" and "Rally pace notes".': 'Menüs, Einstellungen und der Text am Kartenbildschirm. Die gesprochenen Abbiegehinweise und die Rallye-Ansagen haben eigene Sprachen: siehe „Stimme und Sprache“ und „Rallye-Ansagen“.',
   'Theme': 'Ansicht', '3D buildings': '3D-Gebäude', 'Units': 'Einheiten',
-
   // ---- settings: rally ----
   '🏁 Rally pace notes': '🏁 Rallye-Ansagen', 'Rally pace notes on': 'Rallye-Ansagen an', 'Rally pace notes off': 'Rallye-Ansagen aus',
   'Tip: switch on Rally pace notes (🏁) for co-driver calls on this route': 'Tipp: Schalte die Rallye-Ansagen (🏁) ein, dann liest dir auf dieser Route ein Beifahrer die Kurven vor',
@@ -140,7 +129,6 @@ export const DE = {
   'calculating…': 'wird berechnet …', 'tap the map to add the next point': 'tippe auf die Karte für den nächsten Punkt', 'A custom route can have up to {n} points': 'Eine eigene Route kann bis zu {n} Punkte haben', 'Name, for example Sunday loop': 'Name, zum Beispiel Sonntagsrunde',
   'Tap the map to add points in the order you want to drive them. Drag a point to move it. The route follows the roads through your points, and rally pace notes are made for all of it.': 'Tippe Punkte in der Reihenfolge auf die Karte, in der du sie fahren willst. Zum Verschieben einen Punkt ziehen. Die Route folgt den Straßen durch deine Punkte, mit Rallye-Ansagen für die ganze Strecke.',
   'Undo': 'Rückgängig', 'Back to start': 'Zurück zum Start', 'Clear': 'Leeren', 'Save and drive': 'Speichern und fahren', 'Route {date}': 'Route {date}', 'Saved "{name}"': '„{name}“ gespeichert', 'Edit custom route': 'Eigene Route ändern', 'New custom route': 'Neue eigene Route',
-
   // ---- settings: alerts, offline, home screen, about ----
   'Speed trap alerts': 'Blitzerwarnungen', 'Fixed cameras from OpenStreetMap': 'Feste Blitzer aus OpenStreetMap',
   'The speed limit bar looks up the limit of your road from OpenStreetMap (your position is sent to the Overpass service, like for fixed cameras) and from the official speed limits that authorities publish in several countries, which are served with the app and can be saved for offline use. The small label above the number says where it came from: OSM, the name of the official source (such as GIP in Austria), "default" (the legal limit for that kind of road), "nearby" (taken from a road close by) or "advisory" (a recommended speed). A dashed ring means the limit is a guess. It shows a dash where nothing is known.': 'Der Tempolimit-Balken holt das Limit deiner Straße aus OpenStreetMap (deine Position geht dabei an den Dienst Overpass, wie bei den festen Blitzern) und aus den amtlichen Tempolimits, die Behörden in mehreren Ländern veröffentlichen. Sie kommen mit der App und lassen sich offline speichern. Das kleine Wort über der Zahl nennt die Quelle: OSM, den Namen der amtlichen Quelle (etwa GIP in Österreich), „Standard“ (das gesetzliche Limit dieser Straßenart), „nahe“ (von einer Straße daneben) oder „Richtwert“ (empfohlenes Tempo). Ein gestrichelter Ring heißt, dass das Limit geschätzt ist. Ist nichts bekannt, steht dort ein Strich.',
@@ -164,7 +152,6 @@ export const DE = {
   'In the car': 'Im Auto',
   'Add Waybound to your Home Screen (Share → Add to Home Screen) and mount the phone. Navigation keeps the screen on, speaks turns and shows your speed. Apple CarPlay needs a native iPhone app approved by Apple, which is planned as a follow-up.': 'Füge Waybound zum Home-Bildschirm hinzu (Teilen → Zum Home-Bildschirm) und stecke das Handy in die Halterung. Die Navigation lässt den Bildschirm an, sagt Abbiegungen an und zeigt dein Tempo. Apple CarPlay braucht eine von Apple freigegebene iPhone-App, die später folgen soll.',
   'About': 'Über', 'Long-press the map to drop a pin. Tap the speed to switch units.': 'Lange auf die Karte drücken setzt eine Markierung. Auf das Tempo tippen wechselt die Einheit.', 'Credits': 'Quellen',
-
   // ---- natural voices ----
   'A natural voice is available ({size} download, once).': 'Es gibt eine natürliche Stimme (einmal {size} laden).', 'Download': 'Laden', 'Natural voice ready': 'Natürliche Stimme bereit', 'Download failed: {why}': 'Laden fehlgeschlagen: {why}', 'Downloading the natural voice…': 'Die natürliche Stimme wird geladen …',
   "This browser cannot run natural voices (it needs WebAssembly with SIMD and offline storage). The phone's own voice is used.": 'Dieser Browser kann keine natürlichen Stimmen ausführen (dafür braucht er WebAssembly mit SIMD und Offline-Speicher). Es spricht die Stimme des Handys.',
@@ -176,7 +163,6 @@ export const DE = {
   'Downloading {pc}%': 'Lädt {pc} %', 'Failed': 'Fehlgeschlagen', 'Try again': 'Noch einmal', 'Use': 'Verwenden', 'In use': 'In Verwendung', 'On this phone': 'Auf diesem Handy',
   'This voice cannot be used on this device': 'Diese Stimme funktioniert auf diesem Gerät nicht', 'Not enough free storage on this device': 'Auf diesem Gerät ist nicht genug Speicher frei',
   'woman': 'Frau', 'man': 'Mann', 'woman, Scottish': 'Frau, schottisch', 'man, Northern English': 'Mann, nordenglisch',
-
   // ---- kinds of places (poicats.js) ----
   'Fuel': 'Tankstelle', 'EV charging': 'Ladestation', 'Parking': 'Parkplatz', 'Car repair': 'Autowerkstatt', 'Car wash': 'Waschanlage', 'Car rental': 'Autovermietung', 'Rest area': 'Raststätte',
   'Supermarket': 'Supermarkt', 'Convenience store': 'Minimarkt', 'Bakery': 'Bäckerei', 'Butcher': 'Fleischerei', 'Restaurant': 'Restaurant', 'Fast food': 'Imbiss', 'Pizza': 'Pizza', 'Café': 'Café', 'Bar': 'Bar', 'Pub': 'Pub', 'Ice cream': 'Eis',
@@ -188,7 +174,6 @@ export const DE = {
   // the raw kinds of the map and the address search
   'city': 'Stadt', 'town': 'Stadt', 'village': 'Ort', 'hamlet': 'Weiler', 'suburb': 'Stadtteil', 'street': 'Straße', 'address': 'Adresse', 'restaurant': 'Restaurant', 'cafe': 'Café', 'bar': 'Bar', 'pub': 'Pub', 'fast food': 'Imbiss',
   'supermarket': 'Supermarkt', 'fuel': 'Tankstelle', 'parking': 'Parkplatz', 'hospital': 'Krankenhaus', 'pharmacy': 'Apotheke', 'school': 'Schule', 'university': 'Universität', 'park': 'Park', 'station': 'Bahnhof', 'bus stop': 'Bushaltestelle', 'hotel': 'Hotel', 'museum': 'Museum', 'cinema': 'Kino', 'friend': 'Freund', 'party': 'Party',
-
   // ---- navigation: signal, resuming, sound, alerts, battery ----
   'No GPS: position estimated': 'Kein GPS: Position geschätzt',
   'Looking for GPS…': 'GPS wird gesucht …',
@@ -214,7 +199,7 @@ export const DE = {
   'Fewer directions': 'Weniger Ansagen',
   'Leaves out the first, early announcement of each turn.': 'Lässt die erste, frühe Ansage vor jedem Abbiegen weg.',
   'Louder directions': 'Lautere Ansagen',
-  'Makes downloaded natural voices carry over music and voice chat. Friends in voice chat always get quieter while a direction or warning is spoken.': 'Geladene natürliche Stimmen setzen sich besser gegen Musik und Sprachchat durch. Freunde im Sprachchat werden immer leiser, solange eine Ansage oder Warnung läuft.',
+  'Makes downloaded natural voices carry over music.': 'Geladene natürliche Stimmen setzen sich besser gegen Musik durch.',
   'When you are too fast': 'Wenn du zu schnell bist',
   'Flash': 'Blinken',
   'Voice': 'Stimme',
@@ -252,52 +237,53 @@ export const DE = {
   'Old town, Zurich': 'Altstadt, Zürich', 'Old Town, Prague': 'Altstadt, Prag', 'Grand Canal, Venice': 'Canal Grande, Venedig', 'Île de la Cité, Paris': 'Île de la Cité, Paris',
   'Eixample, Barcelona': 'Eixample, Barcelona', 'Canals, Amsterdam': 'Grachten, Amsterdam', 'Westminster, London': 'Westminster, London', 'Gamla Stan, Stockholm': 'Gamla Stan, Stockholm',
   'Lower Manhattan, New York': 'Lower Manhattan, New York', 'Botafogo, Rio de Janeiro': 'Botafogo, Rio de Janeiro', 'Ginza, Tokyo': 'Ginza, Tokio', 'Circular Quay, Sydney': 'Circular Quay, Sydney',
-
   // ---- friends and parties (js/party/ui.js, js/social.js) ----
   'Share with the party': 'Mit der Party teilen', 'Party started. Invite your friends.': 'Party gestartet. Lade deine Freunde ein.',
   'Only the host can change the plan': 'Nur der Gastgeber kann den Plan ändern', 'Share your route with the party?': 'Deine Route mit der Party teilen?',
   'The party sees your route now': 'Die Party sieht jetzt deine Route', 'there': 'da', 'offline': 'offline', 'Chat': 'Chat',
   'Friends and parties are being set up and will be here soon. Everything else works without them.': 'Freunde und Partys werden gerade eingerichtet und sind bald da. Alles andere funktioniert auch ohne sie.',
   'Sign in to join the party.': 'Melde dich an, um der Party beizutreten.', 'Use email and password': 'E-Mail und Passwort verwenden', 'Username': 'Benutzername',
-  'Drive together: everybody sees each other live, with one destination, arrival times, chat and voice.': 'Gemeinsam fahren: Alle sehen sich live, mit einem Ziel, Ankunftszeiten, Chat und Sprache.',
+  'Drive together: everybody sees each other live, with one destination, arrival times and a chat.': 'Gemeinsam fahren: Alle sehen sich live, mit einem Ziel, Ankunftszeiten und einem Chat.',
   'Start a party': 'Party starten', 'Friends\' parties': 'Partys von Freunden', 'Stop': 'Stopp', 'passed': 'vorbei', 'Move up': 'Nach oben',
   'No connection to the party. Trying again by itself; messages wait until then.': 'Keine Verbindung zur Party. Es wird von selbst weiter versucht; Nachrichten warten so lange.',
   'Copy the code': 'Code kopieren', 'Meeting point': 'Treffpunkt', 'Done': 'Erledigt',
   'No destination yet. Search a place and tap "Share with the party".': 'Noch kein Ziel. Suche einen Ort und tippe auf „Mit der Party teilen“.',
   'Same roads as {name}': 'Gleiche Straßen wie {name}', 'Share my route': 'Meine Route teilen', 'Regroup at my place': 'Bei mir sammeln', 'Arrival': 'Ankunft',
-  'Players': 'Mitspieler', 'you': 'du', 'Show everyone': 'Alle zeigen', 'Volume of the voices': 'Lautstärke der Stimmen',
-  'The host has muted you.': 'Der Gastgeber hat dich stummgeschaltet.', 'Share my location with the party': 'Meinen Standort mit der Party teilen',
+  'Players': 'Mitspieler', 'you': 'du', 'Show everyone': 'Alle zeigen',
+  'Share my location with the party': 'Meinen Standort mit der Party teilen',
   'Read messages aloud while driving': 'Nachrichten beim Fahren vorlesen', 'Use the party\'s map style': 'Kartenstil der Party verwenden',
   'Host settings': 'Gastgeber-Einstellungen', 'Take over as host': 'Als Gastgeber übernehmen', 'Leave the party': 'Party verlassen',
-  'Take back the request': 'Anfrage zurücknehmen', 'My profile': 'Mein Profil', 'not sent': 'nicht gesendet', 'waiting to be sent': 'wartet auf Verbindung',
-  'Nothing here yet.': 'Noch nichts da.',
-  'The host switched the chat off. Quick messages still work.': 'Der Gastgeber hat den Chat ausgeschaltet. Schnellnachrichten gehen weiterhin.', 'Message': 'Nachricht',
+  'Take back the request': 'Anfrage zurücknehmen', 'My profile': 'Mein Profil',
+  'The host switched the chat off. Quick messages still work.': 'Der Gastgeber hat den Chat ausgeschaltet. Schnellnachrichten gehen weiterhin.', 'Message': 'Nachricht', 'Message …': 'Nachricht …',
+  'Yesterday': 'Gestern', 'No connection, messages wait': 'Keine Verbindung, Nachrichten warten', '{name} is typing …': '{name} schreibt …', 'Several are typing …': 'Mehrere schreiben …',
+  'Only you so far': 'Bisher nur du', '{names} online': '{names} online', 'Nobody else online': 'Sonst niemand online', 'New': 'Neu', 'No messages yet': 'Noch keine Nachrichten',
+  'No messages yet. Say hello, or tap a quick message.': 'Noch keine Nachrichten. Sag Hallo oder tippe auf eine Schnellnachricht.', 'To the newest message': 'Zur neuesten Nachricht',
+  'Not sent. Tap to try again.': 'Nicht gesendet. Tippe zum Wiederholen.', 'Sending …': 'Wird gesendet …', 'Waiting for the connection': 'Wartet auf Verbindung', 'Seen': 'Gelesen', 'Sent': 'Gesendet',
   'Send': 'Senden', 'Name of the party': 'Name der Party', 'Rename': 'Umbenennen', 'Everybody can change destination and stops': 'Alle dürfen Ziel und Stopps ändern',
   'Everybody can invite': 'Alle dürfen einladen', 'Friends of members can join without a code': 'Freunde von Mitgliedern können ohne Code beitreten',
-  'Closed: nobody new can join': 'Geschlossen: niemand Neues kann beitreten', 'Text chat': 'Textchat', 'Voice chat': 'Sprachchat',
+  'Closed: nobody new can join': 'Geschlossen: niemand Neues kann beitreten', 'Text chat': 'Textchat',
   'Same map style for everybody (mine)': 'Gleicher Kartenstil für alle (meiner)', 'New invite code': 'Neuer Einladungscode',
   'End the party for everybody': 'Party für alle beenden',
   'A new code makes old invitations useless. To remove a player, tap them in the list.': 'Ein neuer Code macht alte Einladungen ungültig. Um jemanden zu entfernen, tippe in der Liste auf die Person.',
   'Go there': 'Hinfahren', 'Add as friend': 'Als Freund hinzufügen', 'Host': 'Gastgeber', 'Make host': 'Zum Gastgeber machen', 'Remove from the party': 'Aus der Party entfernen',
   'End friendship': 'Freundschaft beenden', 'Colour': 'Farbe', 'Icon': 'Symbol', 'Privacy': 'Privatsphäre',
-  'Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. In a voice chat, phones connect to each other directly, so the others could find out your IP address. How a call went (kind of connection, never its sound) is logged for a few days to find faults.': 'Nur bestätigte Freunde und die Leute in deiner Party können dich sehen, und niemand mehr, sobald das aus ist. Deine letzte Position wird gelöscht, wenn du das Teilen beendest; technische Kopien davon sind nach spätestens drei Tagen weg. Im Sprachchat verbinden sich die Handys direkt miteinander, die anderen könnten also deine IP-Adresse herausfinden. Wie ein Anruf verlief (Art der Verbindung, nie der Ton), wird für ein paar Tage protokolliert, um Fehler zu finden.',
+  'Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. Chat messages are deleted when the party ends, technical copies of them within three days. The others see when you write and what you have read.': 'Nur bestätigte Freunde und die Leute in deiner Party können dich sehen, und niemand mehr, sobald das aus ist. Deine letzte Position wird gelöscht, wenn du das Teilen beendest; technische Kopien davon sind nach spätestens drei Tagen weg. Chat-Nachrichten werden mit dem Ende der Party gelöscht, technische Kopien davon binnen drei Tagen. Die anderen sehen, wenn du schreibst und was du gelesen hast.',
   'Delete my account': 'Mein Konto löschen', 'Stop on the way': 'Stopp unterwegs',
   'A new destination replaces the old one. A meeting point comes first, until somebody taps Done.': 'Ein neues Ziel ersetzt das alte. Ein Treffpunkt geht vor, bis jemand auf Erledigt tippt.',
   'Tap again to delete your account and everything stored with it': 'Nochmal tippen löscht dein Konto und alles, was dazu gespeichert ist',
   'Your account is deleted': 'Dein Konto ist gelöscht', 'Code copied': 'Code kopiert',
   'Tap again to leave. Somebody else becomes the host.': 'Nochmal tippen zum Verlassen. Jemand anderes wird Gastgeber.',
   'Tap again to end the party for everybody': 'Nochmal tippen beendet die Party für alle', '{name}\'s place': 'Standort von {name}',
-  'Everybody gets the meeting point': 'Alle bekommen den Treffpunkt', 'Sent: {text}': 'Gesendet: {text}', 'New code: {code}': 'Neuer Code: {code}',
+  'Everybody gets the meeting point': 'Alle bekommen den Treffpunkt', 'New code: {code}': 'Neuer Code: {code}',
   'Tap again to end the friendship with {name}': 'Nochmal tippen beendet die Freundschaft mit {name}',
   'Tap again to make {name} the host': 'Nochmal tippen macht {name} zum Gastgeber',
   'Tap again to remove {name}. They can not come back.': 'Nochmal tippen entfernt {name}. Zurückkommen geht dann nicht.', 'You are friends already': 'Ihr seid schon befreundet',
   'Open the link in the mail we sent you, then sign in.': 'Öffne den Link in der E-Mail, die wir dir geschickt haben, und melde dich dann an.',
   'The host removed you from the party': 'Der Gastgeber hat dich aus der Party entfernt', 'You are no longer in {name}': 'Du bist nicht mehr in {name}', 'Reply': 'Antworten',
   '{name} says: {text}': '{name} sagt: {text}', '{name} shared their route': '{name} hat die Route geteilt', 'Follow': 'Folgen', 'New stop: {place}': 'Neuer Stopp: {place}',
-  'You are the host now': 'Du bist jetzt Gastgeber', 'Reconnecting…': 'Neu verbinden …', 'Turn the microphone on': 'Mikrofon einschalten',
-  'Turn the microphone off': 'Mikrofon ausschalten', 'Join the voice chat': 'Dem Sprachchat beitreten', 'Go to the meeting point': 'Zum Treffpunkt',
-  'Leave voice chat': 'Sprachchat verlassen', 'Hear again': 'Wieder hören', 'Mute for me': 'Für mich stumm', 'Allow to speak': 'Sprechen erlauben',
-  'Mute for everybody': 'Für alle stumm', 'No longer co-host': 'Kein Mit-Gastgeber mehr', 'Make co-host': 'Zum Mit-Gastgeber machen',
+  'You are the host now': 'Du bist jetzt Gastgeber', 'Reconnecting…': 'Neu verbinden …',
+  'Go to the meeting point': 'Zum Treffpunkt',
+  'No longer co-host': 'Kein Mit-Gastgeber mehr', 'Make co-host': 'Zum Mit-Gastgeber machen',
   'Meeting point: {place}': 'Treffpunkt: {place}', 'OK': 'OK', 'Wait for me': 'Wartet auf mich', 'On my way': 'Bin unterwegs', 'I need fuel': 'Ich muss tanken',
   'Let\'s take a break': 'Machen wir Pause', 'I took a wrong turn': 'Ich bin falsch abgebogen', 'Slow down please': 'Bitte langsamer', 'Traffic jam here': 'Hier ist Stau',
   'Follow me': 'Folgt mir', 'I have arrived': 'Ich bin da', 'I need help': 'Ich brauche Hilfe', '{name} joined': '{name} ist beigetreten', '{name} left': '{name} ist gegangen',
@@ -312,13 +298,7 @@ export const DE = {
   'That player is not in the party any more': 'Diese Person ist nicht mehr in der Party', 'The host was here a moment ago. You can take over after 2 minutes.': 'Der Gastgeber war gerade noch da. Nach 2 Minuten kannst du übernehmen.',
   'The host switched the chat off': 'Der Gastgeber hat den Chat ausgeschaltet', 'Slow down a little': 'Etwas langsamer bitte',
   'That place can not be used': 'Dieser Ort geht nicht', 'That is too much to share': 'Das ist zu viel zum Teilen', 'That did not work': 'Das hat nicht geklappt',
-  'The microphone is blocked. Allow it for this site in the browser settings.': 'Das Mikrofon ist blockiert. Erlaube es für diese Seite in den Browser-Einstellungen.',
-  '{name} is in the voice chat': '{name} ist im Sprachchat',
-  'Nobody else is in the voice chat yet. Everybody joins with the phone button.': 'Noch niemand sonst ist im Sprachchat. Jeder tritt mit der Telefontaste bei.',
-  'In a call with {names}': 'Im Gespräch mit {names}', 'Calling {names} …': '{names} wird angerufen …',
-  'No connection to {names}: the two networks do not let a direct call through. Being in the same Wi-Fi helps. Trying again by itself.': 'Keine Verbindung zu {names}: Die beiden Netze lassen keinen direkten Anruf durch. Im selben WLAN klappt es eher. Es wird von selbst weiter versucht.',
-  'No microphone found.': 'Kein Mikrofon gefunden.', 'This browser has no voice chat.': 'Dieser Browser kann keinen Sprachchat.',
-  'The microphone could not be opened.': 'Das Mikrofon ließ sich nicht öffnen.', 'Stop added': 'Stopp hinzugefügt',
+  'Stop added': 'Stopp hinzugefügt',
   'Open the link in the mail we sent you first.': 'Öffne zuerst den Link in der E-Mail, die wir dir geschickt haben.',
   'Too many mails were sent just now. Use Google, or try again in an hour.': 'Gerade wurden zu viele E-Mails verschickt. Nimm Google oder versuche es in einer Stunde nochmal.',
   'This way of signing in is not switched on yet.': 'Diese Anmeldeart ist noch nicht eingeschaltet.',

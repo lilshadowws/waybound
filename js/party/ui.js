@@ -4,8 +4,8 @@
 import { tr } from '../i18n.js';
 import { distance, fmtDistance, fmtDuration, fmtClock, fmtAgo, escapeHtml as esc, decodePolyline } from '../geo.js';
 import { icon } from '../icons.js';
+import { chatPage, keyOf, whenText } from './chat.js';
 import { RemoteTrack, etaList, targetOf, viaPoints, packLine } from './live.js';
-import { createVoice } from './voice.js';
 
 const COLORS = ['#ef4444', '#f97316', '#eab308', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#78716c'];
 export const ICONS = { arrow: '', car: '🚗', sport: '🏎️', moto: '🏍️', bike: '🚲', truck: '🚚', van: '🚐', walk: '🚶', rocket: '🚀', dragon: '🐉', ghost: '👻', fox: '🦊', cat: '🐱', wolf: '🐺', robot: '🤖', crown: '👑' };
@@ -30,6 +30,7 @@ function patch(el, html) {
       const n = now.childNodes[i];
       if (!same(n, w)) { if (n) n.replaceWith(w); else now.append(w); return; }
       if (w.nodeType !== 1) { if (n.data !== w.data) n.data = w.data; return; }
+      if (n.nodeName === 'TEXTAREA') return; // what is being typed
       for (const { name } of [...n.attributes]) if (!w.hasAttribute(name)) n.removeAttribute(name);
       for (const { name, value } of w.attributes) if (n.getAttribute(name) !== value) n.setAttribute(name, value);
       walk(n, w);
@@ -39,32 +40,11 @@ function patch(el, html) {
 }
 
 export function createPartyUI(app) {
-  const { S, $, map, social, toast, mixer } = app;
+  const { S, $, map, social, toast } = app;
   const st = () => social.state;
   const me = () => st().user?.id;
   let view = 'home', arg = null;      // page of the Friends panel
   let authMode = '', message = '';    // sign-in form and its error
-  const voice = createVoice({ social, mixer, onChange: () => { offerVoice(); paintBar(); refreshPanel(); paintMarkers(); } });
-  // Nobody's phone rings: say once that somebody is in the voice chat, with a button to join.
-  let asked = new Set();
-  function offerVoice() {
-    const v = voice.state;
-    for (const id of v.present.keys()) {
-      if (asked.has(id)) continue;
-      asked.add(id);
-      const m = st().members.find((x) => x.id === id);
-      if (m && !v.on && !v.busy) toast(tr('{name} is in the voice chat', { name: m.username }), { label: tr('Join'), run: () => voice.join() }, 8000);
-    }
-    asked = new Set([...asked].filter((id) => v.present.has(id)));
-  }
-  // What the voice chat is doing, in words: silence alone does not tell whether it works.
-  function voiceNote() {
-    const v = voice.state, all = [...v.present.keys()].map((id) => st().members.find((m) => m.id === id)).filter(Boolean);
-    const names = (how) => all.filter((m) => v.call(m.id) === how).map((m) => nameOf(m)).join(', ');
-    if (!all.length) return `<p class="note voice-note">${tr('Nobody else is in the voice chat yet. Everybody joins with the phone button.')}</p>`;
-    const [on, wait, bad] = ['on', 'connecting', 'failed'].map(names);
-    return `${on ? `<p class="note voice-note">${tr('In a call with {names}', { names: on })}</p>` : ''}${wait ? `<p class="note voice-note">${tr('Calling {names} …', { names: wait })}</p>` : ''}${bad ? `<p class="error voice-note">${tr('No connection to {names}: the two networks do not let a direct call through. Being in the same Wi-Fi helps. Trying again by itself.', { names: bad })}</p>` : ''}`;
-  }
   const canPlan = () => { const p = st().party; return !!p && (p.role !== 'member' || p.settings.plan !== 'host'); };
   const isHost = () => st().party?.role === 'host';
   const isMod = () => ['host', 'mod'].includes(st().party?.role);
@@ -106,11 +86,11 @@ export function createPartyUI(app) {
       const prof = social.profileOf(id), loc = st().locations.get(id);
       if (!prof || !loc) continue;
       const old = t - loc.t > 120000 || prof.status === 'offline';
-      const look = [prof.color, prof.icon, prof.username, old, prof.status, voice.state.speaking.has(id), loc.heading != null && loc.speed > 1].join();
+      const look = [prof.color, prof.icon, prof.username, old, prof.status, loc.heading != null && loc.speed > 1].join();
       if (look === p.look) continue;
       p.look = look;
       p.el.style.setProperty('--c', prof.color);
-      p.el.className = `friend-marker${old ? ' stale' : ''}${voice.state.speaking.has(id) ? ' talking' : ''}${loc.heading != null && loc.speed > 1 ? ' moving' : ''} maplibregl-marker maplibregl-marker-anchor-top`;
+      p.el.className = `friend-marker${old ? ' stale' : ''}${loc.heading != null && loc.speed > 1 ? ' moving' : ''} maplibregl-marker maplibregl-marker-anchor-top`;
       p.el.querySelector('.avatar').outerHTML = face(prof);
       p.el.querySelector('.name').textContent = prof.username;
       p.el.setAttribute('aria-label', prof.username);
@@ -276,11 +256,9 @@ export function createPartyUI(app) {
     let html = '';
     if (s.party && s.profile) {
       const list = etaList(s.members, targetOf(s.party.plan), social.now());
-      const v = voice.state;
       html = `<div class="party-bar panel">
         <button class="pb-list" data-p="open" aria-label="${tr('Party')}">${s.link === 'on' ? '' : `<span class="pb-off">${tr(s.link === 'connecting' ? 'Connecting…' : 'Reconnecting…')}</span>`}
-          ${list.map((e) => `<span class="pb-one ${e.member.status}${v.speaking.has(e.id) ? ' talking' : ''}">${face(e.member, 'tiny')}<b>${etaText(e)}</b></span>`).join('')}</button>
-        ${s.party.settings.voice === false ? '' : `<button class="icon-btn${v.on ? ' on' : ''}${v.on && v.muted ? ' muted' : ''}${v.on && v.present.size && !v.connected() ? ' calling' : ''}" data-p="${v.on ? 'mute' : 'voice'}" data-safe aria-label="${tr(v.on ? (v.muted ? 'Turn the microphone on' : 'Turn the microphone off') : 'Join the voice chat')}">${icon(v.on && !v.muted && !isMuted() ? 'mic' : v.on ? 'mic-off' : 'phone', 22)}${!v.on && v.present.size ? `<span class="badge">${v.present.size}</span>` : ''}</button>`}
+          ${list.map((e) => `<span class="pb-one ${e.member.status}">${face(e.member, 'tiny')}<b>${etaText(e)}</b></span>`).join('')}</button>
         <button class="icon-btn" data-p="chat" aria-label="${tr('Chat')}">${icon('chat', 22)}${s.unread ? `<span class="badge">${s.unread}</span>` : ''}</button></div>`;
     }
     if (html === barHtml) return;
@@ -320,14 +298,14 @@ export function createPartyUI(app) {
 
   function noPartyHtml() {
     const joinable = st().friendParties.map((p) => `<li>${face(p.host)}<div class="who"><b>${esc(p.name)}</b><small>${p.dest ? tr('to {place}', { place: esc(p.dest) }) : tr('no destination yet')}</small></div><button class="btn small primary" data-p="joinfriend:${p.id}">${tr('Join')}</button></li>`).join('');
-    return `<h2>${tr('Party')}</h2><p class="note">${tr('Drive together: everybody sees each other live, with one destination, arrival times, chat and voice.')}</p>
+    return `<h2>${tr('Party')}</h2><p class="note">${tr('Drive together: everybody sees each other live, with one destination, arrival times and a chat.')}</p>
       <div class="row"><button class="btn primary wide" data-p="create">${icon('plus', 20)}${tr('Start a party')}</button></div>
       <form class="inline-form" data-form="join"><input name="code" placeholder="${tr('Party code')}" aria-label="${tr('Party code')}" maxlength="6" autocapitalize="characters" autocomplete="off"><button class="btn" type="submit">${tr('Join')}</button></form>
       ${joinable ? `<h3>${tr("Friends' parties")}</h3><ul class="people">${joinable}</ul>` : ''}`;
   }
 
   function partyHtml() {
-    const s = st(), p = s.party, plan = p.plan, target = targetOf(plan), v = voice.state;
+    const s = st(), p = s.party, plan = p.plan, target = targetOf(plan);
     const list = etaList(s.members, target, social.now());
     const stops = (plan.stops || []).map((x, i, all) => `<li class="stop"><span class="stop-n">${i + 1}</span><div class="who"><b>${esc(x.name || tr('Stop'))}</b>${passed.has(x.id) ? `<small>${tr('passed')}</small>` : ''}</div>${canPlan() ? `${i ? `<button class="icon-btn" data-p="stopup:${x.id}" aria-label="${tr('Move up')}">${icon('up', 20)}</button>` : ''}<button class="icon-btn" data-p="stopdel:${x.id}" aria-label="${tr('Remove')}">${icon('close', 20)}</button>` : ''}</li>`).join('');
     const sharer = plan.route && s.members.find((m) => m.id === plan.route.by);
@@ -347,17 +325,13 @@ export function createPartyUI(app) {
         </div>
       </div>
       <h3>${target ? tr('Arrival') : tr('Players')} · ${s.members.length}</h3>
-      <ul class="people etas">${list.map((e) => { const m = e.member; return `<li><button class="person" data-p="person:${m.id}">${face(m)}<span class="who"><b>${nameOf(m)}${m.role === 'host' ? icon('crown', 16) : ''}${v.present.has(m.id) || (m.me && v.on) ? icon(m.muted ? 'mic-off' : 'mic', 16, v.speaking.has(m.id) ? 'talking' : '') : ''}</b>
+      <ul class="people etas">${list.map((e) => { const m = e.member; return `<li><button class="person" data-p="person:${m.id}">${face(m)}<span class="who"><b>${nameOf(m)}${m.role === 'host' ? icon('crown', 16) : ''}</b>
           <small>${dot(m)}${m.me ? tr('you') : tr(STATUS[m.status])}${e.left != null && !e.arrived ? ' · ' + fmtDistance(e.left, S.imperial) : ''}</small></span>
           ${target ? `<span class="eta"><b>${etaText(e)}</b><small>${e.eta && !e.late ? fmtDuration(Math.max(0, (e.eta - social.now()) / 1000)) : ''}</small></span>` : ''}</button></li>`; }).join('')}</ul>
+      ${chatRow()}
       <div class="tiles">
-        <button class="btn" data-p="chat">${icon('chat', 20)}${tr('Chat')}${s.unread ? `<span class="badge">${s.unread}</span>` : ''}</button>
-        ${p.settings.voice === false ? '' : `<button class="btn${v.on ? ' danger' : ''}" data-p="voice" ${v.busy ? 'disabled' : ''}>${icon('phone', 20)}${tr(v.on ? 'Leave voice chat' : 'Voice chat')}</button>`}
         <button class="btn" data-p="everyone">${icon('friends', 20)}${tr('Show everyone')}</button>
       </div>
-      ${v.error ? `<p class="error">${tr({ blocked: 'The microphone is blocked. Allow it for this site in the browser settings.', nomic: 'No microphone found.', unsupported: 'This browser has no voice chat.', failed: 'The microphone could not be opened.' }[v.error])}</p>` : ''}
-      ${v.on ? voiceNote() : ''}
-      ${v.on ? `<label class="setting"><span>${tr('Volume of the voices')}</span><input type="range" min="0" max="2" step="0.1" value="${v.volume}" data-range="volume"></label>${isMuted() ? `<p class="note">${tr('The host has muted you.')}</p>` : ''}` : ''}
       ${row(tr('Share my location with the party'), s.shareParty, 'shareparty')}
       ${row(tr('Read messages aloud while driving'), store.get('readChat', true), 'readchat')}
       ${p.settings.look ? row(tr("Use the party's map style"), store.get('partyLook', true), 'partylook') : ''}
@@ -380,16 +354,65 @@ export function createPartyUI(app) {
       <div class="row"><button class="btn wide" data-p="profile">${face(s.profile, 'tiny')} ${tr('My profile')}</button></div>`;
   }
 
+  // The chat on the party page: like one line of an inbox, with the last message
+  function chatRow() {
+    const s = st(), m = [...s.messages].reverse().find((x) => x.kind !== 'event');
+    return `<button class="chat-row${s.unread ? ' unread' : ''}" data-p="chat"><span class="t-ico">${icon('chat', 18)}</span><span class="who"><b>${tr('Chat')}</b><small>${m ? `${esc(m.u === me() ? tr('You') : m.name)}: ${esc(chatText(m).slice(0, 80))}` : tr('No messages yet')}</small></span>${m ? `<time>${esc(whenText(m.t))}</time>` : ''}${s.unread ? `<span class="badge">${s.unread}</span>` : ''}</button>`;
+  }
   function chatText(m) { const q = m.kind === 'quick' && QUICK[m.body]; return q ? `${q[0]} ${tr(q[1])}` : m.kind === 'event' ? tr(EVENTS[m.body] || m.body, { name: m.name }) : m.body; }
+  // ---------- The chat page (its HTML is made in chat.js) ----------
+  const chat = { draft: '', open: null, newFrom: null, up: false, fresh: new Set(), toast: '' };
   function chatHtml() {
     const s = st();
     if (!s.party) return pages.home();
-    const rows = s.messages.map((m) => (m.kind === 'event' ? `<li class="ev">${esc(chatText(m))}</li>`
-      : `<li class="${m.u === me() ? 'mine' : ''}${m.pending ? ' pending' : ''}" style="--c:${social.profileOf(m.u)?.color || '#888'}">${m.u === me() ? '' : `<b>${esc(m.name)}</b>`}<p>${esc(chatText(m))}</p><small>${m.failed ? tr('not sent') : m.pending ? tr('waiting to be sent') : fmtClock(new Date(m.t))}</small></li>`)).join('');
-    return `<div class="chat-page">${head(tr('Chat'))}<ul class="chat" aria-live="polite">${rows || `<li class="ev">${tr('Nothing here yet.')}</li>`}</ul>
-      <div class="quick-msgs">${Object.entries(QUICK).map(([k, [e, t]]) => `<button class="btn small" data-safe data-p="quick:${k}">${e} ${tr(t)}</button>`).join('')}</div>
-      ${s.party.settings.chat === false ? `<p class="note">${tr('The host switched the chat off. Quick messages still work.')}</p>` : `<form class="inline-form chat-form" data-form="chat"><input name="text" placeholder="${tr('Message')}" aria-label="${tr('Message')}" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="btn primary send" type="submit" aria-label="${tr('Send')}">${icon('send', 22)}</button></form>`}</div>`;
+    return chatPage({ state: s, me: me(), face, textOf: chatText, personOf: social.profileOf, quick: Object.entries(QUICK).map(([k, [e, t]]) => [k, e, tr(t)]), newFrom: chat.newFrom, open: chat.open, below: chat.up, fresh: chat.fresh, now: social.now(), online: navigator.onLine !== false });
   }
+  const chatOpen = () => S.panel === 'friends' && current() === 'chat' && !!st().party;
+  const chatList = () => document.querySelector('.chat');
+  const chatInput = () => document.querySelector('.composer textarea');
+  function toEnd() { const c = chatList(); if (c) c.scrollTop = c.scrollHeight; }
+  // What counts as read: the end of the chat is on the screen, and somebody can look at it.
+  function readNow() { if (chatOpen() && !chat.up && !document.hidden) social.markRead(); }
+  function markNew() { // where "New" stands: above the first message that was not read yet
+    const n = st().unread, l = st().messages.filter((m) => m.u !== me() && m.kind !== 'event');
+    chat.newFrom = n && l.length ? keyOf(l[Math.max(0, l.length - n)]) : null;
+  }
+  function chatShown() {
+    if (chat.toast && $('toast').textContent.startsWith(chat.toast)) $('toast').classList.add('hidden'); // it is on the screen now
+    const t = chatInput();
+    if (t) { t.value = chat.draft; grow(t); }
+    toEnd(); readNow();
+  }
+  function grow(t) { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 120)}px`; } // up to five lines
+  function sendText() {
+    const t = chatInput(), text = t?.value.trim();
+    if (!text) return;
+    social.send('text', text);
+    chat.draft = t.value = ''; grow(t);
+    afterSend();
+  }
+  function afterSend() { chat.newFrom = null; chat.up = false; const m = st().messages[st().messages.length - 1]; if (m) chat.fresh.add(keyOf(m)); refreshPanel(); toEnd(); }
+  $('sheet-body').addEventListener('input', (e) => { if (e.target !== chatInput()) return; const low = !chat.up; chat.draft = e.target.value; grow(e.target); if (low) toEnd(); social.typing(!!chat.draft.trim()); });
+  $('sheet-body').addEventListener('keydown', (e) => { if (e.target === chatInput() && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendText(); } });
+  // The keyboard stays open while you send one message after the other.
+  $('sheet-body').addEventListener('mousedown', (e) => { if (e.target.closest('.composer .send, .quick-msgs .chip, .to-end') && document.activeElement === chatInput()) e.preventDefault(); });
+  $('sheet-body').addEventListener('scroll', (e) => {
+    const c = e.target;
+    if (!c.classList?.contains('chat')) return;
+    const up = c.scrollHeight - c.scrollTop - c.clientHeight > 80;
+    if (up !== chat.up) { chat.up = up; readNow(); refreshPanel(); }
+  }, { capture: true, passive: true });
+  // The keyboard covers the page instead of making it smaller. The chat takes the part that is left, so that the field
+  // stands right above the keyboard and the messages above it.
+  const vv = window.visualViewport;
+  function fitKeyboard() {
+    const open = chatOpen() && document.activeElement === chatInput() && document.body.clientHeight - vv.height > 100 && vv.scale < 1.05, low = !chat.up;
+    document.body.classList.toggle('keys', open);
+    document.body.classList.toggle('keys-low', open && vv.height < 330);
+    if (open) { document.body.style.setProperty('--vv-top', `${Math.round(vv.offsetTop)}px`); document.body.style.setProperty('--vv-h', `${Math.round(vv.height)}px`); if (low) toEnd(); }
+  }
+  if (vv) for (const e of ['resize', 'scroll']) vv.addEventListener(e, fitKeyboard);
+  for (const e of ['focusin', 'focusout']) $('sheet-body').addEventListener(e, () => { if (vv) setTimeout(fitKeyboard, 50); });
 
   function hostHtml() {
     const p = st().party;
@@ -402,7 +425,6 @@ export function createPartyUI(app) {
       ${row(tr('Friends of members can join without a code'), c.friends !== false, 'set:friends')}
       ${row(tr('Closed: nobody new can join'), c.locked === true, 'set:locked')}
       ${row(tr('Text chat'), c.chat !== false, 'set:chat')}
-      ${row(tr('Voice chat'), c.voice !== false, 'set:voice')}
       ${row(tr('Same map style for everybody (mine)'), !!c.look, 'set:look')}
       <div class="row"><button class="btn" data-p="newcode">${tr('New invite code')}</button><button class="btn danger" data-p="end">${tr('End the party for everybody')}</button></div>
       <p class="note">${tr('A new code makes old invitations useless. To remove a player, tap them in the list.')}</p>`;
@@ -412,16 +434,14 @@ export function createPartyUI(app) {
     const s = st(), m = s.members.find((x) => x.id === arg), f = s.friends.find((x) => x.id === arg), p = m || f;
     if (!p) return pages.home();
     if (p.id === me()) return profileHtml();
-    const l = s.locations.get(p.id), v = voice.state;
+    const l = s.locations.get(p.id);
     const sp = l?.speed > 0.8 ? `${Math.round(l.speed * (S.imperial ? 2.236936 : 3.6))} ${S.imperial ? 'mph' : 'km/h'}` : '';
     const manage = m && isMod() && m.role !== 'host' && !(m.role === 'mod' && !isHost());
     return `${head(`${face(p)} ${nameOf(p)}`)}
       <div class="sub">${[m ? tr(STATUS[m.status]) : '', l ? fmtAgo(social.now() - l.t) : tr('not sharing location'), sp, l && S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, [l.lon, l.lat]), S.imperial) }) : ''].filter(Boolean).join(' · ')}</div>
       <div class="row">${l ? `<button class="btn primary" data-p="goto:${p.id}">${icon('directions', 20)}${tr('Go there')}</button><button class="btn" data-p="show:${p.id}">${tr('Show')}</button>` : ''}
-        ${!f && !s.outgoing.some((x) => x.id === p.id) ? `<button class="btn" data-p="befriend:${p.id}">${icon('plus', 20)}${tr('Add as friend')}</button>` : ''}
-        ${m && v.present.has(p.id) && v.on ? `<button class="btn" data-p="silence:${p.id}">${tr(v.silenced.has(p.id) ? 'Hear again' : 'Mute for me')}</button>` : ''}</div>
-      ${manage ? `<h3>${tr('Host')}</h3><div class="row"><button class="btn" data-p="hostmute:${p.id}">${tr(m.muted ? 'Allow to speak' : 'Mute for everybody')}</button>
-        ${isHost() ? `<button class="btn" data-p="cohost:${p.id}">${tr(m.role === 'mod' ? 'No longer co-host' : 'Make co-host')}</button><button class="btn" data-p="handover:${p.id}">${tr('Make host')}</button>` : ''}
+        ${!f && !s.outgoing.some((x) => x.id === p.id) ? `<button class="btn" data-p="befriend:${p.id}">${icon('plus', 20)}${tr('Add as friend')}</button>` : ''}</div>
+      ${manage ? `<h3>${tr('Host')}</h3><div class="row">${isHost() ? `<button class="btn" data-p="cohost:${p.id}">${tr(m.role === 'mod' ? 'No longer co-host' : 'Make co-host')}</button><button class="btn" data-p="handover:${p.id}">${tr('Make host')}</button>` : ''}
         <button class="btn danger" data-p="kick:${p.id}">${tr('Remove from the party')}</button></div>` : ''}
       ${f ? `<div class="row"><button class="btn small" data-p="unfriend:${p.id}">${tr('End friendship')}</button></div>` : ''}`;
   }
@@ -434,7 +454,7 @@ export function createPartyUI(app) {
       <h3>${tr('Icon')}</h3><div class="picks">${Object.entries(ICONS).map(([k, e]) => `<button class="pick ico${p.icon === k ? ' on' : ''}" data-p="icon:${k}" aria-label="${k}">${e || esc(p.username.slice(0, 2).toUpperCase())}</button>`).join('')}</div>
       <h3>${tr('Privacy')}</h3>
       ${row(tr('Share my location with friends'), st().shareFriends, 'sharefriends')}${row(tr('Share my location with the party'), st().shareParty, 'shareparty')}
-      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. In a voice chat, phones connect to each other directly, so the others could find out your IP address. How a call went (kind of connection, never its sound) is logged for a few days to find faults.')}</p>
+      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. Chat messages are deleted when the party ends, technical copies of them within three days. The others see when you write and what you have read.')}</p>
       <div class="row"><button class="btn" data-p="signout">${tr('Sign out')}</button><button class="btn danger" data-p="delete">${tr('Delete my account')}</button></div>`;
   }
 
@@ -456,14 +476,15 @@ export function createPartyUI(app) {
   let shown = '', lastPage = '';
   function openFriends(v, a = null) {
     if (v) { view = v; arg = a; message = ''; }
-    const page = current(), html = pages[page]();
+    const page = current();
+    if (page === 'chat') { Object.assign(chat, { up: false, open: null }); chat.fresh.clear(); markNew(); }
+    const html = pages[page]();
     shown = html;
     app.openSheet('friends', html, page === 'chat');
     if (page !== lastPage) $('sheet').scrollTop = 0;
-    if (page === 'chat') { social.markRead(); toEnd(); }
     lastPage = page;
+    if (page === 'chat') chatShown();
   }
-  const toEnd = () => { const c = document.querySelector('.chat'); if (c) c.scrollTop = c.scrollHeight; };
   // Something changed while the panel is open: draw it again, but keep the scroll position and what is being typed.
   function refreshPanel() {
     if (S.panel !== 'friends') return;
@@ -471,9 +492,8 @@ export function createPartyUI(app) {
     if (html === shown) return;
     if (page !== lastPage) { openFriends(); return; }
     shown = html;
-    const c = document.querySelector('.chat'), low = c && c.scrollHeight - c.scrollTop - c.clientHeight < 60;
     patch($('sheet-body'), html);
-    if (page === 'chat') { if (low) toEnd(); social.markRead(); }
+    if (page === 'chat') { if (!chat.up) toEnd(); readNow(); }
   }
   function showPerson(id) { openFriends('person', id); }
 
@@ -485,7 +505,7 @@ export function createPartyUI(app) {
     google: () => social.signInWith('google').catch((e) => { message = e.message; openFriends(); }),
     email: () => { authMode = 'email'; message = ''; openFriends(); }, auth: () => { authMode = ''; message = ''; openFriends(); },
     signup: (_, el) => { const f = el.closest('form'); if (f.reportValidity()) signIn(f, true); },
-    signout: () => { voice.leave(); view = 'home'; social.signOut(); },
+    signout: () => { view = 'home'; social.signOut(); },
     delete: () => sure('delete', tr('Tap again to delete your account and everything stored with it'), async () => { await social.deleteAccount(); toast(tr('Your account is deleted')); }),
     create: async () => { await social.createParty(partyName(), null); },
     joinfriend: async (id) => joined(await social.joinFriendParty(id)),
@@ -502,12 +522,12 @@ export function createPartyUI(app) {
     meetdone: () => social.plan('meet_clear'), stopdel: (id) => social.plan('stop_remove', { id }),
     stopup: (id) => { const ids = st().party.plan.stops.map((x) => x.id), i = ids.indexOf(id); if (i > 0) [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; return social.plan('stops_order', { ids }); },
     use: async (op) => { await social.plan(op, arg); toast(tr({ dest: 'Party destination updated', stop_add: 'Stop added', meet: 'Everybody gets the meeting point' }[op])); openFriends('home'); },
-    voice: () => voice.toggle(), mute: () => voice.mute(), silence: (id) => voice.silence(id),
-    quick: (k) => { social.send('quick', k); toast(tr('Sent: {text}', { text: tr(QUICK[k][1]) }), null, 1500); },
+    quick: (k) => { social.send('quick', k); afterSend(); },
+    when: (k) => { chat.open = chat.open === k ? null : k; refreshPanel(); }, retry: (k) => social.retry(k), toend: () => { chat.up = false; refreshPanel(); },
     shareparty: () => social.setSharing({ party: !st().shareParty }), sharefriends: () => social.setSharing({ friends: !st().shareFriends }),
     readchat: () => { store.set('readChat', !store.get('readChat', true)); refreshPanel(); }, partylook: () => { store.set('partyLook', !store.get('partyLook', true)); syncLook(); refreshPanel(); },
     set: (k) => { const c = st().party.settings;
-      const v = { plan: c.plan === 'host' ? 'all' : 'host', invite: c.invite === 'host' ? 'all' : 'host', friends: c.friends === false, locked: c.locked !== true, chat: c.chat === false, voice: c.voice === false }[k];
+      const v = { plan: c.plan === 'host' ? 'all' : 'host', invite: c.invite === 'host' ? 'all' : 'host', friends: c.friends === false, locked: c.locked !== true, chat: c.chat === false }[k];
       return social.settings({ settings: k === 'look' ? (c.look ? { look: null, theme: null } : { look: S.look, theme: S.themeMode }) : { [k]: v } }); },
     newcode: async () => { await social.settings({ code: true }); toast(tr('New code: {code}', { code: st().party.code })); },
     accept: (id) => social.respond(id, true), decline: (id) => social.respond(id, false),
@@ -515,7 +535,7 @@ export function createPartyUI(app) {
     befriend: async (id) => { const p = social.profileOf(id); await befriend(p.username); },
     goto: (id) => { const l = st().locations.get(id), p = social.profileOf(id); app.directions({ title: p.username, subtitle: tr('Friend'), kind: 'friend', coord: [l.lon, l.lat] }); },
     show: (id) => { const l = st().locations.get(id); app.freeMap(); map.flyTo({ center: [l.lon, l.lat], zoom: 16 }); },
-    hostmute: (id) => social.member(id, 'mute', !st().members.find((m) => m.id === id).muted), cohost: (id) => social.member(id, 'role', st().members.find((m) => m.id === id).role === 'mod' ? 'member' : 'mod'),
+    cohost: (id) => social.member(id, 'role', st().members.find((m) => m.id === id).role === 'mod' ? 'member' : 'mod'),
     handover: (id) => sure('host' + id, tr('Tap again to make {name} the host', { name: social.profileOf(id).username }), () => social.member(id, 'host')),
     kick: (id) => sure('kick' + id, tr('Tap again to remove {name}. They can not come back.', { name: social.profileOf(id).username }), async () => { await social.member(id, 'kick'); openFriends('home'); }),
     color: (c) => social.setProfile({ username: st().profile.username, color: c }), icon: (i) => social.setProfile({ username: st().profile.username, icon: i }),
@@ -523,13 +543,12 @@ export function createPartyUI(app) {
   const run = async (fn) => { try { await fn(); } catch (e) { tell(e); } refreshPanel(); paintBar(); };
   function onClick(e) {
     const b = e.target.closest('[data-p]');
-    if (!b) return;
+    if (!b || e.target.closest('a')) return;
     const [a, ...rest] = b.dataset.p.split(':');
     run(() => acts[a](rest.join(':'), b));
   }
   $('sheet-body').addEventListener('click', onClick);
   slot.addEventListener('click', onClick);
-  $('sheet-body').addEventListener('input', (e) => { if (e.target.dataset.range === 'volume') voice.setVolume(Number(e.target.value)); });
   $('sheet-body').addEventListener('submit', (e) => {
     const f = e.target.closest('form[data-form]');
     if (!f) return;
@@ -540,7 +559,7 @@ export function createPartyUI(app) {
       username: async () => { try { const first = !st().profile; await social.setProfile({ username: val('name') }); message = ''; if (first) { view = 'home'; toast(tr('Welcome to Waybound')); } else toast(tr('Saved')); } catch (x) { message = x.message; } openFriends(); },
       join: async () => { if (val('code')) joined(await social.joinParty(val('code'))); },
       friend: async () => { if (val('name')) { await befriend(val('name')); f.reset(); } },
-      chat: () => { const t = val('text'); if (t) { social.send('text', t); f.reset(); toEnd(); } },
+      chat: () => sendText(),
       rename: () => social.settings({ name: val('name') }),
     }[f.dataset.form]);
   });
@@ -577,9 +596,10 @@ export function createPartyUI(app) {
     else if (e.type === 'gone') { toast(tr('You are no longer in {name}', { name: e.party })); view = 'home'; passed.clear(); }
     else if (e.type === 'message' && !e.mine) {
       const m = e.message, text = chatText(m);
-      if (m.kind === 'event') { if (m.u !== me()) toast(text); return; }
-      if (S.panel === 'friends' && view === 'chat') return;
-      toast(`${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`, { label: tr('Reply'), run: () => openFriends('chat') }, 3500);
+      if (m.kind === 'event') { if (m.u !== me() && !chatOpen()) toast(text); return; }
+      if (chatOpen() && !document.hidden) { chat.fresh.add(keyOf(m)); return; }
+      chat.toast = `${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`;
+      toast(chat.toast, { label: tr('Reply'), run: () => openFriends('chat') }, 3500);
       if ((S.nav || S.drive) && store.get('readChat', true)) app.speakText(tr('{name} says: {text}', { name: m.name, text: m.kind === 'quick' ? tr(QUICK[m.body]?.[1] || m.body) : text.slice(0, 200) }), 'chat:' + (m.id || m.cid));
     } else if (e.type === 'party') {
       const was = e.before.plan, is = e.party.plan, a = targetOf(was), b = targetOf(is);
@@ -620,8 +640,8 @@ export function createPartyUI(app) {
   social.onChange(() => { if (!due) due = setTimeout(() => { due = 0; update(); }, 60); });
   social.onEvent(onEvent);
   setInterval(() => { if (st().party) { updateTrip(); paintBar(); drawPlan(); } if (S.panel === 'friends') refreshPanel(); }, 5000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (chatOpen() && st().unread) markNew(); update(); readNow(); });
   $('btn-friends').onclick = () => (S.panel === 'friends' ? app.closeSheet() : openFriends(st().party && view === 'chat' ? 'chat' : 'home'));
 
-  return { openFriends, partyHere, routeToParty, navStarted, updateTrip, voice, relabel: () => { barHtml = ''; people.forEach((p) => { p.look = ''; }); update(); } };
+  return { openFriends, partyHere, routeToParty, navStarted, updateTrip, relabel: () => { barHtml = ''; people.forEach((p) => { p.look = ''; }); update(); } };
 }
