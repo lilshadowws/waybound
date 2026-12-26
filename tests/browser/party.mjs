@@ -230,6 +230,42 @@ await check('the chat works like direct messages: typing, seen, blocks, New, rea
   await anna.page.locator('.chat .msg', { hasText: 'Too late' }).waitFor(); assert.equal(await ben.page.locator('.chat .failed').count(), 0);
   await anna.panel('home'); await anna.page.locator('.chat-row', { hasText: 'Too late' }).waitFor(); await anna.shot('06-party');
 });
+await check('hearts and answers: tap, two quick taps, swipe, the quote leads back', async () => {
+  const bubble = (x, text) => x.page.locator('.chat .bubble', { hasText: text });
+  // Tap, then Reply: the message stands above the field, the answer carries it
+  await bubble(cleo, 'Still there?').click(); await cleo.page.locator('.chat .state.open').waitFor(); await cleo.page.waitForTimeout(200); await cleo.shot('06-tapped');
+  await cleo.page.locator('.state.open [data-p^=answer]').click(); await cleo.page.locator('.answering', { hasText: 'Antwort an ben' }).waitFor();
+  assert.ok(await cleo.page.evaluate(() => document.activeElement?.name === 'text'), 'ready to write');
+  await cleo.page.locator('.answering button').click(); assert.equal(await cleo.page.locator('.answering').count(), 0, 'taken back');
+  // A swipe on a message of somebody else goes to the right
+  const cdp = await cleo.ctx.newCDPSession(cleo.page), swipe = async (l, by) => {
+    await l.scrollIntoViewIfNeeded(); const b = await l.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + by * i / 8, y }] }); await cleo.page.waitForTimeout(16); }
+    if (Math.abs(by) > 60) await cleo.shot('06-swipe');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cleo.page.waitForTimeout(320);
+  };
+  await swipe(bubble(cleo, 'Still there?'), 35); assert.equal(await cleo.page.locator('.answering').count(), 0, 'not far enough');
+  await swipe(bubble(cleo, 'Still there?'), -80); assert.equal(await cleo.page.locator('.answering').count(), 0, 'the other way');
+  await swipe(bubble(cleo, 'Still there?'), 80); await cleo.page.locator('.answering', { hasText: 'Still there?' }).waitFor();
+  assert.ok(await cleo.page.evaluate(() => ![...document.querySelectorAll('.chat .msg')].some((l) => l.style.transform || l.classList.contains('answer'))), 'back in its place');
+  await cleo.page.locator('.composer textarea').fill('Yes, right here'); await cleo.page.keyboard.press('Enter');
+  await ben.page.locator('.chat .msg:not(.mine)', { hasText: 'Yes, right here' }).locator('.quote', { hasText: 'Still there?' }).waitFor(); assert.equal(await cleo.page.locator('.answering').count(), 0);
+  // Two quick taps: a heart, for everybody; its owner hears of it when the chat is closed
+  await cleo.close(); await bubble(ben, 'Yes, right here').locator('b', { hasText: 'You' }).waitFor();
+  const last = () => ben.page.locator('.chat .msg:not(.mine)', { hasText: 'Yes, right here' }).locator('.bubble'), box = await last().boundingBox();
+  await ben.page.touchscreen.tap(box.x + 20, box.y + box.height - 12); await ben.page.touchscreen.tap(box.x + 20, box.y + box.height - 12);
+  await last().locator('.hearts').waitFor(); await ben.page.waitForTimeout(350); assert.equal(await ben.page.locator('.state.open').count(), 0);
+  await cleo.page.waitForFunction(() => window.toasts.some((t) => t.includes('gefällt „Yes, right here“')));
+  await anna.panel('home'); await anna.act('chat'); await bubble(anna, 'Yes, right here').locator('.hearts').click();
+  await last().locator('.hearts b', { hasText: '2' }).waitFor(); await ben.page.waitForTimeout(150); await ben.shot('06-hearts'); await anna.shot('06-hearts-other');
+  await last().locator('.hearts').click(); await anna.page.waitForFunction(() => document.querySelector('.hearts') && !document.querySelector('.hearts b'));
+  // The quote leads to what it is about, also far up
+  await anna.state('(s, S) => S.send("text", "About the beginning", s.messages.find((m) => m.body.startsWith("Right behind")))');
+  await bubble(ben, 'About the beginning').locator('.quote').click();
+  await ben.page.waitForFunction(() => { const l = document.querySelector('.chat').getBoundingClientRect(), r = [...document.querySelectorAll('.chat .bubble')].find((b) => b.textContent === 'Right behind').getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; });
+  await ben.shot('06-found'); await anna.close(); await ben.page.locator('.to-end').click();
+});
 await check('connection lost for a while: messages wait, everything comes back by itself', async () => {
   await ben.panel('home'); await ben.act('chat');
   await ben.ctx.setOffline(true);

@@ -1,7 +1,7 @@
 // The rules of live positions, status, arrival times and the layout of the chat, without network or browser.
 import assert from 'node:assert/strict';
 import { shouldSend, guess, RemoteTrack, statusOf, etaList, targetOf, viaPoints, encodeLine, thin, packLine } from '../js/party/live.js';
-import { layout, whenText, isBigEmoji, rich } from '../js/party/chat.js';
+import { layout, whenText, isBigEmoji, rich, chatPage } from '../js/party/chat.js';
 import { decodePolyline, distance } from '../js/geo.js';
 
 const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180);
@@ -63,5 +63,14 @@ const at = (e, n = 0) => ({ lon: O[0] + e / KX, lat: O[1] + n / 110540 });
   assert.ok(isBigEmoji('👍') && isBigEmoji('👨‍👩‍👧 🇦🇹 👋🏽')); assert.ok(!isBigEmoji('👍 ok') && !isBigEmoji('123') && !isBigEmoji('😀😀😀😀') && !isBigEmoji(' '));
   assert.equal(rich('<b>&"\''), '&lt;b&gt;&amp;&quot;&#39;'); assert.equal(rich('see https://a.at/x?a=1&b=2. ok'), 'see <a href="https://a.at/x?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">https://a.at/x?a=1&amp;b=2</a>. ok');
   assert.ok(!/<script|onclick="|href="j/i.test(rich('javascript:alert(1) https://x.y/"onclick="1 <script>')));
+}
+{ // chat: hearts and answers on the page
+  const P = ['me', 'a', 'b'].map((id) => ({ id, username: id === 'a' ? '<Ana>' : id, me: id === 'me', status: 'online', read: 9 }));
+  const page = (messages, x = {}) => chatPage({ state: { party: { name: 'P', settings: {} }, members: P, messages: messages.map((m, i) => ({ id: i + 1, cid: 'c' + (i + 1), name: m.u, kind: 'text', t: 0, ...m })), link: 'on', unread: 0 }, me: 'me', face: () => '', textOf: (m) => m.body, personOf: (id) => P.find((p) => p.id === id), quick: [], now: 0, online: true, ...x });
+  const h = page([{ u: 'a', body: 'one' }, { u: 'b', body: '👍', re: { id: 1, u: 'a', name: 'old', kind: 'text', body: '<i>one' }, hearts: ['me', 'a'] }, { u: 'me', body: 'x', re: { id: 2, u: 'gone', name: 'Zoe', kind: 'text', body: 'y' }, hearts: ['gone'] }]);
+  assert.match(h, /data-p="find:1"><b>&lt;Ana&gt;<\/b><span>&lt;i&gt;one<\/span>/); assert.match(h, /<b>Zoe<\/b>/, 'somebody who left keeps the name');
+  assert.ok(!/class="msg[^"]* big/.test(h), 'an answer always has its bubble'); assert.match(h, /data-p="like:2" aria-pressed="true" aria-label="Liked by You, &lt;Ana&gt;"[^>]*>❤️<b>2<\/b>/); assert.match(h, /data-p="like:3" aria-pressed="false"/);
+  assert.ok(!h.includes('class="answering"') && !h.includes('data-p="answer:'));
+  assert.match(page([{ u: 'a', body: 'one' }], { open: 'c1', re: { id: 1, u: 'a', name: 'a', kind: 'text', body: '<b>' } }), /data-p="answer:1"[^]*class="answering"[^]*Answering &lt;Ana&gt;[^]*&lt;b&gt;/);
 }
 console.log('party: all tests passed');

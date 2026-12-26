@@ -124,6 +124,38 @@ await test('chat: order, no duplicates, history for late joiners', async () => {
   assert.ok(ana.st.messages.some((m) => m.kind === 'event' && m.body === 'joined' && m.u === dia.id));
 });
 
+await test('hearts and answers: everybody sees them, late ones too, and only in your own party', async () => {
+  const get = (x, body) => x.st.messages.find((m) => m.body === body && m.id), hello = get(ana, 'hello'), all = [ana, ben, cem, dia];
+  // All at once: none gets lost
+  for (const x of [ben, cem, dia]) x.core.heart(hello.id, true);
+  assert.deepEqual(get(ben, 'hello').hearts, [ben.id], 'shown at once');
+  await until('three hearts everywhere', () => all.every((x) => get(x, 'hello').hearts.length === 3));
+  assert.equal(ana.events.filter((e) => e.type === 'heart' && e.mine).length, 3); assert.ok(!cem.events.some((e) => e.type === 'heart' && e.mine));
+  cem.core.heart(hello.id, false); cem.core.heart(hello.id, true); cem.core.heart(hello.id, false); // changing your mind quickly
+  await until('two left', () => all.every((x) => get(x, 'hello').hearts.length === 2 && !get(x, 'hello').hearts.includes(cem.id)));
+  await sleep(300); assert.equal(get(cem, 'hello').hearts.length, 2);
+  // Answers carry what they answer; a quick message can be one, too
+  ben.core.send('text', 'hello back', hello); await until('the answer', () => all.every((x) => get(x, 'hello back')?.re?.body === 'hello' && get(x, 'hello back').re.u === ana.id));
+  cem.core.send('quick', 'ok', get(cem, 'hello back')); await until('a quick answer', () => all.every((x) => get(x, 'ok')?.re?.id === get(ben, 'hello back').id));
+  // Without a connection: heart and answer wait, and what the others liked meanwhile arrives
+  drop(dia); await until('offline', () => dia.st.link !== 'on');
+  dia.core.heart(get(dia, 'hello back').id, true); dia.core.send('text', 'from the tunnel', hello); ana.core.heart(get(ana, 'ok').id, true); ana.core.heart(hello.id, true);
+  await sleep(700); assert.deepEqual(get(dia, 'hello back').hearts, [dia.id]); assert.equal(get(ben, 'hello back').hearts.length, 0);
+  restore(dia);
+  await until('all there', () => all.every((x) => get(x, 'hello back').hearts[0] === dia.id && get(x, 'from the tunnel')?.re?.id === hello.id && get(x, 'ok').hearts[0] === ana.id && get(x, 'hello').hearts.length === 3));
+  // Nothing outside your own party, nothing on "joined", nothing without a sign-in; app versions from before still send
+  const event = ana.st.messages.find((m) => m.kind === 'event');
+  assert.deepEqual(await ana.core.rpc('party_heart', { p_id: event.id, p_on: true }), []); assert.equal(await ana.core.rpc('party_heart', { p_id: 999999999, p_on: true }), null);
+  assert.equal((await ana.core.rpc('party_send', { p_kind: 'text', p_body: 'to nobody', p_cid: crypto.randomUUID(), p_re: event.id })).re, null);
+  const old = await ana.core.rpc('party_send', { p_kind: 'text', p_body: 'old version', p_cid: crypto.randomUUID() }); assert.equal(old.re, null); assert.deepEqual(old.hearts, []);
+  const eve = await player('p0'); await eve.core.createParty({ name: 'Elsewhere' }); await until('eve is in', () => eve.st.link === 'on');
+  assert.equal(await eve.core.rpc('party_heart', { p_id: hello.id, p_on: true }), null, 'another party\'s message');
+  assert.equal((await eve.core.rpc('party_send', { p_kind: 'text', p_body: 'peek', p_cid: crypto.randomUUID(), p_re: hello.id })).re, null, 'no peeking through an answer');
+  await eve.core.deleteAccount(); everybody.splice(everybody.indexOf(eve.sb), 1);
+  const anon = createClient(URL_, ANON, { auth: { persistSession: false } }); assert.ok((await anon.rpc('party_heart', { p_id: hello.id, p_on: true })).error);
+  await sleep(200); assert.equal(get(ben, 'hello').hearts.length, 3);
+});
+
 await test('plan: simultaneous edits all count, permissions hold', async () => {
   await Promise.all([ana, ben, cem, dia].map((x, i) => x.core.plan('stop_add', { name: 'Stop ' + x.name, lat: 48 + i / 10, lon: 16 })));
   await until('4 stops everywhere', () => [ana, ben, cem, dia].every((x) => x.st.party.plan.stops?.length === 4));
@@ -194,10 +226,10 @@ await test('kick: out at once, cannot listen on or come back', async () => {
   await ben.core.member(cem.id, 'kick'); // a co-host may
   await until('cem is out', () => !cem.st.party && cem.events.some((e) => e.type === 'kicked'));
   await until('new channel for the rest', () => [ana, ben, dia].every((x) => x.st.party.key !== oldKey && x.st.link === 'on' && x.st.members.length === 3));
-  await sleep(300); spy.length = 0;
+  const out = ana.core.now();
   for (let i = 0; i < 3; i++) { await sleep(1100); pos(ana, 49 + i, 16); }
   await until('ben sees ana', () => ben.st.locations.get(ana.id)?.lat === 51);
-  assert.equal(spy.length, 0, 'the removed player hears nothing');
+  assert.deepEqual(spy.map((m) => m.payload).filter((m) => m.t > out), [], 'the removed player hears nothing any more'); // what was sent before can still arrive late
   const s2 = await new Promise((r) => cheat.channel('room:' + ana.st.party.key, { config: { private: true } }).subscribe((s) => r(s)));
   assert.notEqual(s2, 'SUBSCRIBED');
   await fails('removed', cem.core.joinParty(codeA));

@@ -91,7 +91,7 @@ body.block .avatar { border-radius: 0; border: 2px solid #000; }
 .chat .msg.mine { align-items: flex-end; padding-left: 0; }
 .chat .from { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 12px 3px; }
 .chat .mini { position: absolute; left: 0; bottom: 0; width: 28px; height: 28px; font-size: 11px; }
-.chat .msg:not(.mine):has(.state) .mini { bottom: 19px; }
+.chat .msg:not(.mine) .mini:has(~ .state) { bottom: 48px; }
 .bubble { max-width: min(78%, 420px); padding: 8px 13px; border-radius: var(--bubble); background: var(--bg-2); overflow-wrap: anywhere; white-space: pre-wrap; cursor: pointer; -webkit-user-select: text; user-select: text; }
 .mine .bubble { background: var(--accent); color: var(--accent-fg); }
 .bubble a { color: inherit; text-decoration: underline; }
@@ -107,6 +107,28 @@ body.block .avatar { border-radius: 0; border: 2px solid #000; }
 .avatar.micro { width: 16px; height: 16px; font-size: 7px; }
 .pile .micro + .micro { margin-left: -5px; }
 .pile .micro { box-shadow: 0 0 0 1.5px var(--bg); }
+/* A tapped message: its time, like and reply */
+.chat .state.open { height: auto; padding: 5px 0 3px; gap: 8px; }
+.chat .state.open .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; }
+.chat .state.open .chip[aria-pressed="true"] svg { fill: currentColor; }
+/* What a message answers, inside its bubble */
+.quote { display: block; margin: 1px -5px 6px; padding: 5px 9px; border-left: 3px solid currentColor; border-radius: 2px min(var(--bubble), 8px) min(var(--bubble), 8px) 2px; background: color-mix(in srgb, currentColor 11%, transparent); font-size: 14px; line-height: 1.3; }
+.quote b, .quote span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote b { font-size: 12px; }
+.bubble { position: relative; touch-action: manipulation; }
+.chat .msg { touch-action: pan-y; }
+.hearts { position: absolute; bottom: -15px; right: 6px; display: flex; align-items: center; gap: 3px; height: 23px; padding: 0 6px; border: 2px solid var(--bg); border-radius: 12px; background: var(--bg-2); color: var(--fg); font-size: 12px; line-height: 1; cursor: pointer; }
+.hearts::after { content: ""; position: absolute; inset: -9px; }
+.mine .hearts { right: auto; left: 6px; }
+.chat .msg.liked { padding-bottom: 14px; }
+.chat .msg.liked .mini { bottom: 14px; }
+.chat .msg.liked .state { margin: 12px 0 -14px; }
+.chat .msg.big .hearts { bottom: -10px; }
+.msg.answer .bubble { outline: 2px solid var(--accent); outline-offset: 2px; }
+.answering { display: flex; align-items: center; gap: 8px; margin: 0 12px; padding: 2px 0 4px 10px; border-left: 3px solid var(--accent); }
+.answering .who { flex: 1; min-width: 0; }
+.answering b { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.answering small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
 .chat .when, .chat .ev { align-self: center; text-align: center; color: var(--muted); font-size: 12px; margin-top: 14px; padding: 0 20px; }
 .chat .when { font-weight: 600; }
 .chat .ev { margin-top: 8px; }
@@ -138,6 +160,7 @@ body.block .avatar { border-radius: 0; border: 2px solid #000; }
 .chat-off { text-align: center; padding: 4px 16px 12px; }
 body.block .bubble, body.block .chip, body.block .composer, body.block .chat-page .to-end { border: 2px solid #000; }
 body.block .msg.big .bubble { border: 0; }
+body.block .hearts, body.block .quote { border-radius: 0; }
 /* While the keyboard is open: exactly the part of the screen it leaves (js/party/ui.js, fitKeyboard) */
 body.keys .sheet:has(.chat-page) { top: calc(var(--vv-top) + 6px); bottom: auto; height: calc(var(--vv-h) - 6px); max-height: none; padding-bottom: 0; animation: none; }
 body.keys-low .chat-head, body.keys-low .quick-msgs, body.keys-low .sheet:has(.chat-page) .sheet-grip { display: none; }

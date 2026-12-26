@@ -23,7 +23,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     locations: new Map(),   // id -> { user_id, lat, lon, heading, speed, accuracy, t }
     party: null,            // { id, key, code, name, owner, role, settings, plan, rev, created }
     members: [],            // { id, username, color, icon, role, muted, trip, joined, status, heard, me }
-    messages: [],           // { id, u, name, kind, body, cid, t, pending, failed }
+    messages: [],           // { id, u, name, kind, body, cid, t, re, hearts, pending, failed }; re: the message it answers, in short
     unread: 0,
     typing: new Map(),      // id -> until when somebody counts as typing
     link: 'off',            // 'off' (no party), 'connecting', 'on', 'reconnecting'
@@ -170,7 +170,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       return;
     }
     const me = state.profile.id;
-    if (!old || old.id !== p.id) { state.typing.clear(); state.messages = []; synced = 0; state.unread = 0; heard.clear(); flags.clear(); outbox = outbox.filter((m) => m.party === p.id); readUpTo = load('read')?.[p.id] || 0; }
+    if (!old || old.id !== p.id) { state.typing.clear(); wishes.clear(); state.messages = []; synced = 0; state.unread = 0; heard.clear(); flags.clear(); outbox = outbox.filter((m) => m.party === p.id); readUpTo = load('read')?.[p.id] || 0; }
     const { members, ...party } = p;
     state.party = party;
     const before = new Map(state.members.map((m) => [m.id, m]));
@@ -192,7 +192,8 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       open(roomTopic(), { loc: onLoc, hi: onHi, bye: onBye, alert: onAlertMsg, typing: onTyping, read: onRead }, up, down);
       open(feedTopic(), {
         changed: ({ rev }) => { if (!state.party || rev > state.party.rev) partySoon(); },
-        chat: (m) => { if (state.link === 'on' && !behind) synced = Math.max(synced, m.id); addMessage(m); }, ended: () => partySoon(),
+        chat: (m) => { if (state.link === 'on' && !behind) synced = Math.max(synced, m.id); addMessage(m); },
+        heart: (h) => setHearts(h.id, h.hearts, h.u), ended: () => partySoon(),
       }, up, down);
     }
     snapshot();
@@ -215,10 +216,10 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     try {
       if (behind) await fetchParty();
       // From a little before the last one that came in live: an own message sent just now can have a higher number than one missed.
-      const seen = state.messages.filter((m) => m.id && m.id <= synced), list = await rpc('party_history', { p_after: seen[seen.length - 20]?.id || 0 });
+      const seen = state.messages.filter((m) => m.id && m.id <= synced), list = await rpc('party_history', { p_after: behind ? 0 : seen[seen.length - 20]?.id || 0 }); // after a break all of them: hearts on older ones count, too
       if (g !== gen || state.party?.id !== id) return;
       let more = false;
-      for (const m of list) { if (!state.messages.some((x) => x.cid === m.cid && x.id)) { addMessage(m, true); more = true; } synced = Math.max(synced, m.id); }
+      for (const m of list) { if (!state.messages.some((x) => x.cid === m.cid && x.id)) { addMessage(m, true); more = true; } else if (setHearts(m.id, m.hearts)) more = true; synced = Math.max(synced, m.id); }
       if (behind === was) behind = 0; // not when it broke again meanwhile
       checked = Date.now();
       if (more) emit();
@@ -325,7 +326,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     const changed = s !== lastStatus; lastStatus = s;
     return changed;
   }
-  function tick() { pump(); beat(); flush(); if (state.link === 'on' && (behind || Date.now() - checked > beatStill)) catchUp(); if (refreshStatus()) emit(); }
+  function tick() { pump(); beat(); flush(); if (wishes.size) sendHearts(); if (state.link === 'on' && (behind || Date.now() - checked > beatStill)) catchUp(); if (refreshStatus()) emit(); }
 
   // ---------- Chat ----------
   function addMessage(m, quiet) {
@@ -341,6 +342,35 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     snapshot();
     if (!quiet) { event('message', { message: m, mine }); emit(); }
   }
+  // Who likes a message. Yours shows at once and is sent when that is possible (wishes); the server's list settles the rest.
+  const wishes = new Map(); // message id -> what you want
+  function setHearts(id, list, by) {
+    const x = state.messages.find((m) => m.id === id);
+    if (!x || !Array.isArray(list)) return false;
+    const me = state.profile.id, was = x.hearts || [], next = wishes.has(id) ? [...list.filter((u) => u !== me), ...(wishes.get(id) ? [me] : [])] : list;
+    if (was.length === next.length && next.every((u) => was.includes(u))) return false;
+    x.hearts = next;
+    snapshot();
+    if (by) { if (by !== me && next.includes(by) && !was.includes(by)) event('heart', { message: x, by, mine: x.u === me }); emit(); }
+    return true;
+  }
+  let liking = false;
+  async function sendHearts() {
+    if (liking || !running || !wishes.size) return;
+    liking = true;
+    try {
+      for (const [id, on] of [...wishes]) {
+        const g = gen;
+        let list = null;
+        try { list = await rpc('party_heart', { p_id: id, p_on: on }); } catch (e) { if (e.code === 'network' || e.code === 'server') break; }
+        if (g !== gen) return;
+        if (wishes.get(id) !== on) continue; // changed again meanwhile
+        wishes.delete(id);
+        const me = state.profile.id;
+        setHearts(id, list || [...(state.messages.find((m) => m.id === id)?.hearts || []).filter((u) => u !== me), ...(on ? [] : [me])]); // turned away: as it was
+      }
+    } finally { liking = false; emit(); }
+  }
   let flushing = false;
   async function flush() {
     if (flushing || !running || !state.party || !outbox.length) return;
@@ -350,7 +380,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
         const m = outbox[0];
         if (m.party !== state.party.id) { outbox.shift(); continue; }
         try {
-          const done = await rpc('party_send', { p_kind: m.kind, p_body: m.body, p_cid: m.cid });
+          const done = await rpc('party_send', { p_kind: m.kind, p_body: m.body, p_cid: m.cid, p_re: m.re?.id || null });
           outbox.shift(); addMessage(done, true);
         } catch (e) {
           if (e.code === 'network' || e.code === 'server' || e.code === 'too_fast') break; // stays in the outbox, tried again
@@ -389,7 +419,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   function stop() {
     if (running) gen++;
     running = false;
-    clearInterval(tickTimer); clearTimeout(soonTimer); clearTimeout(partyTimer); clearTimeout(snapTimer); clearTimeout(readTimer);
+    clearInterval(tickTimer); clearTimeout(soonTimer); clearTimeout(partyTimer); clearTimeout(snapTimer); clearTimeout(readTimer); wishes.clear();
     soonTimer = partyTimer = null; again = false;
     closeAll();
     Object.assign(state, { user: null, profile: null, needsUsername: false, friends: [], incoming: [], outgoing: [], friendParties: [], party: null, members: [], messages: [], unread: 0, typing: new Map(), link: 'off' });
@@ -455,9 +485,10 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     settings: (p) => change('party_settings', { p }),
     plan: (op, data = null) => change('party_plan', { p_op: op, p_data: data }),
 
-    send(kind, body) { // shown at once; goes out now or when the connection is back
+    // Shown at once; goes out now or when the connection is back. re: the message it answers
+    send(kind, body, re = null) {
       if (!state.party || !body.trim()) return;
-      const m = { kind, body: body.trim().slice(0, 500), cid: uuid(), t: now(), party: state.party.id };
+      const m = { kind, body: body.trim().slice(0, 500), cid: uuid(), t: now(), party: state.party.id, re: re?.id ? { id: re.id, u: re.u, name: re.name, kind: re.kind, body: re.body.slice(0, 120) } : null };
       outbox.push(m); save('outbox', outbox);
       state.messages.push({ ...m, id: null, u: state.profile.id, name: state.profile.username, pending: true });
       typed = 0;
@@ -467,8 +498,14 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       const x = state.messages.find((m) => m.cid === cid && m.failed);
       if (!x) return;
       Object.assign(x, { failed: false, pending: true, t: now() });
-      outbox.push({ kind: x.kind, body: x.body, cid, t: x.t, party: state.party.id }); save('outbox', outbox);
+      outbox.push({ kind: x.kind, body: x.body, re: x.re || null, cid, t: x.t, party: state.party.id }); save('outbox', outbox);
       emit(); flush();
+    },
+    heart(id, on) {
+      const x = state.messages.find((m) => m.id === id);
+      if (!x) return;
+      const me = state.profile.id; wishes.set(id, on); setHearts(id, (x.hearts || []).filter((u) => u !== me));
+      emit(); sendHearts();
     },
     typing(on) { // tells the others now and then while you write
       if (on ? Date.now() - typed < TYPING - 2000 : !typed) return;

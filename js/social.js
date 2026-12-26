@@ -80,7 +80,7 @@ export const setProfile = does('setProfile'), addFriend = does('addFriend'), res
 export const createParty = does('createParty'), joinParty = does('joinParty'), joinFriendParty = does('joinFriendParty'), leaveParty = does('leaveParty'), endParty = does('endParty');
 export const member = does('member'), claimHost = does('claimHost'), settings = does('settings'), plan = does('plan'), setSharing = does('setSharing'), rpc = does('rpc');
 export const send = (...a) => core?.send(...a), markRead = () => core?.markRead(), setTrip = (t) => core?.setTrip(t);
-export const typing = (on) => core?.typing(on), retry = (cid) => core?.retry(cid);
+export const typing = (on) => core?.typing(on), retry = (cid) => core?.retry(cid), heart = (id, on) => core?.heart(id, on);
 export const listen = (topic, handlers, onUp) => core?.open(topic, handlers, onUp), unlisten = (topic) => core?.close(topic);
 // { type, lat, lon, dir }: warns the others in your party; does nothing outside of one
 export const sendAlert = (a) => !!core?.sendAlert(a);
