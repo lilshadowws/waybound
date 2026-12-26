@@ -46,7 +46,7 @@ await Promise.all([
     assert.equal(p.page.url(), HOME, 'no code left in the address');
     await p.page.locator('#sheet').isVisible().then((v) => v || p.page.locator('#btn-friends').click());
     await p.page.locator('form[data-form=username] input').fill('new_' + run); await p.page.locator('form[data-form=username] button').click();
-    await p.page.locator('#sheet', { hasText: /Join (Invited|this party)\?/ }).locator('[data-p=joininvite]').click();
+    await p.page.locator('#sheet', { hasText: 'Join Invited?' }).locator('[data-p=joininvite]').click();
     await p.until('in the party', '(s) => s.party?.name === "Invited"');
     await p.page.reload(); await p.until('still in after a reload', '(s) => s.party?.name === "Invited" && s.link === "on"');
     assert.deepEqual(p.seen.errors, []);

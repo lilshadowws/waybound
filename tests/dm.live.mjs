@@ -81,7 +81,7 @@ await Promise.all([
     ben.core.dmOlder(ana.id); ben.core.dmOlder(ana.id); await until('100', () => texts(ben, ana).length === 100); await ben.core.dmOlder(ana.id);
     assert.deepEqual(texts(ben, ana), Array.from({ length: 130 }, (_, i) => 'n' + i)); assert.equal(dm(ben, ana).more, false);
     ben.core.dmRead(ana.id); assert.equal(dm(ben, ana).unread, 0); await ben.core.refresh(); assert.equal(dm(ben, ana).unread, 0); await until('told', () => dm(ana, ben).seen === dm(ben, ana).last.id);
-    sql(`update public.dm_messages set t = now() - interval '13 months' where thread_id = ${th} and body <> 'n129'; select public.ping()`); assert.equal(sql(`select count(*) from public.dm_messages where thread_id = ${th}`), '1');
+    sql(`update public.dm_messages set t = now() - interval '13 months' where thread_id = ${th} and body <> 'n129'; update private.chores set at = '-infinity'; select public.ping()`); assert.equal(sql(`select count(*) from public.dm_messages where thread_id = ${th}`), '1');
   }),
 
   test('without a connection: everything waits, survives a restart, arrives once and in order', async (join, run) => {

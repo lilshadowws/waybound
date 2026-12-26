@@ -9,7 +9,8 @@ import { RemoteTrack, etaList, targetOf, viaPoints, packLine } from './live.js';
 
 const COLORS = ['#ef4444', '#f97316', '#eab308', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#78716c'];
 export const ICONS = { arrow: '', car: '🚗', sport: '🏎️', moto: '🏍️', bike: '🚲', truck: '🚚', van: '🚐', walk: '🚶', rocket: '🚀', dragon: '🐉', ghost: '👻', fox: '🦊', cat: '🐱', wolf: '🐺', robot: '🤖', crown: '👑' };
-// Quick messages travel as a code, so everybody reads them in their own language.
+// Quick messages travel as a code, so everybody reads them in their own language. The database only lets these through:
+// a new one also has to be added to private.is_quick in a migration.
 export const QUICK = {
   ok: ['👍', 'OK'], wait: ['✋', 'Wait for me'], coming: ['🏁', 'On my way'], fuel: ['⛽', 'I need fuel'], break: ['☕', "Let's take a break"], lost: ['🧭', 'I took a wrong turn'],
   slow: ['🐢', 'Slow down please'], jam: ['🚦', 'Traffic jam here'], follow: ['➡️', 'Follow me'], arrived: ['📍', 'I have arrived'], help: ['🆘', 'I need help'],
@@ -530,7 +531,7 @@ export function createPartyUI(app) {
       <h3>${tr('Icon')}</h3><div class="picks">${Object.entries(ICONS).map(([k, e]) => `<button class="pick ico${p.icon === k ? ' on' : ''}" data-p="icon:${k}" aria-label="${k}">${e || esc(p.username.slice(0, 2).toUpperCase())}</button>`).join('')}</div>
       <h3>${tr('Privacy')}</h3>
       ${row(tr('Share my location with friends'), st().shareFriends, 'sharefriends')}${row(tr('Share my location with the party'), st().shareParty, 'shareparty')}
-      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. Chat messages are deleted when the party ends, technical copies of them within three days. Private messages are shown only to you and that friend. They are not end-to-end encrypted, are kept for a year at most, and are deleted with the account of either of you. The others see when you write and what you have read.')}</p>
+      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within a day. Chat messages are deleted when the party ends, technical copies of them within a day. Private messages are shown only to you and that friend. They are not end-to-end encrypted, are kept for a year at most, and are deleted with the account of either of you. The others see when you write and what you have read.')}</p>
       <div class="row"><button class="btn" data-p="signout">${tr('Sign out')}</button><button class="btn danger" data-p="delete">${tr('Delete my account')}</button></div>`;
   }
 

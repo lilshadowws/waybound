@@ -41,6 +41,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22 }
       - run: tests/supabase/up.sh
+      - run: node tests/guard.live.mjs
       - run: node tests/party.edge.mjs
       - run: node tests/dm.live.mjs
       - run: node tests/party.live.mjs
