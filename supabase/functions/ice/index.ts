@@ -1,7 +1,8 @@
-// Gives signed-in people short-lived TURN credentials for the voice chat, so that it also works between two phones
-// on strict mobile networks. Uses Cloudflare's TURN service (1,000 GB a month free). Optional: without the two
-// secrets it answers with an empty list and the app uses public STUN servers.
-//   supabase secrets set TURN_KEY_ID=... TURN_KEY_TOKEN=...
+// Gives signed-in people the TURN relay for the voice chat, so that it also works between two phones
+// on strict mobile networks. Optional: without secrets it answers with an empty list and the app uses public STUN
+// servers. Either of these works:
+//   supabase secrets set TURN_USERNAME=... TURN_PASSWORD=...    a fixed login, from ExpressTURN unless TURN_HOST says otherwise
+//   supabase secrets set TURN_KEY_ID=... TURN_KEY_TOKEN=...     Cloudflare, which makes new short-lived logins
 //   supabase functions deploy ice
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -22,7 +23,12 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
   const id = Deno.env.get('TURN_KEY_ID'), token = Deno.env.get('TURN_KEY_TOKEN');
-  if (!id || !token) return json({ iceServers: [] });
+  if (!id || !token) {
+    const username = Deno.env.get('TURN_USERNAME')?.trim(), credential = Deno.env.get('TURN_PASSWORD')?.trim();
+    const host = Deno.env.get('TURN_HOST')?.trim() || 'relay1.expressturn.com:3478';
+    if (!username || !credential) return json({ iceServers: [] });
+    return json({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: [`turn:${host}?transport=udp`, `turn:${host}?transport=tcp`], username, credential }] });
+  }
   const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${id}/credentials/generate-ice-servers`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 4 * 3600 }),
   });
