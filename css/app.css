@@ -292,6 +292,10 @@ body.block .btn { border: 2px solid #000; box-shadow: var(--shadow); }
 .seg { display: inline-flex; background: var(--bg-2); border-radius: var(--radius-btn); padding: 3px; gap: 2px; }
 .seg button { border: 0; background: transparent; padding: 0 14px; min-height: 38px; border-radius: var(--radius-btn); cursor: pointer; font-weight: 600; font-size: 15px; }
 .seg button.on { background: var(--bg); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
+/* A native picker (16px text, or an iPhone zooms in on it) */
+.lang-select { flex: 0 1 auto; min-width: 0; max-width: 62%; min-height: 44px; padding: 0 34px 0 14px; border: 1px solid var(--line); border-radius: var(--radius-btn); color: var(--fg); font: 600 16px var(--font); text-overflow: ellipsis; cursor: pointer; appearance: none; -webkit-appearance: none;
+  background: var(--bg-2) linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 19px center / 6px 6px no-repeat; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-position: right 19px center, right 13px center; background-size: 6px 6px; }
+.lang-select option { color: #111; background: #fff; }
 /* iOS-style switch, in the accent colour of the active look */
 .switch { position: relative; flex: none; width: 51px; height: 31px; padding: 0; border: 0; border-radius: 16px; cursor: pointer; background: rgba(128, 128, 128, 0.42); transition: background 0.2s ease; }
 .switch::after { content: ''; position: absolute; inset: -8px; } /* a bigger place to tap */
