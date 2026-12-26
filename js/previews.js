@@ -61,11 +61,9 @@ function scene(g, look, theme) {
   // park (top left) and water (bottom right)
   g.fillStyle = p.park; g.beginPath(); g.moveTo(0, 0); g.lineTo(40, 0); g.lineTo(34, 16); g.lineTo(0, 22); g.fill();
   g.fillStyle = p.water; g.beginPath(); g.moveTo(66, H); g.lineTo(70, 46); g.lineTo(W, 44); g.lineTo(W, H); g.fill();
-  if (look === 'lego') { // studs on the ground
-    for (let y = 3; y < H; y += 8) for (let x = 3; x < W; x += 8) {
-      g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.arc(x + 0.5, y + 0.6, 2.7, 0, 7); g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.22)'; g.beginPath(); g.arc(x - 0.5, y - 0.5, 2.1, 0, 7); g.fill();
-    }
+  if (look === 'lego') { // the joints of the floor tiles
+    g.fillStyle = 'rgba(0,0,0,0.13)';
+    for (let y = 0, row = 0; y < H; y += 8, row++) { g.fillRect(0, y, W, 0.6); for (let x = row % 2 ? 0 : 8; x < W; x += 16) g.fillRect(x, y, 0.6, 8); }
   }
   roads(g, p, look);
 

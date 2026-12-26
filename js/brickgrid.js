@@ -1,5 +1,5 @@
 // The size of Brick Town: one stud every 8 "tile units" (1/1024 of a z14 map tile, about
-// 1.6 m at 48 degrees north). The baseplates on the ground (smoothart.js), the bricks of
+// 1.6 m at 48 degrees north). The floor tiles (smoothart.js), the bricks of
 // the walls and the roofs (brickroof.js) all use it, so every stud is the same size.
 const WORLD = 2 ** 27; // z14 tile units around the world (16384 tiles of 8192)
 const PITCH = 8; // tile units per stud
