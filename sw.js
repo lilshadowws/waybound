@@ -1,5 +1,5 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v106';
+const VERSION = 'wb-v107';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'css/nav.css', 'manifest.webmanifest',
   'js/app.js', 'js/i18n.js', 'js/icons.js', 'js/saved.js', 'js/sheetdrag.js', 'js/stills.js', 'js/lang/de.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/poi.js', 'js/poicats.js', 'js/routing.js', 'js/social.js', 'js/party/core.js', 'js/party/dm.js', 'js/party/live.js', 'js/party/chat.js', 'js/party/ui.js', 'vendor/supabase/supabase.js', 'css/party.css', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/mapfonts.js', 'js/facades.js', 'js/groundart.js', 'js/roadart.js', 'js/roads.js', 'js/voxelart.js', 'js/mesh.js', 'js/roofs.js', 'js/brickroof.js', 'js/props.js', 'js/worldmats.js', 'js/scenery.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/kart.js', 'js/minecart.js', 'js/model.js', 'js/raster.js', 'js/cursorcolors.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/limitsources.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/names.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/nav/gps.js', 'js/nav/match.js', 'js/nav/guide.js', 'js/nav/trip.js', 'js/nav/power.js', 'js/nav/alerts.js', 'js/systemvoice.js', 'js/audiomix.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js', 'js/rally/geometry.js', 'js/rally/analyze.js', 'js/rally/phrases.js', 'js/rally/caller.js', 'js/rally/elevation.js', 'js/rally/roadahead.js', 'js/rally/routes.js', 'js/rally/builder.js', 'js/rally/session.js',
@@ -75,7 +75,8 @@ async function appNet(e, stop) {
   let kept = null;
   try {
     const res = await fetch(e.request, { signal: stop.signal });
-    if (res.ok) { const copy = res.clone(); kept = caches.open(VERSION).then((c) => c.put(e.request, copy)).catch(() => {}); }
+    // Without what stands behind the ? in the address: a sign-in or invitation code there is nobody's business later on.
+    if (res.ok) { const copy = res.clone(), at = e.request.url.split(/[?#]/)[0]; kept = caches.open(VERSION).then((c) => c.put(at, copy)).catch(() => {}); }
     return res;
   } finally {
     job.silent = false; clearTimeout(end);

@@ -1,0 +1,10 @@
+# The workflows name every action by its commit. Once a month a pull request brings the newer ones, all in one.
+# (vendor/ is looked after by .github/workflows/outside.yml.)
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: test
+    schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ['*'] }

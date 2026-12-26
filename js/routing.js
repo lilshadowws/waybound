@@ -49,6 +49,8 @@ async function osrm(mode, from, to, signal, { heading = null } = {}) {
   }));
 }
 
+const hex = (c) => (/^[0-9a-f]{6}$/i.test(c) ? `#${c}` : null); // a line's colour goes into the page's styles, so nothing else gets through
+
 function transitLegLabel(leg) {
   if (leg.mode === 'WALK') return tr('Walk');
   if (leg.mode === 'BIKE') return tr('Bike');
@@ -87,8 +89,8 @@ async function transit(from, to, signal) {
       end: new Date(l.endTime),
       duration: l.duration,
       distance: l.distance || 0,
-      color: l.routeColor ? `#${l.routeColor}` : null,
-      textColor: l.routeTextColor ? `#${l.routeTextColor}` : null,
+      color: hex(l.routeColor),
+      textColor: hex(l.routeTextColor),
       geometry: l.legGeometry ? decodePolyline(l.legGeometry.points, l.legGeometry.precision ?? 7) : [],
     }));
     const geometry = legs.flatMap((l) => l.geometry);
@@ -99,7 +101,7 @@ async function transit(from, to, signal) {
       distance: legs.reduce((s, l) => s + l.distance, 0),
       start: new Date(it.startTime),
       end: new Date(it.endTime),
-      transfers: it.transfers,
+      transfers: Number(it.transfers) || 0,
       geometry,
       legs,
       steps: [],

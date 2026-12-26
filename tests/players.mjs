@@ -13,9 +13,9 @@ export const memory = () => { const m = new Map(); return { getItem: (k) => m.ge
 
 // net: { down, lag, jitter, loss }. Lag and jitter in ms on every request and message; loss: share of requests that
 // fail after a while and of live messages that never arrive.
-export async function player(run, name, { net = {}, storage = memory(), session = null } = {}) {
+export async function player(run, name, { net = {}, storage = memory(), session = null, still = 1500 } = {}) { // still: how often a parked phone says where it is
   net = Object.assign({ down: false, lag: 0, jitter: 0, loss: 0 }, net);
-  const wait = () => sleep(net.lag + Math.random() * net.jitter), sockets = new Set();
+  const wait = () => sleep(net.lag + Math.random() * net.jitter), sockets = new Set(), calls = []; // calls: the functions asked for
   class Socket extends WebSocket {
     constructor(...a) { super(...a); sockets.add(this); this.tail = Promise.resolve(); if (net.down) this.close(); }
     send(d) { this.tail = this.tail.then(wait).then(() => { if (!net.down && this.readyState === 1) super.send(d); }); } // TCP keeps the order
@@ -25,6 +25,7 @@ export async function player(run, name, { net = {}, storage = memory(), session 
     auth: { persistSession: false, autoRefreshToken: false }, realtime: { transport: Socket },
     global: { fetch: async (...a) => {
       if (net.down) throw new TypeError('fetch failed');
+      calls.push(String(a[0].url || a[0]).split('/').pop());
       await wait();
       const lost = Math.random() < net.loss;
       if (lost && Math.random() < 0.5) throw new TypeError('fetch failed'); // never got there
@@ -36,14 +37,14 @@ export async function player(run, name, { net = {}, storage = memory(), session 
   const keep = { ...net }; Object.assign(net, { down: false, loss: 0, lag: 0, jitter: 0 }); // signing in is not what is tested
   if (session) await sb.auth.setSession(session); else assert.ifError((await sb.auth.signUp({ email: `${name}-${run}@example.com`, password: 'secret-' + run })).error);
   const { data } = await sb.auth.getSession();
-  const core = createCore({ sb, storage, tickMs: 300, beatMoving: 1000, beatStill: 1500, retryMs: 300 });
+  const core = createCore({ sb, storage, tickMs: 300, beatMoving: 1000, beatStill: still, retryMs: 300 });
   const events = []; core.onEvent((e) => events.push(e));
   net.down = keep.down;
   core.start(data.session.user);
   await until(name + ' ready', () => core.state.ready);
   if (!session) await core.setProfile({ username: `${name}_${run}` });
   Object.assign(net, keep);
-  const p = { name, sb, core, st: core.state, net, events, storage, session: data.session, id: data.session.user.id,
+  const p = { name, sb, core, st: core.state, net, calls, events, storage, session: data.session, id: data.session.user.id,
     cut() { net.down = true; for (const s of sockets) s.close(); sockets.clear(); }, back() { net.down = false; core.wake(); },
     pos: (lat, lon, s = 10) => core.position({ lat, lon, s, h: 90, a: 5, t: core.now() }) };
   return p;

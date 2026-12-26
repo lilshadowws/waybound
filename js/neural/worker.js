@@ -5,8 +5,9 @@
 
 const BASE = new URL('../../', self.location.href).href; // the app's root
 importScripts(BASE + 'vendor/ort/ort.wasm.min.js', BASE + 'vendor/piper/piper_phonemize.js');
-let lib = null; // the phoneme rules, a module shared with the tests
+let lib = null, list = null; // the phoneme rules and the list of voices, modules shared with the app and the tests
 const phonemeLib = () => (lib || (lib = import(BASE + 'js/neural/phonemes.js')));
+const catalog = () => (list || (list = import(BASE + 'js/neural/catalog.js')));
 
 ort.env.wasm.numThreads = 1; // a static site cannot be cross-origin isolated, so no threads
 ort.env.wasm.simd = true;
@@ -51,32 +52,42 @@ async function cachedResponse(url) {
   return cache.match(url);
 }
 
+// One file of a voice, from the first address that has it. Only the very file the list names is taken.
+async function exact({ urls, sha256 }, read) {
+  let res;
+  for (const url of urls) { res = await fetch(url); if (res.ok && res.body) break; }
+  if (!res.ok || !res.body) throw new Error('voice: HTTP ' + res.status);
+  const bytes = await read(res);
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  if (Array.from(sum, (b) => b.toString(16).padStart(2, '0')).join('') !== sha256) throw new Error('voice: not the file it should be');
+  return bytes;
+}
+
 async function download(voice) {
   const cache = await caches.open(CACHE);
   const have = await cache.match(voice.modelUrl);
   const haveCfg = await cache.match(voice.configUrl);
   if (have && haveCfg) return;
-  const cfgRes = await fetch(voice.configUrl);
-  if (!cfgRes.ok) throw new Error('voice settings: HTTP ' + cfgRes.status);
-  const cfgText = await cfgRes.text();
-  JSON.parse(cfgText); // must be valid
-  const res = await fetch(voice.modelUrl);
-  if (!res.ok || !res.body) throw new Error('voice: HTTP ' + res.status);
-  const total = Number(res.headers.get('content-length')) || voice.size || 0;
-  const reader = res.body.getReader();
-  const chunks = [];
-  let loaded = 0, last = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value); loaded += value.length;
-    const t = Date.now();
-    if (t - last > 150) { last = t; post({ ev: 'progress', voice: voice.id, loaded, total }); }
-  }
-  if (voice.size && Math.abs(loaded - voice.size) > 2048) throw new Error(`download incomplete (${loaded} of ${voice.size} bytes)`);
-  post({ ev: 'progress', voice: voice.id, loaded, total: loaded });
-  await cache.put(voice.configUrl, new Response(cfgText, { headers: { 'content-type': 'application/json' } }));
-  await cache.put(voice.modelUrl, new Response(new Blob(chunks), { headers: { 'content-type': 'application/octet-stream' } }));
+  const { byId, filesOf } = await catalog();
+  const { size } = byId(voice.id), { model, config } = filesOf(byId(voice.id));
+  const cfg = await exact(config, (res) => res.arrayBuffer());
+  const bytes = await exact(model, async (res) => {
+    const all = new Uint8Array(size), reader = res.body.getReader();
+    let loaded = 0, last = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (loaded + value.length > size) { reader.cancel().catch(() => {}); throw new Error('voice: more than it should be'); }
+      all.set(value, loaded); loaded += value.length;
+      const t = Date.now();
+      if (t - last > 150) { last = t; post({ ev: 'progress', voice: voice.id, loaded, total: size }); }
+    }
+    if (loaded < size) throw new Error(`download incomplete (${loaded} of ${size} bytes)`);
+    return all;
+  });
+  post({ ev: 'progress', voice: voice.id, loaded: size, total: size });
+  await cache.put(voice.configUrl, new Response(cfg, { headers: { 'content-type': 'application/json' } }));
+  await cache.put(voice.modelUrl, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
 }
 
 // ---- loaded voice -------------------------------------------------------------

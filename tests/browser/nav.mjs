@@ -1,21 +1,8 @@
 // Drives the real app in Chromium on a phone-sized screen with a made-up GPS and router:
 //   node tests/browser/nav.mjs            (needs Playwright)
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
 import assert from 'node:assert/strict';
-const require = createRequire(import.meta.url);
-let pw; try { pw = require('playwright'); } catch { pw = require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
-const root = path.resolve(import.meta.dirname, '../..');
-const TYPE = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/json', wasm: 'application/wasm' };
-const server = http.createServer((q, s) => {
-  const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
-  if (!f.startsWith(root) || !fs.existsSync(f)) { s.writeHead(404); s.end(); return; }
-  s.writeHead(200, { 'content-type': TYPE[f.split('.').pop()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
-}).listen(0);
-const URL0 = `http://localhost:${server.address().port}/`;
+import { serve, listen, playwright } from './server.mjs';
+const pw = playwright(), { server, home: URL0 } = await serve();
 const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180);
 const at = (e, n = 0) => [O[0] + e / KX, O[1] + n / 110540];
 
@@ -32,7 +19,7 @@ async function scene(name, fn, setup = {}) {
   const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], deviceScaleFactor: 1, serviceWorkers: 'block', ...setup.context });
   const page = await ctx.newPage(); const errors = [], calls = [];
   const net = { up: true };
-  page.on('pageerror', (e) => errors.push(e.message));
+  listen(page, errors);
   await page.route(/^https:/, (r) => {
     const u = r.request().url();
     if (/routed-car/.test(u)) { calls.push(u); if (!net.up) return r.abort(); return r.fulfill({ json: calls.length > 1 && /bearings/.test(u) ? detour : main, headers: { 'access-control-allow-origin': '*' } }); }
