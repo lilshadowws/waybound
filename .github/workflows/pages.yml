@@ -44,7 +44,7 @@ jobs:
       rebuild: ${{ steps.need.outputs.rebuild }}
       key: ${{ steps.key.outputs.key }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
 
       - name: Cache key
@@ -53,7 +53,7 @@ jobs:
 
       - name: Look for a speed index
         id: cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: speed-index
           key: ${{ steps.key.outputs.key }}
@@ -94,12 +94,12 @@ jobs:
       contents: read
       pages: read # configure-pages looks whether the site is set up
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
 
       - name: Restore the speed index
         if: needs.plan.outputs.rebuild != 'true'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: speed-index
           key: ${{ needs.plan.outputs.key }}
@@ -110,7 +110,7 @@ jobs:
       - name: Fetch the official speed limits
         if: needs.plan.outputs.rebuild == 'true'
         continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: limits-*
           path: official
@@ -152,7 +152,7 @@ jobs:
 
       - name: Save the speed index
         if: steps.build.outcome == 'success'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: speed-index
           key: ${{ needs.plan.outputs.key }}-${{ github.run_id }}
@@ -166,8 +166,8 @@ jobs:
           if [ -d speed-index ] && [ "$(du -sm speed-index | cut -f1)" -gt 900 ]; then echo "::error::The speed index is too large for GitHub Pages; left out."; rm -rf speed-index; fi
           if [ -d speed-index ]; then cp -r speed-index _site/speed-index; else echo "::warning::No speed index; the app works without it."; fi
 
-      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
-      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
 
@@ -183,4 +183,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
