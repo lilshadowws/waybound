@@ -1,0 +1,28 @@
+{
+  "name": "waybound-vendor",
+  "description": "The outside code that is bundled in vendor/, in the exact versions. See build.mjs.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node build.mjs",
+    "write": "node build.mjs --write"
+  },
+  "dependencies": {
+    "@diffusionstudio/piper-wasm": "1.0.0",
+    "@fontsource/barlow-condensed": "6.0.0",
+    "@fontsource/cinzel": "6.0.0",
+    "@fontsource/exo-2": "6.0.0",
+    "@fontsource/fredoka": "6.0.0",
+    "@fontsource/nunito": "6.0.0",
+    "@fontsource/oxanium": "6.0.0",
+    "@fontsource/rye": "6.0.0",
+    "@fontsource/vollkorn": "6.0.0",
+    "@supabase/supabase-js": "2.121.0",
+    "earcut": "3.3.0",
+    "maplibre-gl": "5.24.2",
+    "onnxruntime-web": "1.18.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
