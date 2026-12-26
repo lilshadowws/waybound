@@ -49,7 +49,12 @@ async function worker(browser) {
         if (!png) throw new Error(`${p.id}: the map never finished loading`);
         // Trees, lamps and roof details come a moment after the rest.
         await page.waitForTimeout(3000);
-        for (let i = 0; i < 40 && await page.evaluate(() => !!window.wbScenery?.stats().busy); i++) await page.waitForTimeout(500);
+        // Done when nothing has been added for two seconds; roofs can still start after a first quiet moment.
+        for (let i = 0, quiet = 0, was = ''; i < 60 && quiet < 4; i++) {
+          const now = await page.evaluate(() => { const s = window.wbScenery?.stats(); return s ? (s.busy ? '' : `${s.near}|${s.tris}|${s.props}`) : 'none'; });
+          quiet = now && now === was ? quiet + 1 : 0; was = now;
+          await page.waitForTimeout(500);
+        }
         png = await page.screenshot();
         const bytes = await page.evaluate(async ([b64, w, h]) => {
           const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob(), { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
