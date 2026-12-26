@@ -361,11 +361,11 @@ export function createPartyUI(app) {
   }
   function chatText(m) { const q = m.kind === 'quick' && QUICK[m.body]; return q ? `${q[0]} ${tr(q[1])}` : m.kind === 'event' ? tr(EVENTS[m.body] || m.body, { name: m.name }) : m.body; }
   // ---------- The chat page (its HTML is made in chat.js) ----------
-  const chat = { draft: '', open: null, newFrom: null, up: false, fresh: new Set(), toast: '' };
+  const chat = { draft: '', open: null, newFrom: null, up: false, fresh: new Set(), toast: '', re: null };
   function chatHtml() {
     const s = st();
     if (!s.party) return pages.home();
-    return chatPage({ state: s, me: me(), face, textOf: chatText, personOf: social.profileOf, quick: Object.entries(QUICK).map(([k, [e, t]]) => [k, e, tr(t)]), newFrom: chat.newFrom, open: chat.open, below: chat.up, fresh: chat.fresh, now: social.now(), online: navigator.onLine !== false });
+    return chatPage({ state: s, me: me(), face, textOf: chatText, personOf: social.profileOf, quick: Object.entries(QUICK).map(([k, [e, t]]) => [k, e, tr(t)]), newFrom: chat.newFrom, open: chat.open, below: chat.up, fresh: chat.fresh, now: social.now(), online: navigator.onLine !== false, re: chat.re });
   }
   const chatOpen = () => S.panel === 'friends' && current() === 'chat' && !!st().party;
   const chatList = () => document.querySelector('.chat');
@@ -387,11 +387,12 @@ export function createPartyUI(app) {
   function sendText() {
     const t = chatInput(), text = t?.value.trim();
     if (!text) return;
-    social.send('text', text);
+    social.send('text', text, chat.re);
     chat.draft = t.value = ''; grow(t);
     afterSend();
   }
-  function afterSend() { chat.newFrom = null; chat.up = false; const m = st().messages[st().messages.length - 1]; if (m) chat.fresh.add(keyOf(m)); refreshPanel(); toEnd(); }
+  const byId = (id) => st().messages.find((m) => m.id === Number(id));
+  function afterSend() { chat.newFrom = chat.re = null; chat.up = false; const m = st().messages[st().messages.length - 1]; if (m) chat.fresh.add(keyOf(m)); refreshPanel(); toEnd(); }
   $('sheet-body').addEventListener('input', (e) => { if (e.target !== chatInput()) return; const low = !chat.up; chat.draft = e.target.value; grow(e.target); if (low) toEnd(); social.typing(!!chat.draft.trim()); });
   $('sheet-body').addEventListener('keydown', (e) => { if (e.target === chatInput() && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendText(); } });
   // The keyboard stays open while you send one message after the other.
@@ -402,6 +403,47 @@ export function createPartyUI(app) {
     const up = c.scrollHeight - c.scrollTop - c.clientHeight > 80;
     if (up !== chat.up) { chat.up = up; readNow(); refreshPanel(); }
   }, { capture: true, passive: true });
+  // One tap on a message: its time, like, reply. Two quick ones: like it.
+  let tapped = { k: null, timer: 0 };
+  function tapMessage(k) {
+    clearTimeout(tapped.timer);
+    const m = st().messages.find((x) => keyOf(x) === k);
+    if (tapped.k === k && m?.id) { tapped.k = null; social.heart(m.id, !m.hearts?.includes(me())); refreshPanel(); return; }
+    tapped = { k, timer: setTimeout(() => { tapped.k = null; chat.open = chat.open === k ? null : k; refreshPanel(); if (chat.open) document.querySelector('.chat .state.open')?.scrollIntoView({ block: 'nearest' }); }, 260) };
+  }
+  function answer(m) {
+    if (!m?.id) return;
+    chat.re = { id: m.id, u: m.u, name: m.name, kind: m.kind, body: m.body }; chat.open = null;
+    refreshPanel(); chatInput()?.focus();
+  }
+  function findMessage(id) { // the message a quote is about
+    const i = document.querySelector(`.chat [data-id="${Number(id)}"]`);
+    if (!i) { toast(tr('That message is too old to show')); return; }
+    i.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    i.animate?.([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 900 });
+  }
+  // Swiping a message towards the middle answers it.
+  let swipe = null;
+  $('sheet-body').addEventListener('pointerdown', (e) => {
+    const li = e.pointerType !== 'mouse' && e.target.closest?.('.chat .msg[data-id]');
+    swipe = li ? { li, id: e.pointerId, x: e.clientX, y: e.clientY, dir: li.classList.contains('mine') ? -1 : 1, dx: 0 } : null;
+  });
+  $('sheet-body').addEventListener('pointermove', (e) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const dx = (e.clientX - swipe.x) * swipe.dir;
+    if (!swipe.on) { if (Math.abs(e.clientY - swipe.y) > 12) { swipe = null; return; } if (dx < 10) return; swipe.on = true; }
+    swipe.dx = Math.max(0, Math.min(72, dx));
+    swipe.li.style.transform = `translateX(${swipe.dx * swipe.dir}px)`;
+    swipe.li.classList.toggle('answer', swipe.dx > 52);
+  });
+  for (const ev of ['pointerup', 'pointercancel']) $('sheet-body').addEventListener(ev, (e) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const { li, dx, on } = swipe;
+    swipe = null;
+    if (!on) return;
+    li.style.transform = ''; li.classList.remove('answer');
+    if (ev === 'pointerup' && dx > 52) answer(byId(li.dataset.id));
+  });
   // The keyboard covers the page instead of making it smaller. The chat takes the part that is left, so that the field
   // stands right above the keyboard and the messages above it.
   const vv = window.visualViewport;
@@ -477,7 +519,7 @@ export function createPartyUI(app) {
   function openFriends(v, a = null) {
     if (v) { view = v; arg = a; message = ''; }
     const page = current();
-    if (page === 'chat') { Object.assign(chat, { up: false, open: null }); chat.fresh.clear(); markNew(); }
+    if (page === 'chat') { Object.assign(chat, { up: false, open: null, re: st().messages.some((m) => m.id === chat.re?.id) ? chat.re : null }); chat.fresh.clear(); markNew(); }
     const html = pages[page]();
     shown = html;
     app.openSheet('friends', html, page === 'chat');
@@ -522,8 +564,9 @@ export function createPartyUI(app) {
     meetdone: () => social.plan('meet_clear'), stopdel: (id) => social.plan('stop_remove', { id }),
     stopup: (id) => { const ids = st().party.plan.stops.map((x) => x.id), i = ids.indexOf(id); if (i > 0) [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; return social.plan('stops_order', { ids }); },
     use: async (op) => { await social.plan(op, arg); toast(tr({ dest: 'Party destination updated', stop_add: 'Stop added', meet: 'Everybody gets the meeting point' }[op])); openFriends('home'); },
-    quick: (k) => { social.send('quick', k); afterSend(); },
-    when: (k) => { chat.open = chat.open === k ? null : k; refreshPanel(); }, retry: (k) => social.retry(k), toend: () => { chat.up = false; refreshPanel(); },
+    quick: (k) => { social.send('quick', k, chat.re); afterSend(); },
+    when: tapMessage, like: (id) => { const m = byId(id); if (m) social.heart(m.id, !m.hearts?.includes(me())); chat.open = null; refreshPanel(); },
+    answer: (id) => answer(byId(id)), unanswer: () => { chat.re = null; refreshPanel(); }, find: findMessage, retry: (k) => social.retry(k), toend: () => { chat.up = false; refreshPanel(); },
     shareparty: () => social.setSharing({ party: !st().shareParty }), sharefriends: () => social.setSharing({ friends: !st().shareFriends }),
     readchat: () => { store.set('readChat', !store.get('readChat', true)); refreshPanel(); }, partylook: () => { store.set('partyLook', !store.get('partyLook', true)); syncLook(); refreshPanel(); },
     set: (k) => { const c = st().party.settings;
@@ -601,6 +644,8 @@ export function createPartyUI(app) {
       chat.toast = `${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`;
       toast(chat.toast, { label: tr('Reply'), run: () => openFriends('chat') }, 3500);
       if ((S.nav || S.drive) && store.get('readChat', true)) app.speakText(tr('{name} says: {text}', { name: m.name, text: m.kind === 'quick' ? tr(QUICK[m.body]?.[1] || m.body) : text.slice(0, 200) }), 'chat:' + (m.id || m.cid));
+    } else if (e.type === 'heart') {
+      if (e.mine && !(chatOpen() && !document.hidden)) { const t = chatText(e.message); toast(tr('{name} likes "{text}"', { name: social.profileOf(e.by)?.username || '?', text: t.length > 40 ? t.slice(0, 38) + '…' : t }), { label: tr('Chat'), run: () => openFriends('chat') }, 2500); }
     } else if (e.type === 'party') {
       const was = e.before.plan, is = e.party.plan, a = targetOf(was), b = targetOf(is);
       if (b && b.id !== a?.id && b.by !== me()) toast(tr(is.meet && b === is.meet ? 'Meeting point: {place}' : 'Party destination: {place}', { place: b.name || tr('new place') }), { label: tr('Route'), run: () => routeToParty() }, 4000);

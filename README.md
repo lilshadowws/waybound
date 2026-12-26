@@ -159,7 +159,7 @@ Everybody uses the same Supabase project; nobody has to set anything up on their
 | Arrival times | Every phone calculates its own (from its navigation, or by asking the router now and then) and shares it. The bar and the party panel sort by arrival. |
 | Plan | One destination, stops in order, a meeting point that comes first until somebody taps Done, and one shared route to follow on the same roads. Changes are applied one after the other in the database, so two people can edit at once. |
 | Host | Remove players, co-hosts, hand over, lock, new code, who may plan and invite, chat on or off, one map style for all. When the host has been offline for 2 minutes anybody can take over; when the host leaves, the longest-standing co-host or member becomes host. |
-| Chat | Laid out like direct messages: your messages on the right, blocks per person, times between blocks (tap a message for its time), who is typing, who has seen the last one. Quick messages travel as a code, so everybody reads them in their own language. While you drive, messages can be read aloud. Typing and read marks go from phone to phone and are not stored. |
+| Chat | Laid out like direct messages: your messages on the right, blocks per person, times between blocks (tap a message for its time), hearts (tap a message, or two quick taps) and answers to one message (tap or swipe it), who is typing, who has seen the last one. Quick messages travel as a code, so everybody reads them in their own language. While you drive, messages can be read aloud. Typing and read marks go from phone to phone and are not stored. |
 | Bad connection | The party stays on screen, messages wait and are sent once, and everything missed is fetched on return. A refresh or crash brings you back into the party. |
 
 **Privacy** (enforced by the database, not just the app): the app cannot read any table. Everything goes through functions that check who is asking (`supabase/migrations/`). Your position is visible only to accepted friends and the people in your party, and only while sharing is on. Positions travel over channels with secret names that change whenever somebody leaves, is removed or stops being a friend. Turning sharing off deletes your last position. Settings has "Delete my account", which removes everything stored.
@@ -169,7 +169,7 @@ Everybody uses the same Supabase project; nobody has to set anything up on their
 The project `waybound` (Frankfurt, free plan) exists and is entered in `js/config.js`. These are the steps to do it again:
 
 1. Create a project at [supabase.com](https://supabase.com/dashboard) (free plan, region near you).
-2. Run `supabase/migrations/20261225180000_waybound.sql` in the **SQL editor**.
+2. Run the files in `supabase/migrations/`, oldest first, in the **SQL editor**.
 3. **Realtime → Settings**: switch off **Allow public access**.
 4. **Authentication → URL Configuration**: site URL `https://lilshadowws.github.io/waybound/`, and the same address with `**` at the end as a redirect URL.
 5. **Google sign-in**: in the [Google Cloud console](https://console.cloud.google.com/auth/clients) create an OAuth client of type *Web application* with the redirect URL `https://<project>.supabase.co/auth/v1/callback`, then enter its ID and secret under **Authentication → Sign In / Providers → Google**.
