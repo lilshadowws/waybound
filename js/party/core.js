@@ -380,7 +380,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
         const m = outbox[0];
         if (m.party !== state.party.id) { outbox.shift(); continue; }
         try {
-          const done = await rpc('party_send', { p_kind: m.kind, p_body: m.body, p_cid: m.cid, p_re: m.re?.id || null });
+          const done = await rpc('party_send', { p_kind: m.kind, p_body: m.body, p_cid: m.cid, ...(m.re && { p_re: m.re.id }) });
           outbox.shift(); addMessage(done, true);
         } catch (e) {
           if (e.code === 'network' || e.code === 'server' || e.code === 'too_fast') break; // stays in the outbox, tried again
