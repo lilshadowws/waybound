@@ -169,7 +169,7 @@ Everybody uses the same Supabase project; nobody has to set anything up on their
 The project `waybound` (Frankfurt, free plan) exists and is entered in `js/config.js`. These are the steps to do it again:
 
 1. Create a project at [supabase.com](https://supabase.com/dashboard) (free plan, region near you).
-2. Run `supabase/migrations/20261225180000_waybound.sql` in the **SQL editor**.
+2. Run the files in `supabase/migrations/`, oldest first, in the **SQL editor**.
 3. **Realtime → Settings**: switch off **Allow public access**.
 4. **Authentication → URL Configuration**: site URL `https://lilshadowws.github.io/waybound/`, and the same address with `**` at the end as a redirect URL.
 5. **Google sign-in**: in the [Google Cloud console](https://console.cloud.google.com/auth/clients) create an OAuth client of type *Web application* with the redirect URL `https://<project>.supabase.co/auth/v1/callback`, then enter its ID and secret under **Authentication → Sign In / Providers → Google**.
