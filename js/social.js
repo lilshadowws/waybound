@@ -14,7 +14,15 @@ export let state = blank;
 export const configured = () => Boolean(cfg.url && cfg.key);
 const AUTH_KEY = 'wb.auth';
 const signedInBefore = () => { try { return !!localStorage.getItem(AUTH_KEY); } catch { return false; } };
-const cameBack = () => /[?&#](code|error_description|access_token)=/.test(location.search + location.hash);
+const cameBack = () => /[?&#](code|error|error_code|error_description|access_token)=/.test(location.search + location.hash);
+
+// Signing in did not work: the address says why. Only the code counts, the sentence that comes with it is not shown:
+// anybody can make a link with a sentence of their own.
+function refused() {
+  const q = [location.search, location.hash.slice(1)].map((x) => new URLSearchParams(x)), get = (k) => q[0].get(k) || q[1].get(k), code = get('error_code') || get('error');
+  if (!code && !get('error_description')) return '';
+  return TEXT[['access_denied', 'otp_expired'].includes(code) ? code : 'no_sign_in'];
+}
 
 // The library (60 kB) is only loaded for people who are signed in or about to.
 function open() {
@@ -41,8 +49,8 @@ export async function init() {
   addEventListener('online', () => core?.wake());
   addEventListener('pageshow', (e) => { if (e.persisted) core?.wake(); });
   if (!signedInBefore() && !cameBack()) { blank.ready = true; ping(); return true; }
-  const err = new URLSearchParams(location.search).get('error_description');
-  if (err) setTimeout(() => { for (const f of eventFns) f({ type: 'error', text: err }); }, 0);
+  const no = refused();
+  if (no) setTimeout(() => { for (const f of eventFns) f({ type: 'error', text: tr(no) }); }, 0);
   await open();
   if (cameBack()) history.replaceState(null, '', location.pathname);
   return true;
@@ -64,6 +72,7 @@ export const now = () => (core ? core.now() : Date.now()); // the clock shared b
 // ---------- Doing things ----------
 export const TEXT = {
   network: 'No connection. Try again when you are online.', server: 'The server did not answer properly. Try again in a moment.',
+  access_denied: 'You did not allow the sign-in', otp_expired: 'That link is too old or was used already', no_sign_in: 'Signing in did not work. Please try again.',
   not_signed_in: 'Sign in first', no_profile: 'Pick a username first',
   bad_username: 'Username: 3 to 20 letters, numbers or _', username_taken: 'That username is taken', no_user: 'There is nobody with that username',
   thats_you: 'That is you', too_many: 'That is too many', wrong_code: 'There is no party with that code', too_many_tries: 'Too many wrong codes. Wait 10 minutes.',
@@ -77,7 +86,7 @@ const does = (fn) => async (...args) => {
   try { return await core[fn](...args); } catch (e) { const x = new Error(explain(e)); x.code = e.code; throw x; }
 };
 export const setProfile = does('setProfile'), addFriend = does('addFriend'), respond = does('respond'), removeFriend = does('removeFriend');
-export const createParty = does('createParty'), joinParty = does('joinParty'), joinFriendParty = does('joinFriendParty'), leaveParty = does('leaveParty'), endParty = does('endParty');
+export const createParty = does('createParty'), peekParty = does('peekParty'), joinParty = does('joinParty'), joinFriendParty = does('joinFriendParty'), leaveParty = does('leaveParty'), endParty = does('endParty');
 export const member = does('member'), claimHost = does('claimHost'), settings = does('settings'), plan = does('plan'), setSharing = does('setSharing'), rpc = does('rpc');
 export const send = (...a) => core?.send(...a), markRead = () => core?.markRead(), setTrip = (t) => core?.setTrip(t);
 export const typing = (on) => core?.typing(on), retry = (cid) => core?.retry(cid), heart = (id, on) => core?.heart(id, on);
@@ -113,7 +122,7 @@ export async function emailSignIn(email, password, create) {
 function friendly(err) {
   const map = {
     invalid_credentials: 'Wrong email or password.', user_already_exists: 'That email already has an account. Sign in instead.', email_exists: 'That email already has an account. Sign in instead.',
-    weak_password: 'Use at least 6 characters for the password.', email_not_confirmed: 'Open the link in the mail we sent you first.',
+    weak_password: 'Use at least 10 characters for the password.', email_not_confirmed: 'Open the link in the mail we sent you first.',
     over_email_send_rate_limit: 'Too many mails were sent just now. Use Google, or try again in an hour.', provider_disabled: 'This way of signing in is not switched on yet.',
   };
   return new Error(map[err.code] ? tr(map[err.code]) : /provider is not enabled/i.test(err.message) ? tr(map.provider_disabled) : /fetch|network/i.test(err.message) ? tr(TEXT.network) : err.message);

@@ -9,13 +9,15 @@ import { RemoteTrack, etaList, targetOf, viaPoints, packLine } from './live.js';
 
 const COLORS = ['#ef4444', '#f97316', '#eab308', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#78716c'];
 export const ICONS = { arrow: '', car: '🚗', sport: '🏎️', moto: '🏍️', bike: '🚲', truck: '🚚', van: '🚐', walk: '🚶', rocket: '🚀', dragon: '🐉', ghost: '👻', fox: '🦊', cat: '🐱', wolf: '🐺', robot: '🤖', crown: '👑' };
-// Quick messages travel as a code, so everybody reads them in their own language.
+// Quick messages travel as a code, so everybody reads them in their own language. The database only lets these through:
+// a new one also has to be added to private.is_quick in a migration.
 export const QUICK = {
   ok: ['👍', 'OK'], wait: ['✋', 'Wait for me'], coming: ['🏁', 'On my way'], fuel: ['⛽', 'I need fuel'], break: ['☕', "Let's take a break"], lost: ['🧭', 'I took a wrong turn'],
   slow: ['🐢', 'Slow down please'], jam: ['🚦', 'Traffic jam here'], follow: ['➡️', 'Follow me'], arrived: ['📍', 'I have arrived'], help: ['🆘', 'I need help'],
 };
 export const EVENTS = { joined: '{name} joined', left: '{name} left', removed: '{name} was removed', host: '{name} is the host now' };
 export const STATUS = { online: 'online', away: 'app in the background', reconnecting: 'reconnecting', offline: 'offline' };
+const one = (list, key) => (Object.hasOwn(list, key) ? list[key] : undefined); // what others send may name anything, also what every object has
 const store = { get: (k, d) => { try { const v = localStorage.getItem('wb.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('wb.' + k, JSON.stringify(v)); } catch { /* full */ } } };
 
 // Turns what is on the screen into the new HTML by changing only what differs. So a button stays the same button
@@ -49,7 +51,7 @@ export function createPartyUI(app) {
   const isHost = () => st().party?.role === 'host';
   const isMod = () => ['host', 'mod'].includes(st().party?.role);
   const nameOf = (m) => esc(m?.username || '?');
-  const face = (p, cls = '') => `<span class="avatar ${cls}" style="background:${p?.color || '#888'}">${ICONS[p?.icon] || esc((p?.username || '?').slice(0, 2).toUpperCase())}</span>`;
+  const face = (p, cls = '') => `<span class="avatar ${cls}" style="background:${/^#[0-9a-f]{6}$/i.test(p?.color) ? p.color : '#888'}">${one(ICONS, p?.icon) || esc((p?.username || '?').slice(0, 2).toUpperCase())}</span>`;
   const tell = (e) => toast(e.message);
 
   // ------------------------------------------------------------------------------------------------
@@ -157,7 +159,7 @@ export function createPartyUI(app) {
     app.setOverlay('wb-party', { type: 'FeatureCollection', features: feats });
   }
   let decoded = { id: '', pts: [] };
-  function routeLine(r) { if (decoded.id !== r.id) decoded = { id: r.id, pts: decodePolyline(r.line, 5) }; return decoded.pts; }
+  function routeLine(r) { if (decoded.id !== r.id) decoded = { id: r.id, pts: decodePolyline(r.line, 5).filter(([lon, lat]) => Math.abs(lon) <= 180 && Math.abs(lat) <= 90) }; return decoded.pts; }
 
   function showEveryone() {
     const pts = [...st().locations.values()].filter((l) => social.profileOf(l.user_id)).map((l) => [l.lon, l.lat]);
@@ -293,7 +295,7 @@ export function createPartyUI(app) {
       <form class="inline-form" data-form="username"><input name="name" value="${esc(s)}" autocapitalize="none" autocomplete="off" maxlength="20" required aria-label="${tr('Username')}"><button class="btn primary" type="submit">${tr('Save')}</button></form>${err()}
       <div class="row"><button class="btn small" data-p="signout">${tr('Sign out')}</button></div>`; },
     home: () => (st().party ? partyHtml() : noPartyHtml()) + friendsHtml(),
-    chat: chatHtml, dm: chatHtml, chats: () => chatsPage({ state: st(), me: me(), face, textOf: chatText, personOf: social.profileOf, now: social.now(), online: isOnline }), host: hostHtml, person: personHtml, profile: profileHtml, place: placeHtml,
+    invite: inviteHtml, chat: chatHtml, dm: chatHtml, chats: () => chatsPage({ state: st(), me: me(), face, textOf: chatText, personOf: social.profileOf, now: social.now(), online: isOnline }), host: hostHtml, person: personHtml, profile: profileHtml, place: placeHtml,
   };
 
   function noPartyHtml() {
@@ -302,6 +304,17 @@ export function createPartyUI(app) {
       <div class="row"><button class="btn primary wide" data-p="create">${icon('plus', 20)}${tr('Start a party')}</button></div>
       <form class="inline-form" data-form="join"><input name="code" placeholder="${tr('Party code')}" aria-label="${tr('Party code')}" maxlength="6" autocapitalize="characters" autocomplete="off"><button class="btn" type="submit">${tr('Join')}</button></form>
       ${joinable ? `<h3>${tr("Friends' parties")}</h3><ul class="people">${joinable}</ul>` : ''}`;
+  }
+
+  // An invite link was opened: where it leads, and what joining means.
+  function inviteHtml() {
+    const s = st(), p = invite.party;
+    return `${head(p ? tr('Join {name}?', { name: esc(p.name) }) : tr('Join this party?'))}
+      ${p ? `<ul class="people"><li>${face(p.host)}<div class="who"><b>${nameOf(p.host)}</b><small>${tr('Host')} · ${tr('Players')}: ${Number(p.people)}</small></div></li></ul>` : `<p class="sub">${tr('Party code')}: ${esc(invite.code)}</p>`}
+      <p class="note">${tr('Everybody in the party sees where you are, as long as this is on:')}</p>
+      ${row(tr('Share my location with the party'), s.shareParty, 'shareparty')}
+      ${s.party ? `<p class="note">${tr('You leave {name} for it.', { name: esc(s.party.name) })}</p>` : ''}
+      <div class="row"><button class="btn primary" data-p="joininvite">${tr('Join')}</button><button class="btn" data-p="notnow">${tr('Not now')}</button></div>`;
   }
 
   function partyHtml() {
@@ -365,7 +378,7 @@ export function createPartyUI(app) {
     const m = [s.party && lastOf(s.messages), ...[...s.dms.values()].map((t) => lastOf(t.messages) || t.last)].filter(Boolean).reduce((a, b) => (a && a.t > b.t ? a : b), null);
     return `<button class="chat-row${n ? ' unread' : ''}" data-p="${s.canDm ? 'chats' : 'chat'}"><span class="t-ico">${icon('chat', 18)}</span><span class="who"><b>${tr('Chats')}</b><small>${m ? `${esc(m.u === me() ? tr('You') : social.profileOf(m.u)?.username || m.name)}: ${esc(chatText(m).slice(0, 80))}` : tr('No messages yet')}</small></span>${m || n ? `<span class="end">${m ? `<time>${esc(whenText(m.t))}</time>` : ''}${n ? `<span class="badge">${n}</span>` : ''}</span>` : ''}</button>`;
   }
-  function chatText(m) { const q = m.kind === 'quick' && QUICK[m.body]; if (m.kind === 'gone') return tr('Message deleted'); return q ? `${q[0]} ${tr(q[1])}` : m.kind === 'event' ? tr(EVENTS[m.body] || m.body, { name: m.name }) : m.body; }
+  function chatText(m) { const q = m.kind === 'quick' && one(QUICK, m.body); if (m.kind === 'gone') return tr('Message deleted'); return q ? `${q[0]} ${tr(q[1])}` : m.kind === 'event' ? tr(one(EVENTS, m.body) || m.body, { name: m.name }) : m.body; }
   // ---------- The chat page (its HTML is made in chat.js) ----------
   // One page for the party's chat (view 'chat') and for the private ones (view 'dm', arg: the friend's id).
   const chat = { of: '', drafts: new Map(), open: null, newFrom: null, newAfter: null, up: false, fresh: new Set(), toast: '', re: null };
@@ -518,7 +531,7 @@ export function createPartyUI(app) {
       <h3>${tr('Icon')}</h3><div class="picks">${Object.entries(ICONS).map(([k, e]) => `<button class="pick ico${p.icon === k ? ' on' : ''}" data-p="icon:${k}" aria-label="${k}">${e || esc(p.username.slice(0, 2).toUpperCase())}</button>`).join('')}</div>
       <h3>${tr('Privacy')}</h3>
       ${row(tr('Share my location with friends'), st().shareFriends, 'sharefriends')}${row(tr('Share my location with the party'), st().shareParty, 'shareparty')}
-      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. Chat messages are deleted when the party ends, technical copies of them within three days. Private messages are shown only to you and that friend. They are not end-to-end encrypted, are kept for a year at most, and are deleted with the account of either of you. The others see when you write and what you have read.')}</p>
+      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within a day. Chat messages are deleted when the party ends, technical copies of them within a day. Private messages are shown only to you and that friend. They are not end-to-end encrypted, are kept for a year at most, and are deleted with the account of either of you. The others see when you write and what you have read.')}</p>
       <div class="row"><button class="btn" data-p="signout">${tr('Sign out')}</button><button class="btn danger" data-p="delete">${tr('Delete my account')}</button></div>`;
   }
 
@@ -538,6 +551,7 @@ export function createPartyUI(app) {
     if (view === 'dm' && !(s.canDm && s.friends.some((f) => f.id === arg))) return s.canDm ? 'chats' : 'home';
     if (view === 'chats' && !s.canDm) return 'home';
     if (view === 'chat' && !s.party) return s.canDm ? 'chats' : 'home';
+    if (view === 'invite' && !invite) return 'home';
     return view;
   }
   let shown = '', lastPage = '';
@@ -576,11 +590,17 @@ export function createPartyUI(app) {
     home: () => openFriends('home'), chat: () => openFriends('chat'), chats: () => openFriends('chats'), dm: (id) => openFriends('dm', id), host: () => openFriends('host'), profile: () => openFriends('profile'), person: (id) => openFriends('person', id),
     google: () => social.signInWith('google').catch((e) => { message = e.message; openFriends(); }),
     email: () => { authMode = 'email'; message = ''; openFriends(); }, auth: () => { authMode = ''; message = ''; openFriends(); },
-    signup: (_, el) => { const f = el.closest('form'); if (f.reportValidity()) signIn(f, true); },
+    signup: (_, el) => {
+      const f = el.closest('form');
+      if (!f.reportValidity()) return undefined;
+      message = f.elements.pass.value.length < 10 ? tr('Use at least 10 characters for the password.') : ''; // older accounts may have a shorter one
+      return message ? undefined : signIn(f, true);
+    },
     signout: () => { view = 'home'; social.signOut(); },
     delete: () => sure('delete', tr('Tap again to delete your account and everything stored with it'), async () => { await social.deleteAccount(); toast(tr('Your account is deleted')); }),
     create: async () => { await social.createParty(partyName(), null); },
     joinfriend: async (id) => joined(await social.joinFriendParty(id)),
+    joininvite: async () => { if (!invite) return; joined(await social.joinParty(invite.code)); invite = null; }, notnow: () => { invite = null; view = 'home'; app.closeSheet(); },
     copy: async () => { await navigator.clipboard.writeText(st().party.code); toast(tr('Code copied')); },
     invite: () => {
       const p = st().party, url = `${location.origin}${location.pathname}?party=${p.code}`, text = tr('Join my Waybound party with code {code}', { code: p.code });
@@ -650,15 +670,20 @@ export function createPartyUI(app) {
   // ------------------------------------------------------------------------------------------------
   const inLink = new URLSearchParams(location.search).get('party');
   if (inLink) { store.set('joinCode', { code: inLink.slice(0, 6), at: Date.now() }); const u = new URL(location.href); u.searchParams.delete('party'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
-  const pendingCode = () => { const j = store.get('joinCode', null); return j && Date.now() - j.at < 3600e3 ? j.code : null; };
-  let joining = false;
-  async function joinPending() {
+  const pendingCode = () => { const j = store.get('joinCode', null); return j && Date.now() - j.at < 3600e3 ? String(j.code) : null; };
+  // A link alone never puts you into a party: anybody can make one, and the people in it see where you are. So it asks once.
+  let invite = null, looking = false; // { code, party: { id, name, host, people } or null }
+  async function showInvite() {
     const c = pendingCode();
-    if (!c || joining || !st().profile || st().needsUsername) return;
-    joining = true;
-    try { const p = await social.joinParty(c); localStorage.removeItem('wb.joinCode'); joined(p); openFriends('home'); }
-    catch (e) { if (e.code !== 'network' && e.code !== 'server') localStorage.removeItem('wb.joinCode'); tell(e); }
-    setTimeout(() => { joining = false; }, 5000);
+    if (!c || looking || !st().profile || st().needsUsername) return;
+    looking = true;
+    try {
+      const p = await social.peekParty(c), mine = st().party;
+      localStorage.removeItem('wb.joinCode');
+      if (mine && (p ? p.id === mine.id : c.toUpperCase() === mine.code)) openFriends('home'); // you are in it already
+      else { invite = { code: c, party: p }; openFriends('invite'); }
+    } catch (e) { if (!['network', 'server', 'too_fast'].includes(e.code)) localStorage.removeItem('wb.joinCode'); tell(e); }
+    setTimeout(() => { looking = false; }, 5000);
   }
 
   // ------------------------------------------------------------------------------------------------
@@ -674,7 +699,7 @@ export function createPartyUI(app) {
       if (onScreen(null)) { chat.fresh.add(keyOf(m)); return; }
       chat.toast = `${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`;
       if (!listOpen()) toast(chat.toast, { label: tr('Reply'), run: () => openFriends('chat') }, 3500);
-      if ((S.nav || S.drive) && store.get('readChat', true)) app.speakText(tr('{name} says: {text}', { name: m.name, text: m.kind === 'quick' ? tr(QUICK[m.body]?.[1] || m.body) : text.slice(0, 200) }), 'chat:' + (m.id || m.cid));
+      if ((S.nav || S.drive) && store.get('readChat', true)) app.speakText(tr('{name} says: {text}', { name: m.name, text: m.kind === 'quick' ? tr(one(QUICK, m.body)?.[1] || m.body) : text.slice(0, 200) }), 'chat:' + (m.id || m.cid));
     } else if (e.type === 'dm' && !e.mine) {
       const m = e.message, text = chatText(m), name = social.profileOf(m.u)?.username || '?';
       if (onScreen(e.with)) { chat.fresh.add(keyOf(m)); return; }
@@ -714,7 +739,7 @@ export function createPartyUI(app) {
   function update() {
     const goal = `${st().party?.id} ${targetOf(st().party?.plan)?.id}`;
     if (goal !== lastTarget && S.here) { lastTarget = goal; updateTrip(); } // a new destination: the others want your arrival time now
-    syncPeople(); drawPlan(); paintBar(); refreshPanel(); syncLook(); joinPending();
+    syncPeople(); drawPlan(); paintBar(); refreshPanel(); syncLook(); showInvite();
     const badge = $('friends-badge'), n = st().incoming.length + (st().party ? 0 : dmUnread()); // in a party the bar at the top counts the messages
     if (badge.textContent !== String(n)) badge.textContent = n;
     badge.classList.toggle('hidden', !n);

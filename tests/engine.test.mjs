@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { wavOf } from '../js/neural/engine.js';
-import { VOICES, familyOf, voicesOf, defaultVoice, urlsOf } from '../js/neural/catalog.js';
+import { VOICES, familyOf, voicesOf, defaultVoice, urlsOf, filesOf } from '../js/neural/catalog.js';
 import { LANGS } from '../js/voice.js';
 
 // WAV: header, length, quiet start and end, one loudness for every announcement
@@ -32,7 +32,16 @@ for (const v of VOICES) {
   assert.ok(v.id && v.name && v.family && v.size > 20e6, v.id);
   const u = urlsOf(v);
   assert.ok(u.modelUrl.endsWith(`${encodeURI(v.id)}.onnx`) && u.configUrl.endsWith(`${encodeURI(v.id)}.onnx.json`) && u.modelUrl.startsWith('https://huggingface.co/rhasspy/piper-voices/resolve/main/'), v.id);
+  // downloaded from a fixed state of the collection, and checked
+  const f = filesOf(v);
+  for (const [part, kept] of [[f.model, u.modelUrl], [f.config, u.configUrl]]) {
+    assert.match(part.sha256, /^[0-9a-f]{64}$/, v.id);
+    assert.match(part.urls[0], /\/piper-voices\/resolve\/[0-9a-f]{40}\//, v.id);
+    assert.equal(part.urls[0].replace(/resolve\/[0-9a-f]{40}/, 'resolve/main'), kept, v.id);
+    assert.equal(part.urls[1], kept, v.id);
+  }
 }
+assert.equal(new Set(VOICES.flatMap((v) => [filesOf(v).model.sha256, filesOf(v).config.sha256])).size, VOICES.length * 2, 'every file has its own checksum');
 assert.equal(new Set(VOICES.map((v) => v.id)).size, VOICES.length);
 for (const l of LANGS) {
   const fam = familyOf(l.id);

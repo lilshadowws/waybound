@@ -15,8 +15,10 @@ export function guess(last, now) { // where the others think you are
   const dt = Math.min(Math.max(0, (now - last.t) / 1000), 7);
   if (!last.s || last.h == null) return [last.lon, last.lat];
   const d = last.s * dt;
-  return [last.lon + (Math.sin(last.h * RAD) * d) / (111320 * Math.cos(last.lat * RAD)), last.lat + (Math.cos(last.h * RAD) * d) / 110540];
+  return onEarth([last.lon + (Math.sin(last.h * RAD) * d) / (111320 * Math.max(0.01, Math.cos(last.lat * RAD))), last.lat + (Math.cos(last.h * RAD) * d) / 110540]);
 }
+// The map refuses a latitude beyond the poles.
+const onEarth = ([lon, lat]) => [lon, Math.max(-90, Math.min(90, lat))];
 
 export function shouldSend(last, cur, now, people = 2) {
   if (!last) return true;
@@ -53,7 +55,7 @@ export class RemoteTrack {
   at(now) { // { pos, course }
     if (!this.l) return null;
     const p = guess(this.l, now), f = Math.exp(-Math.max(0, now - this.from) / FADE);
-    return { pos: [p[0] + this.dx * f, p[1] + this.dy * f], course: this.l.h == null ? null : (this.l.h + this.dh * f + 360) % 360 };
+    return { pos: onEarth([p[0] + this.dx * f, p[1] + this.dy * f]), course: this.l.h == null ? null : (this.l.h + this.dh * f + 360) % 360 };
   }
   moving(now) { return !!this.l && ((this.l.s > 0 && now - this.t < 8000) || now - this.from < 3000); }
 }

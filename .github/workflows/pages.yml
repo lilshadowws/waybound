@@ -4,6 +4,8 @@
 # so a normal push deploys in about a minute.
 #
 # Needs Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+#
+# Every action is pinned to one commit, so a tag that moves can not bring in other code. Only the last job may publish.
 name: Pages
 
 on:
@@ -24,8 +26,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -44,7 +44,8 @@ jobs:
       rebuild: ${{ steps.need.outputs.rebuild }}
       key: ${{ steps.key.outputs.key }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
 
       - name: Cache key
         id: key
@@ -52,7 +53,7 @@ jobs:
 
       - name: Look for a speed index
         id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: speed-index
           key: ${{ steps.key.outputs.key }}
@@ -89,12 +90,16 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' }} # a source that failed is left out
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    permissions:
+      contents: read
+      pages: read # configure-pages looks whether the site is set up
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
 
       - name: Restore the speed index
         if: needs.plan.outputs.rebuild != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: speed-index
           key: ${{ needs.plan.outputs.key }}
@@ -105,7 +110,7 @@ jobs:
       - name: Fetch the official speed limits
         if: needs.plan.outputs.rebuild == 'true'
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: limits-*
           path: official
@@ -147,7 +152,7 @@ jobs:
 
       - name: Save the speed index
         if: steps.build.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: speed-index
           key: ${{ needs.plan.outputs.key }}-${{ github.run_id }}
@@ -155,13 +160,14 @@ jobs:
       - name: Assemble the site
         run: |
           mkdir _site
-          rsync -a --exclude .git --exclude .github --exclude tools --exclude tests --exclude work --exclude official --exclude speed-index ./ _site/
+          # Only what the app needs goes out. Something new at the top of the repository: see tests/page.test.mjs.
+          cp -r index.html manifest.webmanifest sw.js css icons js stills vendor _site/
           # GitHub Pages takes 1 GB at most; without the index the app still deploys.
           if [ -d speed-index ] && [ "$(du -sm speed-index | cut -f1)" -gt 900 ]; then echo "::error::The speed index is too large for GitHub Pages; left out."; rm -rf speed-index; fi
           if [ -d speed-index ]; then cp -r speed-index _site/speed-index; else echo "::warning::No speed index; the app works without it."; fi
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: _site
 
@@ -169,9 +175,12 @@ jobs:
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

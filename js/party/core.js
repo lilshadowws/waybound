@@ -76,7 +76,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       for (const [ev, fn] of Object.entries(handlers)) ch.on('broadcast', { event: ev }, (m) => { if (c.ch === ch && chans.get(topic) === c) fn(m.payload || {}); });
       ch.subscribe((status) => {
         if (c.ch !== ch || chans.get(topic) !== c) return;
-        if (status === 'SUBSCRIBED') { c.on = true; c.tries = 0; onUp(); }
+        if (status === 'SUBSCRIBED') { clearTimeout(c.timer); c.timer = c.again = null; c.on = true; c.tries = 0; onUp(); } // also when the library got it back by itself, before the timer below
         else if (!c.timer) {
           c.on = false; onDown();
           c.timer = setTimeout(c.again = () => {
@@ -150,7 +150,8 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       if (f.loc) setLoc(f.loc); else if (!inParty.has(f.id)) state.locations.delete(f.id);
       const topic = 'loc:' + f.key;
       want.add(topic);
-      open(topic, { loc: (l) => { if (l.u !== f.id || state.members.some((m) => m.id === f.id && isUp(roomTopic()))) return; if (l.off) state.locations.delete(f.id); else setLoc(l); emit(); } });
+      open(topic, { loc: (l) => { if (l.u !== f.id || state.members.some((m) => m.id === f.id && isUp(roomTopic()))) return; if (l.off) state.locations.delete(f.id); else setLoc(l); emit(); } },
+        () => { if (state.live && !state.locations.has(f.id)) soon(); }); // a first position that came while this channel was still opening
     }
     for (const t of [...chans.keys()]) if (/^(user|loc):/.test(t) && !want.has(t)) close(t);
     const known = new Set([...inParty, ...s.friends.map((f) => f.id)]);
@@ -160,12 +161,12 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   }
 
   // Live messages come straight from the others' phones, unchecked: one that sends nonsense must not break the map here.
-  const num = (x) => (Number.isFinite(x) ? x : null);
-  const cleanTrip = (e) => (e && typeof e === 'object' ? { st: String(e.st), to: String(e.to), eta: num(e.eta), left: num(e.left), t: num(e.t) } : null);
+  const num = (x, max, min = 0) => (Number.isFinite(x) && x >= min && x <= max ? x : null);
+  const cleanTrip = (e) => (e && typeof e === 'object' ? { st: ['nav', 'arrived'].includes(e.st) ? e.st : 'idle', to: String(e.to).slice(0, 64), eta: num(e.eta, 4e12), left: num(e.left, 1e8), t: num(Math.min(e.t, now()), 4e12) } : null);
   function setLoc(l) {
     const old = state.locations.get(l.u);
     if (!(Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180) || ![l.lat, l.lon, l.t].every(Number.isFinite) || (old && old.t >= l.t)) return;
-    state.locations.set(l.u, { user_id: l.u, lat: l.lat, lon: l.lon, heading: num(l.h), speed: num(l.s), accuracy: num(l.a), t: Math.min(l.t, now()) });
+    state.locations.set(l.u, { user_id: l.u, lat: l.lat, lon: l.lon, heading: num(l.h, 360), speed: num(l.s, 300), accuracy: num(l.a, 1e6), t: Math.min(l.t, now()) });
   }
 
   const roomTopic = () => 'room:' + state.party?.key;
@@ -273,9 +274,10 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     if (l.off) state.locations.delete(l.u); else if (l.p) setLoc({ u: l.u, lat: l.p[0], lon: l.p[1], h: l.h, s: l.s, a: l.a, t: l.t });
     emit();
   }
-  function onHi(m) { // somebody new or back: let them see us soon, not all in the same instant
-    if (member(m.u)) { hear(m.u); emit(); } else partySoon();
-    setTimeout(() => { sent = null; tripSent = ''; pump(); }, Math.random() * 1500);
+  let hiTimer = null, asked = 0;
+  function onHi(m) { // somebody new or back: let them see us soon, not all in the same instant, and once however often they say it
+    if (member(m.u)) { hear(m.u); emit(); } else if (Date.now() - asked > 5000) { asked = Date.now(); partySoon(); }
+    hiTimer ||= setTimeout(() => { hiTimer = null; sent = null; tripSent = ''; pump(); }, Math.random() * 1500);
   }
   function onBye(m) { if (member(m.u)) { hear(m.u, 'bye'); emit(); } }
   // How far somebody has read. Comes at once when they read, and with their positions, in case that got lost.
@@ -283,10 +285,16 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   function onRead(x) { const m = member(x.u); if (m && sawUpTo(m, x.r)) emit(); }
   function onTyping(x) {
     if (!member(x.u)) return;
-    if (x.off) state.typing.delete(x.u); else { state.typing.set(x.u, Date.now() + TYPING); setTimeout(doneTyping, TYPING + 50); }
+    if (x.off) state.typing.delete(x.u); else { state.typing.set(x.u, Date.now() + TYPING); typingTimer ||= setTimeout(doneTyping, TYPING + 50); }
     emit();
   }
-  function doneTyping() { let n = 0; for (const [id, t] of state.typing) if (t <= Date.now()) { state.typing.delete(id); n++; } if (n) emit(); }
+  let typingTimer = null;
+  function doneTyping() {
+    let n = 0;
+    for (const [id, t] of state.typing) if (t <= Date.now()) { state.typing.delete(id); n++; }
+    typingTimer = state.typing.size ? setTimeout(doneTyping, Math.max(50, Math.min(...state.typing.values()) - Date.now() + 50)) : null;
+    if (n) emit();
+  }
   const alertAt = new Map();
   function onAlertMsg(a) {
     const m = member(a.u);
@@ -294,7 +302,6 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     alertAt.set(a.u, Date.now());
     for (const f of alertFns) f({ type: a.type, lat: a.lat, lon: a.lon, dir: Number.isFinite(a.dir) ? a.dir : null, t: a.t }, m);
   }
-  function onRtc(s) { if (s.to === state.profile.id || s.to === '*') { const m = member(s.u); if (m) for (const f of signalFns) f(s.u, s.d, m); } }
 
   // Sends the position if it is time to.
   function pump() {
@@ -375,7 +382,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       for (const [id, on] of [...wishes]) {
         const g = gen;
         let list = null;
-        try { list = await rpc('party_heart', { p_id: id, p_on: on }); } catch (e) { if (e.code === 'network' || e.code === 'server') break; }
+        try { list = await rpc('party_heart', { p_id: id, p_on: on }); } catch (e) { if (['network', 'server', 'too_fast'].includes(e.code)) break; } // the next tick
         if (g !== gen) return;
         if (wishes.get(id) !== on) continue; // changed again meanwhile
         wishes.delete(id);
@@ -435,8 +442,8 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
   function stop() {
     if (running) gen++;
     running = false;
-    clearInterval(tickTimer); clearTimeout(soonTimer); clearTimeout(partyTimer); clearTimeout(snapTimer); clearTimeout(readTimer); wishes.clear();
-    soonTimer = partyTimer = null; again = false;
+    clearInterval(tickTimer); clearTimeout(soonTimer); clearTimeout(partyTimer); clearTimeout(snapTimer); clearTimeout(readTimer); clearTimeout(hiTimer); clearTimeout(typingTimer); wishes.clear();
+    soonTimer = partyTimer = hiTimer = typingTimer = null; again = false; asked = 0;
     closeAll(); dms.stop();
     Object.assign(state, { live: false, user: null, profile: null, needsUsername: false, friends: [], incoming: [], outgoing: [], friendParties: [], party: null, members: [], messages: [], unread: 0, typing: new Map(), link: 'off' });
     state.locations.clear(); heard.clear(); flags.clear(); outbox = []; sent = null; trip = null; pos = null; posOn = false; lastBeat = 0;
@@ -466,8 +473,11 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     return state.party;
   }
 
+  // What is kept on this phone about you, your party and your chats does not stay when you sign out.
+  function forget() { clearTimeout(snapTimer); for (const k of ['me', 'party', 'outbox', 'read']) save(k, null); dms.forget(); }
+
   return {
-    state, now, start, stop, wake, refresh, rpc, open, close, isUp,
+    state, now, start, stop, wake, refresh, rpc, open, close, isUp, forget,
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     onEvent(f) { eventFns.add(f); return () => eventFns.delete(f); },
     onAlert(f) { alertFns.add(f); return () => alertFns.delete(f); },
@@ -477,8 +487,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     async addFriend(name) { const r = await rpc('friend_request', { p_username: name }); await refresh(); return r; },
     async respond(id, accept) { await rpc('friend_respond', { p_id: id, p_accept: accept }); await refresh(); },
     async removeFriend(id) { await rpc('friend_remove', { p_id: id }); await refresh(); },
-    async deleteAccount() { await rpc('delete_account'); for (const k of ['me', 'party', 'outbox', 'read']) save(k, null); dms.forget(); },
-    forget: dms.forget, // on sign-out: private messages do not stay on the phone
+    async deleteAccount() { await rpc('delete_account'); forget(); },
     ...dms.api,
 
     // cur: { lat, lon, h, s, a, t } with t in shared-clock time
@@ -495,6 +504,8 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
 
     createParty: (name, dest) => enter('party_create', { p_name: name, p_dest: dest || null }),
     joinParty: (c) => enter('party_join', { p_code: c }),
+    // What a code leads to, before you join: { id, name, host, people }, or null where the database can not say yet
+    peekParty: (c) => rpc('party_peek', { p_code: c }).catch((e) => { if (e.cause?.code === 'PGRST202') return null; throw e; }),
     joinFriendParty: (id) => enter('party_join', { p_party: id }),
     async leaveParty() { if (!state.party) return; await rpc('party_leave').catch((e) => { if (e.code !== 'no_party') throw e; }); applyParty(null); emit(); },
     async endParty() { await rpc('party_end'); applyParty(null); emit(); },

@@ -57,9 +57,12 @@ function restoreReports() {
   try {
     const saved = JSON.parse(localStorage.getItem(REPORTS_KEY) || 'null');
     const now = Date.now();
-    for (const r of saved?.reports || []) if (!state.reports.has(r.id) && isLive(r, now)) state.reports.set(r.id, r);
+    for (const r of saved?.reports || []) if (known(r) && !state.reports.has(r.id) && isLive(r, now)) state.reports.set(r.id, r);
   } catch { /* ignore */ }
 }
+// Of a kind this version has, and at a place: anything else could not be shown or announced.
+const known = (r) => !!r && Object.hasOwn(TYPES, r.type) && Math.abs(r.lat) <= 90 && Math.abs(r.lon) <= 180 && [r.lat, r.lon].every(Number.isFinite);
+const put = (r) => { if (known(r)) state.reports.set(r.id, { mine: state.reports.get(r.id)?.mine, ...r, source: 'user' }); };
 
 export function setup(m, hooks) {
   map = m;
@@ -111,7 +114,7 @@ export function watch(here) {
   // Opened again after a lost connection, a cell is loaded again too.
   for (const cell of cells) {
     social.listen(`reports:${cell}`, {
-      report: (r) => { state.reports.set(r.id, { mine: state.reports.get(r.id)?.mine, ...r, source: 'user' }); saveReports(); render(); },
+      report: (r) => { put(r); saveReports(); render(); },
       gone: ({ id }) => { state.reports.delete(id); saveReports(); render(); },
     }, () => load(cell));
   }
@@ -126,7 +129,7 @@ function load(cell) { // the cells of one move in one request
     try {
       const list = await social.rpc('reports_in', { p_cells: cells });
       for (const c of cells) dropCell(c);
-      for (const r of list) state.reports.set(r.id, { ...r, source: 'user' });
+      list.forEach(put);
       saveReports(); render();
     } catch (err) { console.warn('reports', err.message); }
   }, 300);
@@ -153,7 +156,7 @@ function isLive(r, now = Date.now()) {
   return !(no > yes || (no >= 2 && no === yes));
 }
 
-function keep(r) { if (r) { state.reports.set(r.id, { mine: state.reports.get(r.id)?.mine, ...r, source: 'user' }); saveReports(); render(); } return r; }
+function keep(r) { if (r) { put(r); saveReports(); render(); } return r; }
 
 export async function report(type, here, course) {
   if (!social.state.profile) throw new Error(tr('Sign in under Friends to report'));
@@ -365,7 +368,7 @@ setInterval(render, 60000); // expire old reports on screen
 
 // An alert from someone in your session. The same place told twice is kept once.
 export function receive(h, from = null) {
-  if (!h || !TYPES[h.type] || !Number.isFinite(h.lat) || !Number.isFinite(h.lon)) return false;
+  if (!known(h)) return false;
   const at = [h.lon, h.lat];
   // An expired one does not count: somebody may well be standing there again.
   if ([...state.reports.values(), ...state.shared.values()].some((x) => isLive(x) && x.type === h.type && distance([x.lon, x.lat], at) < 100)) return false;

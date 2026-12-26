@@ -74,7 +74,10 @@ const tests = {
     const r = await settle([host.core.leaveParty(), all[1].core.leaveParty(), all[1].core.joinParty(code), all[2].core.leaveParty(), all[3].core.joinParty(other.code), all[4].core.plan('dest', { name: 'A', lat: 48, lon: 16 }), all[5].core.plan('dest', { name: 'B', lat: 48, lon: 16 }),
       all[6].core.joinParty(other.code), all[9].core.joinParty(code), all[7].core.plan('stop_add', { name: 'S', lat: 48, lon: 16 }), all[8].core.setProfile({ username: `m8x_${run}` })]);
     const odd = r.filter((x) => x.status === 'rejected').map((x) => x.reason.code + ' ' + (x.reason.cause?.message || '')); assert.ok(odd.every((x) => /^(wrong_code|no_party|full)/.test(x)), odd.join('; '));
-    await until('everybody sees what the server says', async () => { for (const p of all) { const t = await p.core.rpc('my_party'); if ((t?.rev ?? 0) !== (p.st.party?.rev ?? 0) || (t?.members.length ?? 0) !== p.st.members.length || (t && p.st.link !== 'on')) return false; } return true; });
+    let differs = '';
+    const same = async () => { for (const p of all) { const t = await p.core.rpc('my_party'), s = p.st, here = [s.party?.id, s.party?.rev, s.members.length, s.party && s.link].join(), there = [t?.id, t?.rev, t?.members.length || 0, t && 'on'].join(); if (here !== there) { differs = `${p.name}: ${here} but ${there}`; return false; } } return true; };
+    // A phone that asked for a channel just when its name changed is refused, and the live server makes it wait 5 seconds for each
+    await until('everybody sees what the server says', same, 45000).catch((e) => { throw new Error(`${e.message}; ${differs}`); });
     const bad = sql(`select count(*) from public.parties p where (select count(*) from public.party_members m where m.party_id = p.id and m.role = 'host' and m.user_id = p.owner) <> 1`);
     assert.equal(bad, '0', 'each party has one host, its owner');
     return [all, odd.length ? odd.join('; ') : ''];
@@ -83,16 +86,39 @@ const tests = {
     const all = await Promise.all([player(run, 'ann'), player(run, 'bob')]), [ann, bob] = all;
     await ann.core.createParty('Odd', { name: '<img src=x onerror=alert(1)>', lat: 48, lon: 16 }); await bob.core.joinParty(ann.st.party.code);
     await until('up', () => all.every((p) => p.st.link === 'on')); bob.pos(48.5, 16.5); await until('seen', () => ann.st.locations.get(bob.id)?.lat === 48.5);
-    const odd = [], num = (x) => x == null || Number.isFinite(x);
+    const odd = [], num = (x, max) => x == null || (x >= 0 && x <= max);
     ann.core.onChange((s) => { // looked at after every message, as the map does
-      for (const l of s.locations.values()) if (!(Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180 && num(l.speed) && num(l.heading) && num(l.accuracy) && Number.isFinite(l.t))) odd.push(l);
-      for (const m of s.members) if (m.trip && !(typeof m.trip === 'object' && num(m.trip.eta) && num(m.trip.left))) odd.push(m.trip);
+      for (const l of s.locations.values()) if (!(Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180 && num(l.speed, 300) && num(l.heading, 360) && num(l.accuracy, 1e6) && l.t <= Date.now() + 60e3)) odd.push(l);
+      for (const m of s.members) if (m.trip && !(['nav', 'arrived', 'idle'].includes(m.trip.st) && m.trip.to.length <= 64 && num(m.trip.eta, 4e12) && num(m.trip.left, 1e8) && num(m.trip.t, Date.now() + 60e3))) odd.push(m.trip);
     });
     const room = bob.sb.getChannels().find((c) => /room:/.test(c.topic)), t = Date.now() + 9e6;
-    for (const p of [{ p: [500, 16], t }, { p: [48, 1e9], t }, { p: ['48', 16], t }, { p: null, t }, { e: '<b>', t }, { e: { st: 'nav', eta: '<b>', left: '<b>' }, t }, { p: [48.6, 16.6], h: 'x', s: 'fast', a: {}, t: 'soon' }]) await room.send({ type: 'broadcast', event: 'loc', payload: { u: bob.id, ...p } });
-    for (const ev of ['hi', 'bye', 'alert', 'rtc']) for (const p of [{}, { u: 7 }, { u: bob.id, type: {}, lat: 'x' }]) await room.send({ type: 'broadcast', event: ev, payload: p });
+    for (const p of [{ p: [500, 16], t }, { p: [48, 1e9], t }, { p: ['48', 16], t }, { p: null, t }, { e: '<b>', t }, { e: { st: 'nav', eta: '<b>', left: '<b>' }, t }, { p: [48.6, 16.6], h: 'x', s: 'fast', a: {}, t: 'soon' }, { p: [48.6, 16.6], h: 1e300, s: 1e300, a: -1, t }, { e: { st: '<b>', to: 'x'.repeat(5000), eta: 1e300, left: -5, t: 1e300 }, t }]) await room.send({ type: 'broadcast', event: 'loc', payload: { u: bob.id, ...p } });
+    for (const ev of ['hi', 'bye', 'alert', 'rtc']) for (const p of [{}, { u: 7 }, { u: bob.id, type: {}, lat: 'x' }, { u: bob.id, type: 'constructor', lat: 48, lon: 16 }]) await room.send({ type: 'broadcast', event: ev, payload: p });
     await sleep(700); assert.deepEqual(odd, []);
     await sleep(1100); bob.pos(48.7, 16.7); await until('still works afterwards', () => ann.st.locations.get(bob.id)?.lat === 48.7, 8000);
+    // A flood of greetings: answered once, and the server is not asked for the party each time
+    let answers = 0; room.on('broadcast', { event: 'loc' }, ({ payload }) => { if (payload.u === ann.id) answers++; });
+    ann.core.stop(); ann.core.start(ann.session.user); await until('ann is back', () => ann.st.link === 'on'); await sleep(2000);
+    const asked = () => ann.calls.filter((c) => c === 'my_party').length, before = asked(); answers = 0;
+    for (let i = 0; i < 150; i++) room.send({ type: 'broadcast', event: 'hi', payload: { u: i % 2 ? bob.id : crypto.randomUUID() } });
+    await sleep(3000); assert.ok(asked() - before <= 2, `asked ${asked() - before} times`); assert.ok(answers >= 1 && answers <= 5, `${answers} answers`);
+    return [all];
+  },
+  async 'slow internet: where a new friend is parked comes at once, not only with the next sign of life'(run) {
+    const all = await Promise.all([player(run, 'ann', { net: { lag: 400 } }), player(run, 'bob', { still: 60e3 })]), [ann, bob] = all;
+    const asked = () => ann.calls.filter((c) => c === 'my_state').length;
+    await ann.core.addFriend(bob.st.profile.username); await sleep(1500); const n = asked(); await bob.core.respond(ann.id, true);
+    await until('ann asks for her friends', () => asked() > n); await sleep(700); bob.pos(48.2, 16.3, 0); // just after the answer was made, and before her phone hears the friend
+    return [all, `${await until('there', () => ann.st.locations.get(bob.id)?.lat === 48.2, 8000)} ms`];
+  },
+  async 'signing out leaves nothing of you on the phone'(run) {
+    const all = await Promise.all([player(run, 'ann'), player(run, 'bob')]), [ann, bob] = all, store = {}, storage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+    const kim = await player(run, 'kim', { storage }); all.push(kim);
+    await kim.core.addFriend(ann.st.profile.username); await until('asked', () => ann.st.incoming.length === 1); await ann.core.respond(kim.id, true); await until('friends', () => kim.st.friends.length === 1);
+    await kim.core.createParty('Secret'); await bob.core.joinParty(kim.st.party.code); await until('two', () => kim.st.members.length === 2);
+    await kim.core.send('text', 'only for us'); await kim.core.dmSend(ann.id, 'text', 'just you'); await until('kept', () => ['me', 'party', 'dms'].every((k) => store['wb.' + k]), 15000);
+    kim.cut(); await kim.core.send('text', 'waiting'); kim.core.stop(); kim.core.forget(); await sleep(1500);
+    assert.deepEqual(Object.keys(store).filter((k) => !/share/i.test(k)), []);
     return [all];
   },
 };

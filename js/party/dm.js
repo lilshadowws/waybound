@@ -139,7 +139,7 @@ export function createDms({ state, rpc, now, uuid, emit, event, save, load, aliv
     try {
       for (const [id, w] of [...wishes]) {
         let list = null;
-        try { list = await rpc('dm_heart', { p_id: id, p_on: w.on }); } catch (e) { if (e.code === 'network' || e.code === 'server') break; }
+        try { list = await rpc('dm_heart', { p_id: id, p_on: w.on }); } catch (e) { if (['network', 'server', 'too_fast'].includes(e.code)) break; } // the next tick
         if (g !== alive()) return;
         if (wishes.get(id) !== w) continue; // changed again meanwhile
         wishes.delete(id);

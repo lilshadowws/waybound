@@ -5,7 +5,11 @@
 #   tests/supabase/up.sh down     remove it again
 set -euo pipefail
 cd "$(dirname "$0")"
-PG=supabase/postgres:17.6.1.136 AUTH=supabase/gotrue:v2.200.0 REST=postgrest/postgrest:v14.18 RT=supabase/realtime:v2.190.20
+# Named by checksum as well, so it is always exactly these
+PG=supabase/postgres:17.6.1.136@sha256:f371b5f3f2ac0a05703f33d6e6134515fb2498cab708fb948a0aeb7481467c00
+AUTH=supabase/gotrue:v2.200.0@sha256:d802683e59043f37d2e08be01cdbdc496f0003d971b0baff6963060180cc601e
+REST=postgrest/postgrest:v14.18@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf
+RT=supabase/realtime:v2.190.20@sha256:c03efad6d4911c7e55aeeb295528371a627a3ae6be88a19144f3ed243650c6bc
 SECRET=waybound-local-test-secret-that-is-at-least-32-characters
 PASS=postgres
 names="wb-db wb-auth wb-rest realtime-dev.wb-realtime"
