@@ -62,7 +62,11 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22 }
-      - run: npm install --global playwright@1.63.0 && playwright install --with-deps chromium
+      # The runner has all that Chromium needs, because it comes with Chrome. A download that hangs is started again.
+      - run: |
+          npm install --global playwright@1.63.0
+          for i in 1 2 3; do timeout 100 playwright install chromium && exit 0; done
+          exit 1
       - if: ${{ contains(fromJSON('["signin", "dm", "party"]'), matrix.test) }}
         run: tests/supabase/up.sh
       - run: node "tests/browser/$TEST.mjs"
