@@ -1,0 +1,67 @@
+# The tests, for every pull request and for the test branch. Only reads the repository: no secrets, nothing is written.
+#
+# "server" and half of "browser" run against the real Supabase services, started on the runner by tests/supabase/up.sh
+# with test passwords and thrown away afterwards. The shared project is never touched.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: |
+          failed=0
+          for f in tests/*.test.mjs; do node "$f" || { echo "::error file=$f::$f failed"; failed=1; }; done
+          exit $failed
+
+  # Who may see and do what in the database, parties and chats with many phones
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: tests/supabase/up.sh
+      - run: node tests/party.edge.mjs
+      - run: node tests/dm.live.mjs
+      - run: node tests/party.live.mjs
+
+  # The app itself in Chromium
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [nav, offline, hostile, signin, dm, party]
+    name: browser (${{ matrix.test }})
+    env:
+      TEST: ${{ matrix.test }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: npm install --global playwright@1.63.0 && playwright install --with-deps chromium
+      - if: ${{ contains(fromJSON('["signin", "dm", "party"]'), matrix.test) }}
+        run: tests/supabase/up.sh
+      - run: node "tests/browser/$TEST.mjs"
