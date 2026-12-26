@@ -1,5 +1,5 @@
 // A very small 3D renderer in plain JavaScript, for things drawn once: how much light reaches each
-// part of the kart (js/kart.js) and the pictures of the cursors in the settings (js/locmark.js).
+// part of the kart (js/kart.js) and the pictures of the cursors in the settings (js/locmark.js, js/model.js).
 // P holds x, y, z of every corner, three corners to a triangle: x and y in pixels, z towards the viewer.
 // Returns the depth of every pixel and, unless `depthOnly`, what is seen there: the number of the
 // triangle and the weights u, v of its second and third corner.
