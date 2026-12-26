@@ -109,21 +109,32 @@ function lwindow(g, t, x, y, w, h) {
   rect(x - 0.7, y + h + 0.9, w + 1.4, 0.35, 'rgba(0,0,0,0.25)');
 }
 
-// A stud is a short cylinder, the same size everywhere (radius 2.5 on a pitch
-// of 8 texels): a soft shadow, the darker side wall, then the lit round top.
-const STUD_R = 2.5;
-function stud(g, t, cx, cy) {
-  const { rgb } = t, r = STUD_R;
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.beginPath(); g.ellipse(cx + 0.45, cy + 0.65, r + 0.35, r + 0.2, 0, 0, Math.PI * 2); g.fill();
-  const side = g.createLinearGradient(cx - r, 0, cx + r, 0); // the side wall, shaded left to right
-  side.addColorStop(0, rgb(1.0)); side.addColorStop(0.55, rgb(0.82)); side.addColorStop(1, rgb(0.62));
-  g.fillStyle = side; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
-  g.lineWidth = 0.14; g.strokeStyle = 'rgba(0,0,0,0.35)'; g.stroke();
-  const top = g.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r * 0.88); // the lit top disc
-  top.addColorStop(0, rgb(1.38)); top.addColorStop(0.7, rgb(1.14)); top.addColorStop(1, rgb(1.02));
-  g.fillStyle = top; g.beginPath(); g.arc(cx - 0.12, cy - 0.16, r * 0.86, 0, Math.PI * 2); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.ellipse(cx - r * 0.32, cy - r * 0.38, r * 0.26, r * 0.15, -0.6, 0, Math.PI * 2); g.fill();
+// The floor: slick-top tiles without studs, 2 x 2 and 2 x 4 studs in size on the grid of the walls and roofs.
+// The square wraps around, so it repeats without a seam. Only a fine joint, a lit and a shaded edge and a hint
+// of gloss tell the tiles apart: roads, names and buildings stay the loudest things.
+const TILES = [[4, 2], [2, 4], [2, 2], [4, 2], [2, 4], [2, 2]];
+function tiles(g, t, studs) {
+  const { rgb, rand } = t, U = 8, W = studs * U, used = new Set();
+  const cells = (x, y, w, h) => { const out = []; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) out.push(((y + j) % studs) * studs + ((x + i) % studs)); return out; };
+  t.rect(0, 0, W, W, rgb(0.8));
+  for (let y = 0; y < studs; y += 2) for (let x = 0; x < studs; x += 2) {
+    if (used.has(y * studs + x)) continue;
+    const from = Math.floor(rand() * TILES.length);
+    const [w, h] = [...TILES.slice(from), ...TILES.slice(0, from), [2, 2]].find(([a, b]) => !cells(x, y, a, b).some((c) => used.has(c)));
+    cells(x, y, w, h).forEach((c) => used.add(c));
+    const f = 0.97 + rand() * 0.07;
+    for (const px of [x * U, x * U - W]) for (const py of [y * U, y * U - W]) if (px + w * U > 0 && py + h * U > 0) slick(g, rgb, px, py, w * U, h * U, f);
+  }
+}
+function slick(g, rgb, x, y, w, h, f) {
+  const j = 0.22, r = 0.7;
+  g.save(); g.beginPath(); g.roundRect(x + j, y + j, w - 2 * j, h - 2 * j, r); g.clip();
+  const top = g.createLinearGradient(x, y, x + w, y + h);
+  top.addColorStop(0, rgb(f * 1.05)); top.addColorStop(0.5, rgb(f)); top.addColorStop(1, rgb(f * 0.97));
+  g.fillStyle = top; g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(x, y, w, j + 0.55); g.fillRect(x, y, j + 0.55, h); // lit edges
+  g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x, y + h - j - 0.55, w, j + 0.55); g.fillRect(x + w - j - 0.55, y, j + 0.55, h);
+  g.restore();
 }
 
 // ---------- Wild West: weathered timber ----------
@@ -209,11 +220,7 @@ export const SMOOTH = {
     }
     rect(0, 15.2, 64, 0.8, 'rgba(0,0,0,0.22)');
   },
-  lstud(g, t) { // plate with 2 x 2 studs
-    const { rgb, rect } = t;
-    rect(0, 0, 16, 16, rgb(0.92));
-    for (const cx of [4, 12]) for (const cy of [4, 12]) stud(g, t, cx, cy);
-  },
+  ltile(g, t) { tiles(g, t, 16); }, // the floor
 
   // Wild West
   wlog(g, t) { // log cabin

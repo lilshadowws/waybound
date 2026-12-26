@@ -5,7 +5,7 @@
 // A look is described by:
 //   day / night   colour tables (night is derived from day unless given)
 //   build         facade texture and colour per building kind (js/blocks.js picks the kind)
-//   ground        texture name per ground layer (js/groundart.js, or studs)
+//   ground        texture name per ground layer (js/groundart.js, or slick: smooth brick tiles)
 //   roads         close-up surface (js/roadart.js), lane markings, pavements, kerbs, glow
 //   relief        colours of the hill shading
 //   label         text halo, and whether names are bold or upper case
@@ -238,7 +238,7 @@ export const THEMES = {
       plank: ['legoplank', '#f2cd37'], plankb: ['legoplankb', '#f4f4ee'], plankc: ['legoplankc', '#fe8a18'], plankd: ['legoplankd', '#d9bb7b'], brick: ['legobrick', '#c91a09'], brickb: ['legobrickb', '#0a63c4'], brickc: ['legobrickc', '#2b8a4a'],
       hall: ['legohall', '#a0a5a9'], stone: ['legostone', '#e4e4de'], stoneb: ['legostoneb', '#8f5f9f'], quartz: ['legoquartz', '#7ec4e8'], shop: ['legoshop', '#c91a09'], shopb: ['legoshopb', '#0a63c4'], shopc: ['legoshopc', '#2b8a4a'], edge: ['legostone', '#e4e4de'], slab: ['legostone', '#e4e4de'],
     },
-    ground: { bg: 'studbg', residential: 'studres', industrial: 'studind', commercial: 'studcom', hospital: 'studhos', school: 'studsch', cemetery: 'studcem', pitch: 'studpitch', aeroway: 'studaero', park: 'studpark', wood: 'studwood', grass: 'studgrass', sand: 'studsand', water: 'studwater' },
+    ground: { bg: 'slickbg', residential: 'slickres', industrial: 'slickind', commercial: 'slickcom', hospital: 'slickhos', school: 'slicksch', cemetery: 'slickcem', pitch: 'slickpitch', aeroway: 'slickaero', park: 'slickpark', wood: 'slickwood', grass: 'slickgrass', sand: 'slicksand', water: 'slickwater' },
     roads: { surface: 'plate', centre: 'dash', edge: true, walk: true },
     relief: { shadow: '#1d5a22', light: '#e8ffb8', strength: 0.3 },
     label: { halo: 2, bold: true },

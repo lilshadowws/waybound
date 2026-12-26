@@ -744,8 +744,8 @@ const TEXTURE_KINDS = {
   legobrick: 'lwall', legobrickb: 'lwall', legobrickc: 'lwall', legohall: 'lwall',
   legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall',
   legoshop: 'lshop', legoshopb: 'lshop', legoshopc: 'lshop',
-  studres: 'lstud', studind: 'lstud', studcom: 'lstud', studhos: 'lstud', studsch: 'lstud', studcem: 'lstud', studpitch: 'lstud', studaero: 'lstud', studsand: 'lstud',
-  studbg: 'lstud', studwater: 'lstud', studpark: 'lstud', studwood: 'lstud', studgrass: 'lstud',
+  slickres: 'ltile', slickind: 'ltile', slickcom: 'ltile', slickhos: 'ltile', slicksch: 'ltile', slickcem: 'ltile', slickpitch: 'ltile', slickaero: 'ltile', slicksand: 'ltile',
+  slickbg: 'ltile', slickwater: 'ltile', slickpark: 'ltile', slickwood: 'ltile', slickgrass: 'ltile',
 };
 // Window glass by texture: lit amber (ruins), dusty (old town). Default is day/night glass.
 const TEXTURE_OPTS = {
@@ -758,12 +758,12 @@ const TEXTURE_OPTS = {
 // Texture size in texels (width, height) by painter; everything else is 16 x 16.
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
-  wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lshop: [64, 16],
+  wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lshop: [64, 16], ltile: [128, 128],
   gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], wadobe: [30, 16], wsaloon: [34, 16], whotel: [34, 16], wgeneral: [30, 16], wbank: [30, 16], wjail: [30, 16], wcourt: [34, 16], wtin: [16, 16], kartwall: [20, 16], kcot: [24, 16], kcotb: [24, 16], kitem: [28, 16], kgarage: [28, 16], kcastle: [24, 16], kstand: [28, 16], kglass: [24, 16],
 };
 
 // Building textures have one fixed ground size at every zoom: a texel is
-// 1 CSS px at zoom 19 (Brick Town's studs 2 CSS px), which makes a wall tile's
+// 1 CSS px at zoom 19 (Brick Town 2 CSS px), which makes a wall tile's
 // storey 2 m, and the patched map library (vendor/maplibre-gl.js, see the
 // README) draws building patterns at that world size instead of the stock
 // "fixed in screen pixels within a zoom level" size. So windows never change
@@ -772,7 +772,7 @@ const KIND_SIZE = {
 // several samples when the texels get smaller than a pixel.
 // Ids end in "-z19", the zoom the size is defined at (ground patterns have no suffix).
 export const TEXTURE_LEVELS = [19];
-const GRID_KINDS = new Set(['lstud']);
+const GRID_KINDS = new Set(['ltile']);
 const PAINT_CSS = 4;
 // Painted fronts whose 16 texels are one 4 m storey.
 const STOREY_KINDS = new Set(['wstore', 'wfront', 'wbarn', 'wadobe', 'wsaloon', 'whotel', 'wgeneral', 'wbank', 'wjail', 'wcourt', 'wlog', 'wclap', 'wbrick', 'kcot', 'kcotb', 'kitem', 'kgarage', 'kcastle', 'kstand', 'kglass', 'lwall', 'lshop']);

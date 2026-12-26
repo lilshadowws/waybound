@@ -68,7 +68,7 @@ js/blocks.js          3D buildings for both looks: splits tile buildings, picks 
 js/badges.js          place badges per look (discs, radar blips, diamonds, hexagons, stamps, item boxes, bricks)
 js/palettes.js        colours of the Classic looks
 js/smoothart.js       smooth painted textures for Brick Town, Wild West and Kart Circuit (toy cottages, item shops, pit garages, castles, grandstands)
-js/brickgrid.js       Brick Town's stud size, shared by ground, walls and roofs
+js/brickgrid.js       Brick Town's stud size, shared by floor tiles, walls and roofs
 js/brickroof.js       Brick Town's roofs: slope bricks in courses, brick parapets, studded plates, chimneys, hatches, water tanks
 js/locmark.js         the 3D "you are here" marker, one design per look, with a heading glow
 js/facades.js         painted house fronts in metres (windows, balconies, shops) per look
@@ -195,7 +195,7 @@ The themes are original art in the mood of each game; they use no logos, charact
 | Neon City | smoggy dusk by day, deep night after dark; wet streets, neon rims and signs, holo trees |
 | Wild West | inked chart on old paper; rutted dirt streets, clapboard houses with porches and false fronts, shingle roofs, telegraph poles |
 | Kart Circuit | toy-bright race world; red and white kerbs, toy cottages, castles, mushrooms, item boxes |
-| Brick Town | studded baseplates, grey road plates, glossy bricks, brick-built roofs along the walls with real studs up close, brick trees and little figures |
+| Brick Town | smooth slick-top floor tiles, grey road plates, glossy bricks, brick-built roofs along the walls with real studs up close, brick trees and little figures |
 | Stellar Ruins | slate-blue hologram map with light outlines, dark blocks, pins and orange accents |
 
 Every look has the same features: textured ground and water, hill shading, streets at their real width with surfaces, markings and pavements, varied house fronts with shops on the ground floor, shaped roofs, trees and street furniture, building shadows by day and pools of light at night. Trees and lamps are placed from the map data on a grid fixed to the world, so everyone in a party sees the same ones. The nearest 1,500 houses get full detail; if pictures come slower than about 30 a second while the map moves, the scenery is reduced by itself. `tests/themes.test.mjs` checks that no look misses a piece.
