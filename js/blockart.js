@@ -743,7 +743,6 @@ const TEXTURE_KINDS = {
   legoplank: 'lwall', legoplankb: 'lwall', legoplankc: 'lwall', legoplankd: 'lwall',
   legobrick: 'lwall', legobrickb: 'lwall', legobrickc: 'lwall', legohall: 'lwall',
   legostone: 'lwall', legostoneb: 'lwall', legoquartz: 'lwall',
-  legoplate: 'lmosaic', legoplatep: 'lmosaicp',
   legoshop: 'lshop', legoshopb: 'lshop', legoshopc: 'lshop',
   studres: 'lstud', studind: 'lstud', studcom: 'lstud', studhos: 'lstud', studsch: 'lstud', studcem: 'lstud', studpitch: 'lstud', studaero: 'lstud', studsand: 'lstud',
   studbg: 'lstud', studwater: 'lstud', studpark: 'lstud', studwood: 'lstud', studgrass: 'lstud',
@@ -759,7 +758,7 @@ const TEXTURE_OPTS = {
 // Texture size in texels (width, height) by painter; everything else is 16 x 16.
 const KIND_SIZE = {
   wallplank: [24, 16], wallbrick: [28, 16], wallstone: [24, 16], wallhall: [32, 16], wallquartz: [24, 16],
-  wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lshop: [64, 16], lmosaic: [64, 64], lmosaicp: [64, 64],
+  wallneon: [24, 16], wallkart: [20, 16], lwall: [64, 32], lshop: [64, 16],
   gothic: [24, 16], wlog: [36, 16], wclap: [36, 16], wstore: [30, 16], wfront: [32, 16], wbarn: [32, 16], wbrick: [30, 16], wadobe: [30, 16], wsaloon: [34, 16], whotel: [34, 16], wgeneral: [30, 16], wbank: [30, 16], wjail: [30, 16], wcourt: [34, 16], wtin: [16, 16], kartwall: [20, 16], kcot: [24, 16], kcotb: [24, 16], kitem: [28, 16], kgarage: [28, 16], kcastle: [24, 16], kstand: [28, 16], kglass: [24, 16],
 };
 
@@ -773,7 +772,7 @@ const KIND_SIZE = {
 // several samples when the texels get smaller than a pixel.
 // Ids end in "-z19", the zoom the size is defined at (ground patterns have no suffix).
 export const TEXTURE_LEVELS = [19];
-const GRID_KINDS = new Set(['lstud', 'lmosaic', 'lmosaicp']);
+const GRID_KINDS = new Set(['lstud']);
 const PAINT_CSS = 4;
 // Painted fronts whose 16 texels are one 4 m storey.
 const STOREY_KINDS = new Set(['wstore', 'wfront', 'wbarn', 'wadobe', 'wsaloon', 'whotel', 'wgeneral', 'wbank', 'wjail', 'wcourt', 'wlog', 'wclap', 'wbrick', 'kcot', 'kcotb', 'kitem', 'kgarage', 'kcastle', 'kstand', 'kglass', 'lwall', 'lshop']);

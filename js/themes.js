@@ -236,9 +236,8 @@ export const THEMES = {
     night: { tint: '#0a1030', amt: 0.32, dark: 0.5, labels: { label: '#ffffff', labelHalo: '#05070d', roadLabel: '#ffffff', poi: '#ffffff', placeLabel: '#fff0a0' } },
     build: {
       plank: ['legoplank', '#f2cd37'], plankb: ['legoplankb', '#f4f4ee'], plankc: ['legoplankc', '#fe8a18'], plankd: ['legoplankd', '#d9bb7b'], brick: ['legobrick', '#c91a09'], brickb: ['legobrickb', '#0a63c4'], brickc: ['legobrickc', '#2b8a4a'],
-      hall: ['legohall', '#a0a5a9'], stone: ['legostone', '#e4e4de'], stoneb: ['legostoneb', '#8f5f9f'], quartz: ['legoquartz', '#7ec4e8'], shop: ['legoshop', '#c91a09'], shopb: ['legoshopb', '#0a63c4'], shopc: ['legoshopc', '#2b8a4a'], edge: ['legoplate', '#e4e4de'], slab: ['legoplate', '#f2cd37'], slabp: ['legoplatep', '#f2cd37'],
+      hall: ['legohall', '#a0a5a9'], stone: ['legostone', '#e4e4de'], stoneb: ['legostoneb', '#8f5f9f'], quartz: ['legoquartz', '#7ec4e8'], shop: ['legoshop', '#c91a09'], shopb: ['legoshopb', '#0a63c4'], shopc: ['legoshopc', '#2b8a4a'], edge: ['legostone', '#e4e4de'], slab: ['legostone', '#e4e4de'],
     },
-    studs: true, // roofs carry raised 3D studs (see blocks.js)
     ground: { bg: 'studbg', residential: 'studres', industrial: 'studind', commercial: 'studcom', hospital: 'studhos', school: 'studsch', cemetery: 'studcem', pitch: 'studpitch', aeroway: 'studaero', park: 'studpark', wood: 'studwood', grass: 'studgrass', sand: 'studsand', water: 'studwater' },
     roads: { surface: 'plate', centre: 'dash', edge: true, walk: true },
     relief: { shadow: '#1d5a22', light: '#e8ffb8', strength: 0.3 },

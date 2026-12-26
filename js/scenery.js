@@ -7,10 +7,11 @@
 // js/blocks.js hands over the buildings of each tile; populate() decides where
 // trees and lamps stand from the roads, parks and woods around you. Positions
 // come from a grid fixed to the world, so every player sees the same trees.
-import { STRIDE, matIndex } from './mesh.js';
+import { Mesh, STRIDE, MAT_KEYS, matIndex } from './mesh.js';
 import { PROPS, WORLD, LIGHTS } from './props.js';
 import { worldOf } from './worldmats.js';
 import { plainRoof } from './roofs.js';
+import { STUD_R, STUD_H } from './brickroof.js';
 import { roadMetres } from './roads.js';
 import earcut from '../vendor/earcut.js';
 
@@ -27,13 +28,14 @@ const latOf = (y) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.
 
 const VS = `#version 300 es
 precision highp float; precision highp int;
-layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec2 aUv; layout(location=3) in vec2 aMat;
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec2 aUv; layout(location=3) in vec3 aMat;
 layout(location=4) in vec4 iPos; layout(location=5) in vec2 iRot;
-uniform mat4 uM; uniform float uInst; uniform vec4 uMat[32];
+uniform mat4 uM; uniform float uInst; uniform vec4 uMat[${MAT_KEYS.length}],uStud;
 out vec3 vN; out vec2 vUv; out vec3 vC; flat out float vS;
-void main(){ vec3 p=aPos,n=aNor; float t=aMat.y/128.0;
- if(uInst>0.5){ float c=cos(iRot.x),s=sin(iRot.x); p=vec3(p.x*c-p.y*s,p.x*s+p.y*c,p.z)*iPos.w+iPos.xyz; n=vec3(n.x*c-n.y*s,n.x*s+n.y*c,n.z); t*=iRot.y; }
- vec4 m=uMat[int(aMat.x+0.5)]; vC=m.rgb*t; vS=m.a; vN=n; vUv=aUv; gl_Position=uM*vec4(p,1.0); }`;
+void main(){ vec3 p=aPos,n=aNor; float t=aMat.y/128.0,mi=aMat.x;
+ if(uInst>1.5){ mi=iRot.x; t*=iRot.y; float f=1.0-smoothstep(0.7,1.0,distance(iPos.xy,uStud.xy)/uStud.z); p=vec3(p.xy*iPos.w,p.z*iPos.w*f*uStud.w-0.02)+iPos.xyz; }
+ else if(uInst>0.5){ float c=cos(iRot.x),s=sin(iRot.x); p=vec3(p.x*c-p.y*s,p.x*s+p.y*c,p.z)*iPos.w+iPos.xyz; n=vec3(n.x*c-n.y*s,n.x*s+n.y*c,n.z); t*=iRot.y; }
+ vec4 m=uMat[int(mi+0.5)]; vC=m.rgb*t; vS=aMat.z>0.5?aMat.z-1.0:m.a; vN=n; vUv=aUv; gl_Position=uM*vec4(p,1.0); }`;
 const FS = `#version 300 es
 precision highp float; precision highp int;
 in vec3 vN; in vec2 vUv; in vec3 vC; flat in float vS;
@@ -55,7 +57,11 @@ void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing&&n.z<-0.2) n=-n; int s=int
  else if(s==11){ vec2 g=u/1.5; vec2 q=fract(g)-0.5; float r=length(q-0.22*(vec2(h(floor(g)),h(floor(g)+7.0))-0.5)); k=mix(1.0,1.18,(1.0-smoothstep(0.2,0.24,r))*(1.0-smoothstep(0.2,0.7,px))); }
  else if(s==12){ vec2 g=abs(fract(u/1.4)-0.5); float e=smoothstep(0.5-0.05-px/1.4,0.5,max(g.x,g.y)); c=mix(c,c*1.9+0.06,e*(1.0-smoothstep(0.3,1.4,px)*0.7)); L=mix(L,vec3(1.0),0.5); }
  else if(s==13){ float f=1.0-smoothstep(0.05,0.2,px); float r=floor(u.y/0.2); float q=u.x/0.45+0.5*mod(r,2.0); k=mix(1.0,(fract(u.y/0.2)<0.14||fract(q)<0.08?1.22:1.0)*(0.86+0.24*h(vec2(floor(q),r))),f); }
- else if(s==14){ float f=1.0-smoothstep(0.25,0.8,px); vec2 q=fract(u/1.6)-0.5; float r=length(q); k=mix(1.0,r<0.31?1.13:(length(q-vec2(0.07,-0.09))<0.34?0.72:1.0),f); }
+ // Bricks: u and v in studs. Painted studs, plates of 2 x 4 laid in bond, the joints of slopes and walls.
+ else if(s==14||s==17){ vec2 g=s==14?u:vec2(u.x+0.5,u.y); float f=1.0-smoothstep(0.22,0.7,px); vec2 q=fract(g)-0.5; k=mix(1.03,length(q)<0.3?1.12:(length(q-vec2(0.08,-0.1))<0.33?0.7:1.0),f);
+  vec2 b=s==14?vec2(g.x/4.0+0.5*mod(floor(g.y/2.0),2.0),g.y/2.0):vec2(g.x/2.0,0.5); vec2 e=min(fract(b),1.0-fract(b))*(s==14?vec2(4.0,2.0):vec2(2.0,1.0)); float a=max(0.035,px*0.6); k*=mix(1.0,0.74,(1.0-smoothstep(a*0.6,a*1.4,min(e.x,e.y)))*(1.0-smoothstep(0.12,0.45,px))); k*=1.0+0.05*(h(floor(b))-0.5); }
+ else if(s==15){ float q=u.x/2.0; float e=min(fract(q),1.0-fract(q))*2.0,a=max(0.03,px*0.6); k=mix(1.0,0.7,(1.0-smoothstep(a*0.6,a*1.4,e))*(1.0-smoothstep(0.12,0.5,px)))*(1.0+0.07*(h(vec2(floor(q),3.0))-0.5)); }
+ else if(s==16){ float r=floor(u.y/1.2+0.001); float q=u.x/2.0+0.5*mod(r,2.0); vec2 e=vec2(min(fract(q),1.0-fract(q))*2.0,abs(fract(u.y/1.2+0.5)-0.5)*1.2); float a=max(0.03,px*0.6); k=mix(1.0,0.72,(1.0-smoothstep(a*0.6,a*1.4,min(e.x,e.y)))*(1.0-smoothstep(0.12,0.45,px)))*(1.0+0.06*(h(vec2(floor(q),r))-0.5)); }
  o=vec4(c*k*L*uFade,uFade); }`;
 // Ground pass. aV: x y (metres), height or kind, colour index; three programs in one by uMode.
 const GVS = `#version 300 es
@@ -115,7 +121,7 @@ export function createScenery(map, getLook) {
   }
   function setup(gl) {
     if (R && R.gl === gl && gl.isProgram(R.solid.p)) return;
-    R = { gl, solid: program(gl, VS, FS), ground: program(gl, GVS, GFS), comp: program(gl, CVS, CFS), empty: gl.createVertexArray(), tex: null, fbo: null, tw: 0, th: 0, prop: {} };
+    studded = null; R = { gl, solid: program(gl, VS, FS), ground: program(gl, GVS, GFS), comp: program(gl, CVS, CFS), empty: gl.createVertexArray(), tex: null, fbo: null, tw: 0, th: 0, prop: {} };
     for (const [k, m] of Object.entries(PROPS)) R.prop[k] = { vbo: upload(gl, solidBytes([m], null)), n: m.count, inst: gl.createBuffer(), count: 0, vao: null };
     R.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 0, 1, -1, 0, 0, 1, 1, 0, 0, -1, -1, 0, 0, 1, 1, 0, 0, -1, 1, 0, 0]), gl.STATIC_DRAW);
     R.blob = gl.createBuffer(); R.light = gl.createBuffer(); R.blobN = R.lightN = 0;
@@ -123,7 +129,7 @@ export function createScenery(map, getLook) {
     if (props) props.dirty = true;
   }
   const upload = (gl, bytes) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW); return b; };
-  // Packs meshes: position 3f, normal 3 bytes, uv 2f, material and tint 2 bytes: 28 bytes a vertex.
+  // Packs meshes: position 3f, normal 3 bytes, uv 2f, material, tint and pattern 3 bytes: 28 bytes a vertex.
   const VB = 28;
   function solidBytes(meshes, shift) {
     const n = meshes.reduce((s, m) => s + m.count, 0), buf = new ArrayBuffer(n * VB), f = new Float32Array(buf), b = new Int8Array(buf), u = new Uint8Array(buf);
@@ -135,7 +141,7 @@ export function createScenery(map, getLook) {
         f[q] = v[i] * (s ? s[2] : 1) + (s ? s[0] : 0); f[q + 1] = v[i + 1] * (s ? s[3] : 1) + (s ? s[1] : 0); f[q + 2] = v[i + 2];
         b[o + 12] = v[i + 3] * 127; b[o + 13] = v[i + 4] * 127; b[o + 14] = v[i + 5] * 127;
         f[q + 4] = v[i + 6]; f[q + 5] = v[i + 7];
-        u[o + 24] = v[i + 8]; u[o + 25] = Math.min(255, v[i + 9] * 128);
+        u[o + 24] = v[i + 8] & 255; u[o + 25] = Math.min(255, v[i + 9] * 128); u[o + 26] = v[i + 8] >> 8;
       }
     });
     return buf;
@@ -145,7 +151,7 @@ export function createScenery(map, getLook) {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VB, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.BYTE, true, VB, 12);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, VB, 16);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.UNSIGNED_BYTE, false, VB, 24);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.UNSIGNED_BYTE, false, VB, 24);
     if (inst) { gl.bindBuffer(gl.ARRAY_BUFFER, inst); for (const [l, n, off] of [[4, 4, 0], [5, 2, 16]]) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 24, off); gl.vertexAttribDivisor(l, 1); } }
     gl.bindVertexArray(null);
     return a;
@@ -174,21 +180,40 @@ export function createScenery(map, getLook) {
     if (c.gpu) return c.gpu;
     const n = c.cells.reduce((k, q) => k + q.capN, 0), g = { buf: [], vao: [] };
     const buf = new ArrayBuffer(n * VB), f = new Float32Array(buf), u = new Uint8Array(buf);
-    const lift = getLook() === 'lego' ? 0.46 : 0.06; // Brick Town has a brick plate on top of the walls
     let o = 0;
     for (const q of c.cells) {
       q.cap0 = o / VB;
-      for (const it of q.items) if (it.mat >= 0) for (const i of it.tris) { const x = it.flat[i * 2], y = it.flat[i * 2 + 1], w = o >> 2; f[w] = x; f[w + 1] = y; f[w + 2] = it.top + lift + it.h * 0.12; u[o + 14] = 127; f[w + 4] = x - q.x; f[w + 5] = y - q.y; u[o + 24] = it.mat; u[o + 25] = 106 + it.h * 36; o += VB; }
+      for (const it of q.items) if (it.mat >= 0) for (const i of it.tris) { const x = it.flat[i * 2], y = it.flat[i * 2 + 1], w = o >> 2; f[w] = x; f[w + 1] = y; f[w + 2] = it.top + 0.06 + it.h * 0.12; u[o + 14] = 127; f[w + 4] = x - q.x; f[w + 5] = y - q.y; u[o + 24] = it.mat; u[o + 25] = 106 + it.h * 36; o += VB; }
     }
     const v = upload(gl, buf); g.buf.push(v); g.caps = solidVao(gl, v, null); g.vao.push(g.caps);
     c.gpu = g; return g;
   }
+  // For row houses: a test whether a place (in the metres of building `me`) lies in another house about as high.
+  const DOOR = 24;
+  function doorAt(ch, me) {
+    if (!ch.doors) {
+      ch.doors = new Map();
+      for (const q of ch.cells) for (const it of q.items) {
+        const b = it.box = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of it.rings[0]) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); }
+        for (let i = Math.floor(b[0] / DOOR); i <= Math.floor(b[2] / DOOR); i++) for (let j = Math.floor(b[1] / DOOR); j <= Math.floor(b[3] / DOOR); j++) { const k = i + ',' + j, l = ch.doors.get(k); if (l) l.push(it); else ch.doors.set(k, [it]); }
+      }
+    }
+    return (mx, my) => {
+      const x = me.at[0] + mx * me.at[2], y = me.at[1] + my * me.at[3];
+      for (const it of ch.doors.get(Math.floor(x / DOOR) + ',' + Math.floor(y / DOOR)) || []) {
+        if (it === me || it.top < me.top - 3 || it.base > me.top || x < it.box[0] || x > it.box[2] || y < it.box[1] || y > it.box[3]) continue;
+        let inn = false; for (const r of it.rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) inn = !inn;
+        if (inn) return true;
+      }
+      return false;
+    };
+  }
   // Full detail of one cell: roofs, the shadows and the light round its buildings.
-  function buildNear(gl, q) {
-    const meshes = [], shifts = [], pr = [], shadow = [], halo = [];
+  function buildNear(gl, q, ch) {
+    const meshes = [], shifts = [], pr = [], rows = [], shadow = [], halo = [];
     q.items.forEach((it, n) => {
-      const r = it.made.roof && it.made.roof();
-      if (r) { if (r.mesh.count) { meshes.push(r.mesh); shifts.push(it.at); } for (const [k, px, py, z, a, s] of r.props) pr.push([k, it.at[0] + px * it.at[2], it.at[1] + py * it.at[3], z, s, a]); }
+      const r = it.made.roof && it.made.roof(getLook() === 'lego' ? doorAt(ch, it) : undefined);
+      if (r) { if (r.mesh.count) { meshes.push(r.mesh); shifts.push(it.at); } for (const [k, px, py, z, a, s] of r.props) pr.push([k, it.at[0] + px * it.at[2], it.at[1] + py * it.at[3], z, s, a]); for (const [px, py, dx, dy, k, z, mat, t] of r.rows) rows.push(it.at[0] + px * it.at[2], it.at[1] + py * it.at[3], dx * it.at[2], dy * it.at[3], k, z, matIndex(mat), t); }
       if (it.base > 4) return;
       const H = it.top;
       for (const i of it.tris) shadow.push(it.flat[i * 2], it.flat[i * 2 + 1], H, 0);
@@ -202,7 +227,7 @@ export function createScenery(map, getLook) {
         }
       });
     });
-    const solid = solidBytes(meshes, shifts), g = { buf: [upload(gl, solid), upload(gl, new Float32Array(shadow)), upload(gl, new Float32Array(halo))], vao: [], n: solid.byteLength / VB, shadowN: shadow.length / 4, haloN: halo.length / 4, props: pr };
+    const solid = solidBytes(meshes, shifts), g = { buf: [upload(gl, solid), upload(gl, new Float32Array(shadow)), upload(gl, new Float32Array(halo))], vao: [], n: solid.byteLength / VB, shadowN: shadow.length / 4, haloN: halo.length / 4, props: pr, rows };
     g.solid = solidVao(gl, g.buf[0], null); g.shadow = groundVao(gl, g.buf[1]); g.halo = groundVao(gl, g.buf[2]); g.vao.push(g.solid, g.shadow, g.halo);
     return g;
   }
@@ -212,22 +237,47 @@ export function createScenery(map, getLook) {
     if (!R || !O || !world || map.getZoom() < MIN_ZOOM - 0.4) return;
     const c = map.getCenter(), b = (map.getBearing() * Math.PI) / 180, ahead = Math.min(500, (40000 / 2 ** (map.getZoom() - 8)) * (map.getPitch() / 60));
     const x = (mercX(c.lng) - O.x) / O.k + Math.sin(b) * ahead, y = (O.y - mercY(c.lat)) / O.k + Math.cos(b) * ahead;
-    const all = []; for (const ch of chunks.values()) for (const q of ch.cells) all.push([Math.hypot(q.x - x, q.y - y), q]);
+    const all = []; for (const ch of chunks.values()) for (const q of ch.cells) all.push([Math.hypot(q.x - x, q.y - y), q, ch]);
     all.sort((p, r) => p[0] - r[0]);
     const t0 = performance.now(); let n = 0, changed = false, more = false;
-    for (const [d, q] of all) {
+    for (const [d, q, ch] of all) {
       n += q.items.length;
       const near = d < 1500 && (n <= nearMax() || d < CELL);
-      if (near && !q.near) { if (performance.now() - t0 > 9) { more = true; continue; } const t = performance.now(); q.near = buildNear(R.gl, q); spent += performance.now() - t; changed = true; }
+      if (near && !q.near) { if (performance.now() - t0 > 9) { more = true; continue; } const t = performance.now(); q.near = buildNear(R.gl, q, ch); spent += performance.now() - t; changed = true; }
       else if (!near && q.near && n > nearMax() * 1.35) { free(q.near); q.near = null; changed = true; }
     }
-    if (changed) { roofProps(); map.triggerRepaint(); }
+    if (changed) { if (!more || performance.now() - studT > 300) studded = null; roofProps(); map.triggerRepaint(); }
     if (more && !refining) refining = setTimeout(() => { refining = 0; refine(); }, 24);
   }
   function roofProps() { // dormers, chimneys, tanks... of every near roof, as one instance list per thing
     const list = {}; for (const ch of chunks.values()) for (const q of ch.cells) if (q.near) for (const [k, x, y, z, s, a] of q.near.props) (list[k] = list[k] || []).push(x, y, z, s, a, 1);
     const gl = R.gl;
     for (const [k, r] of Object.entries(R.prop)) { const a = list[k]; r.roofN = a ? a.length / 6 : 0; if (!a) continue; r.roof = r.roof || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, r.roof); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.DYNAMIC_DRAW); r.roofVao = r.roofVao || solidVao(gl, r.vbo, r.roof); }
+  }
+  // Brick Town: the studs of the roofs around you as real little cylinders, exactly on the painted ones.
+  let studded = null, studT = 0; // where and when the list was made
+  function studs(gl, x, y, r, max) {
+    if (!R.stud) { const m = new Mesh().tube(0, 0, 0, STUD_R, STUD_R, STUD_H, 'white', 8, false).tint(1.1); m.tube(0, 0, STUD_H - 0.001, STUD_R, STUD_R, 0.001, 'white', 8); m.v.splice(8 * 6 * STRIDE, 8 * 6 * STRIDE); R.stud = { n: m.count, vbo: upload(gl, solidBytes([m], null)), inst: gl.createBuffer(), count: 0 }; R.stud.vao = solidVao(gl, R.stud.vbo, R.stud.inst); }
+    if (studded && studded.r === r && Math.hypot(studded.x - x, studded.y - y) < r * 0.3) return studded;
+    const wide = r * 1.3, cells = [], a = [];
+    for (const ch of chunks.values()) for (const q of ch.cells) if (q.near && q.near.rows.length) { const d = Math.hypot(q.x - x, q.y - y); if (d < q.r + wide) cells.push([d, q.near.rows]); }
+    cells.sort((p, q) => p[0] - q[0]);
+    let far = wide;
+    for (const [, w] of cells) for (let i = 0; i < w.length; i += 8) {
+      const dx = w[i + 2], dy = w[i + 3], n = w[i + 4], px = w[i] - x, py = w[i + 1] - y, l = dx * dx + dy * dy;
+      // the part of the row inside the circle
+      const mid = -(px * dx + py * dy) / l, off = px * px + py * py - mid * mid * l, half = far * far - off; if (half <= 0) continue;
+      const s = Math.sqrt(half / l), i0 = Math.max(0, Math.ceil(mid - s)), i1 = Math.min(n - 1, Math.floor(mid + s)), p = Math.sqrt(l);
+      for (let k = i0; k <= i1; k++) a.push(w[i] + dx * k, w[i + 1] + dy * k, w[i + 5], p, w[i + 6], w[i + 7]);
+    }
+    let data = new Float32Array(a), n = a.length / 6, reach = r;
+    if (n > max) { // too many: the nearest ones only
+      const d = new Float32Array(n), o = new Uint32Array(n); for (let i = 0; i < n; i++) { d[i] = Math.hypot(a[i * 6] - x, a[i * 6 + 1] - y); o[i] = i; }
+      const lim = d.slice().sort()[max - 1], keep = o.filter((i) => d[i] <= lim), q = new Float32Array(keep.length * 6);
+      keep.forEach((i, j) => q.set(data.subarray(i * 6, i * 6 + 6), j * 6)); data = q; n = keep.length; reach = lim / 1.3;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.stud.inst); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); R.stud.count = n; studT = performance.now();
+    return (studded = { x, y, r, reach });
   }
   function propGpu(gl) {
     if (!props || !props.dirty) return;
@@ -294,7 +344,7 @@ export function createScenery(map, getLook) {
       gl.uniform1f(P.uFade, Math.min(1, Math.max(0, (z - 14.4) / 0.6)));
       const m = matrix(M, O), see = viewOf(m); gl.uniformMatrix4fv(P.uM, false, m); gl.uniform1f(P.uInst, 0);
       drawn = 0;
-      const full = z >= (getLook() === 'lego' ? 16.7 : ROOF_ZOOM); // further out plain roofs read better and cost less
+      const full = z >= ROOF_ZOOM; // further out plain roofs read better and cost less
       const tri = (n) => { gl.drawArrays(gl.TRIANGLES, 0, n); drawn += n / 3; };
       for (const c of chunks.values()) {
         const g = capsGpu(gl, c); let from = -1, to = 0;
@@ -304,6 +354,11 @@ export function createScenery(map, getLook) {
         for (const q of c.cells) if (full && q.near && q.near.n && see(q)) { gl.bindVertexArray(q.near.solid); tri(q.near.n); }
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
+      if (getLook() === 'lego' && z > 17.2 && quality) { // studs grow out of the painted ones as you come closer
+        const c = map.getCenter(), b = (map.getBearing() * Math.PI) / 180, mpx = EARTH * Math.cos((c.lat * Math.PI) / 180) / 512 / 2 ** z, view = 0.75 * Math.hypot(gl.drawingBufferWidth, gl.drawingBufferHeight) / (globalThis.devicePixelRatio || 1), r = Math.min(170, Math.sqrt(2 ** Math.round(Math.log2(view * mpx) * 2))), ahead = r * 0.35 * Math.min(1, map.getPitch() / 60);
+        const x = (mercX(c.lng) - O.x) / O.k + Math.sin(b) * ahead, y = (O.y - mercY(c.lat)) / O.k + Math.cos(b) * ahead, s = studs(gl, x, y, r, quality > 1 ? 9000 : 3500);
+        if (R.stud.count) { gl.uniform1f(P.uInst, 2); gl.uniform4f(P.uStud, x, y, s.reach, Math.min(1, (z - 17.2) / 0.6)); gl.bindVertexArray(R.stud.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, R.stud.n, R.stud.count); drawn += (R.stud.n * R.stud.count) / 3; }
+      }
       if (z < PROP_ZOOM) { gl.bindVertexArray(null); return; }
       propGpu(gl); gl.uniform1f(P.uInst, 1); gl.uniform1f(P.uFade, Math.min(1, (z - PROP_ZOOM) / 0.4));
       for (const r of Object.values(R.prop)) {
@@ -328,7 +383,7 @@ export function createScenery(map, getLook) {
     if (!refreshWorld() || !items.length) return;
     const p0 = items[0][0][0][0];
     if (!O || Math.hypot(mercX(p0[0]) - O.x, mercY(p0[1]) - O.y) / O.k > 25000) { // far from the old origin: start again there
-      O = originAt(mercX(p0[0]), mercY(p0[1])); props = null; placed = '';
+      O = originAt(mercX(p0[0]), mercY(p0[1])); props = null; placed = ''; studded = null;
       // Tiles that are still close are placed again; those far away are forgotten (blocks.js brings them back when needed).
       const old = [...chunks]; chunks.clear();
       for (const [k, c] of old) { release(c); const q = c.items[0][0][0][0]; if (Math.hypot(mercX(q[0]) - O.x, mercY(q[1]) - O.y) / O.k <= 25000) chunk(k, c.items); }
@@ -341,7 +396,7 @@ export function createScenery(map, getLook) {
       const sx = (X(lo + 0.001) - x) / 0.001 / (111320 * Math.cos((la * Math.PI) / 180)), sy = (Y(la + 0.001) - y) / 0.001 / 110540;
       const rings = poly.map((r, i) => { const q = r.slice(0, -1).map(([a, b]) => [X(a), Y(b)]); let s = 0; for (let j = 0, k = q.length - 1; j < q.length; k = j++) s += q[k][0] * q[j][1] - q[j][0] * q[k][1]; return (s > 0) === (i === 0) ? q : q.reverse(); });
       const flat = [], holes = []; rings.forEach((r, i) => { if (i) holes.push(flat.length / 2); for (const p of r) flat.push(p[0], p[1]); });
-      const tris = earcut(flat, holes), mat = made.roof || getLook() === 'lego' ? matIndex(plainRoof(getLook(), kind, top, h1, h2)) : -1;
+      const tris = earcut(flat, holes), mat = made.roof ? matIndex(plainRoof(getLook(), kind, top, h1, h2, made.info.wall)) : -1;
       const ck = Math.floor(x / CELL) + ',' + Math.floor(y / CELL); let q = cells.get(ck);
       if (!q) cells.set(ck, (q = { x: (Math.floor(x / CELL) + 0.5) * CELL, y: (Math.floor(y / CELL) + 0.5) * CELL, r: CELL * 0.71, items: [], capN: 0, near: null }));
       for (const r of rings) for (const p of r) q.r = Math.max(q.r, Math.hypot(p[0] - q.x, p[1] - q.y));
