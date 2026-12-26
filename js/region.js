@@ -2,10 +2,12 @@
 // One small lookup against Photon (the same service as the place search), remembered per area so it
 // is asked again only after you moved about 25 km. Without a connection the last answer stands.
 import { CONFIG } from './config.js';
+import { rough } from './geo.js';
 
 const KEY = 'wb.country';
 let last = null;
-try { last = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { last = null; }
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(last)); } catch { /* private mode */ } };
+try { last = JSON.parse(localStorage.getItem(KEY) || 'null'); if (last?.pos) { last.pos = rough(last.pos); keep(); } } catch { last = null; } // older versions kept the exact spot
 let pending = null;
 
 function km(a, b) {
@@ -30,10 +32,7 @@ export async function countryAt(pos) {
       if (!res.ok) throw new Error(String(res.status));
       const json = await res.json();
       const cc = json.features && json.features[0] && json.features[0].properties && json.features[0].properties.countrycode;
-      if (cc) {
-        last = { cc: String(cc).toUpperCase(), pos: [pos[0], pos[1]] };
-        try { localStorage.setItem(KEY, JSON.stringify(last)); } catch { /* private mode */ }
-      }
+      if (cc) { last = { cc: String(cc).toUpperCase(), pos: rough(pos) }; keep(); }
     } catch { /* offline: keep what we know */ }
     pending = null;
     return knownCountry();
