@@ -1,10 +1,8 @@
 // Materials and light of the 3D scenery, per look: roofs, bark, leaves, lamps,
 // signs. One colour and one surface pattern per material name (js/mesh.js,
 // MAT_KEYS); night colours are derived, lights keep shining.
-import { MAT_KEYS } from './mesh.js';
-
-// Surface patterns, drawn by the shader in js/scenery.js.
-export const SURF = { plain: 0, tiles: 1, shingle: 2, slate: 3, seam: 4, light: 5, leaf: 6, gravel: 7, check: 8, block: 9, sign: 10, spots: 11, holo: 12, bricks: 13, stud: 14 };
+import { MAT_KEYS, SURF } from './mesh.js';
+export { SURF };
 
 const BASE = {
   roof: ['#b5573c', 'tiles'], roofb: ['#6b7480', 'slate'], roofc: ['#8a5a48', 'tiles'], roofd: ['#6f7f78', 'seam'],
@@ -13,6 +11,7 @@ const BASE = {
   leaf: ['#5d8f42', 'leaf'], leafb: ['#74a552', 'leaf'], leafc: ['#8fb35e', 'leaf'], trunk: ['#75583c', 'shingle'], bloom: ['#e2607f'], bloomb: ['#f3d25a'],
   lamp: ['#ffe2a6', 'light'], glow: ['#ffb84a', 'light'], glowb: ['#ff8a3a', 'light'], glowc: ['#ffd98a', 'light'],
   red: ['#c8392e'], blue: ['#2d62b8'], yellow: ['#f0c02e'], green: ['#3a9a4a'], white: ['#f2f0ea'], sign: ['#f2f0ea', 'sign'], rock: ['#8d877b'],
+  orange: ['#e8832a'], purple: ['#8f5f9f'], sand: ['#9db59a'], brown: ['#7a4a2a'],
 };
 
 // Sun: where the light comes from (degrees clockwise from north, degrees above
@@ -47,8 +46,8 @@ const LOOK = {
     mats: { roof: ['#ec3b2c', 'plain'], roofb: ['#2f78f0', 'plain'], roofc: ['#2fb84a', 'plain'], roofd: ['#ffb21e', 'plain'], flat: ['#efd9a6', 'gravel'], flatb: ['#ffcf5a'], trim: ['#ffffff'], trimb: ['#ffd23a'], wall: ['#f7ecd0', 'block'], wallb: ['#f2b88a', 'bricks'], stone: ['#d9cfe6', 'block'], metal: ['#b8bdd0'], dark: ['#2a2a38'], glass: ['#ffd84a', 'plain'], leaf: ['#34b233', 'spots'], leafb: ['#63cf45', 'plain'], leafc: ['#8fdc4a'], trunk: ['#a56a3a', 'shingle'], bloom: ['#ff5a9a'], bloomb: ['#ffe14a'], glow: ['#ffffff', 'light'], glowc: ['#7fe9ff', 'light'], glowb: ['#ff9ad0', 'light'], lamp: ['#fff2b0', 'light'], sign: ['#ffffff', 'check'], red: ['#ec3b2c'], blue: ['#2f78f0'], yellow: ['#ffd23a'], green: ['#23b04a'] },
     sun: [225, 55], shadow: 0.26, night: { lamp: 1.2, house: 0.5, houseCol: ['#ffd24a', '#ff7ab0', '#6fdcff'] },
   },
-  lego: { // roofs: studded plates in the classic colours
-    mats: { roof: ['#c91a09', 'stud'], roofb: ['#0a63c4', 'stud'], roofc: ['#2b8a4a', 'stud'], roofd: ['#f2cd37', 'stud'], flat: ['#a0a5a9', 'stud'], flatb: ['#f4f4ee', 'stud'], wall: ['#d9bb7b', 'stud'], leaf: ['#237841', 'plain'], leafb: ['#2f9a50', 'plain'], trunk: ['#7a4a2a', 'plain'], dark: ['#3b3f45'], lamp: ['#fff0a8', 'light'], red: ['#c91a09'], blue: ['#0055bf'], yellow: ['#f2cd37'], green: ['#237841'], white: ['#f4f4f0'], stone: ['#9ba19d', 'plain'], metal: ['#a0a5a9'] },
+  lego: { // plain plastic in the classic colours; the patterns (studs, joints) come from js/brickroof.js
+    mats: { roof: ['#c0200f'], roofb: ['#0f5cb8'], roofc: ['#22693f'], roofd: ['#5a5f68'], flat: ['#a3a8ac'], flatb: ['#7b8188'], trim: ['#f1f1ea'], trimb: ['#dcc592'], wall: ['#d9bb7b'], brown: ['#7d3f22'], sand: ['#93ad92'], orange: ['#fe8a18'], purple: ['#8f5f9f'], glass: ['#6cb8e6'], leaf: ['#237841', 'plain'], leafb: ['#2f9a50', 'plain'], trunk: ['#7a4a2a', 'plain'], dark: ['#33373d'], lamp: ['#fff0a8', 'light'], red: ['#c91a09'], blue: ['#0055bf'], yellow: ['#f2cd37'], green: ['#237841'], white: ['#f4f4f0'], stone: ['#9ba19d', 'plain'], metal: ['#a0a5a9'] },
     sun: [228, 50], shadow: 0.3, night: { lamp: 1, house: 0.4, houseCol: ['#ffd27a'] },
   },
   stellar: {

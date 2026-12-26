@@ -6,7 +6,10 @@
 export const MAT_KEYS = [
   'roof', 'roofb', 'roofc', 'roofd', 'flat', 'flatb', 'trim', 'trimb', 'wall', 'wallb', 'stone', 'metal', 'dark', 'glass', 'solar',
   'leaf', 'leafb', 'leafc', 'trunk', 'bloom', 'bloomb', 'lamp', 'glow', 'glowb', 'glowc', 'red', 'blue', 'yellow', 'green', 'white', 'sign', 'rock',
+  'orange', 'purple', 'sand', 'brown',
 ];
+// Surface patterns, drawn by the shader in js/scenery.js.
+export const SURF = { plain: 0, tiles: 1, shingle: 2, slate: 3, seam: 4, light: 5, leaf: 6, gravel: 7, check: 8, block: 9, sign: 10, spots: 11, holo: 12, bricks: 13, stud: 14, slope: 15, brick: 16, row: 17 };
 const IDX = Object.fromEntries(MAT_KEYS.map((k, i) => [k, i]));
 export const matIndex = (k) => { if (!(k in IDX)) throw new Error('no material ' + k); return IDX[k]; };
 
@@ -14,10 +17,12 @@ export const matIndex = (k) => { if (!(k in IDX)) throw new Error('no material '
 export const STRIDE = 10;
 
 export class Mesh {
-  constructor() { this.v = []; this.h = 1; }
+  constructor() { this.v = []; this.h = 1; this.k = 1; this.s = 0; }
   get count() { return this.v.length / STRIDE; }
   tint(f) { this.h = f; return this; }
-  vert(p, n, u, v, m) { this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], u, v, m, this.h); }
+  // Pattern for what follows, whatever the material's own is ('' = the material's own). Kept above the material number.
+  surf(name) { this.s = name ? (SURF[name] + 1) * 256 : 0; return this; }
+  vert(p, n, u, v, m) { this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], u * this.k, v * this.k, m + this.s, this.h); }
   tri(a, b, c, mat, uv, n) {
     n = n || normal(a, b, c);
     const m = matIndex(mat), q = uv || [[0, 0], [1, 0], [0, 1]];

@@ -3,6 +3,7 @@
 // neon rims, shingles behind false fronts, mushroom caps, hologram edges.
 // blocks.js calls crown() once per building with its outline in metres.
 import earcut from '../vendor/earcut.js';
+import { brickCrown, brickPlan } from './brickroof.js';
 
 const close = (r) => [...r, r[0]];
 const hyp = Math.hypot;
@@ -245,6 +246,8 @@ const CROWN = {
     parapet(b, top, 1.2, 0.5, 'sign', 'flat'); for (const [x, y] of corners(b, 0.6).slice(0, 8)) b.prop('pennant', x, y, top + 1.1, h1 * 6, 1.4); if (area > 300) furnish(b, top + 0.12, ['vent', 'ac'], 4);
   },
 
+  lego(b) { brickCrown(b, { cap, band, slope, shift, simple }); }, // brickroof.js
+
   stellar(b) {
     const { top, h1, h2, area } = b, ruin = h1 < 0.3;
     if (ruin && b.half > 1.5) { cap(b, b.rings, top + 0.05, 'dark'); teeth(b, top, 0.6, 2.2, 1, 0.5, 'wallb', 0.3, 4.5); band(b, b.rings.map((r) => shift(r, -0.05)), top - 0.18, top + 0.05, 'glow'); return; }
@@ -261,14 +264,14 @@ function strip(b, e, s, z0, z1, w, mat) { const P = (d, z) => [...onEdge(e, s + 
 function blade(b, e, s, ztop, h, mat) { if (h < 2) return; const [x, y] = onEdge(e, s, -0.95); b.mesh.box(x, y, ztop - h, 0.24, 1.4, h, 'dark', edgeAngle(e)); for (let z = ztop - h + 0.3; z < ztop - 0.8; z += 1.1) b.mesh.box(x, y, z, 0.3, 0.95, 0.75, mat, edgeAngle(e)); }
 
 // The colour a roof shows from far away, where crown() is not worth its triangles.
-export function plainRoof(look, kind, top, h1, h2) {
+export function plainRoof(look, kind, top, h1, h2, wall) {
   switch (look) {
     case 'normal': return top <= 30 && kind !== 'hall' ? (top > 15 ? 'roofb' : 'roof') : 'flat';
     case 'la': return top <= 9 && kind !== 'hall' && h1 < 0.72 ? (h2 < 0.7 ? 'roof' : 'roofb') : laFlat(kind, h1);
     case 'souls': return top <= 26 && kind !== 'hall' ? (h1 < 0.55 ? 'roof' : h1 < 0.85 ? 'roofb' : 'roofc') : 'flat';
     case 'west': return kind === 'tower' ? 'flat' : h1 < 0.5 ? 'roof' : 'roofb';
     case 'kart': return kind === 'hall' || kind === 'tower' || kind === 'glass' ? 'flat' : ['roof', 'roofb', 'roofc', 'roofd'][Math.floor(h2 * 3.99)];
-    case 'lego': return ['roof', 'roofb', 'roofc', 'roofd', 'flat', 'flatb', 'wall'][Math.floor(h2 * 6.99)];
+    case 'lego': return brickPlan(kind, top, h1, h2, wall).far;
     default: return 'flat';
   }
 }

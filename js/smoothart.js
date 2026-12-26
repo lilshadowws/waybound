@@ -4,7 +4,7 @@
 // Each painter draws one tile on a canvas whose units are texels (the same
 // tile sizes as the pixel textures), so storeys and windows line up exactly.
 
-import { MOSAIC, PALETTE as BRICKS, TILE_STUDS } from './brickgrid.js';
+import { PALETTE as BRICKS } from './brickgrid.js';
 
 const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
 
@@ -97,19 +97,6 @@ function bricks(g, t, w, h, own = 1) {
       brick(g, pickColour(t, own), x * 8, row * 8, bw * 8, 8);
       x += bw;
     });
-  }
-}
-
-// The roof mosaic from the shared grid (see brickgrid.js): 8 x 8 studs.
-function mosaic(g, t, studs) {
-  const k = t.night ? 0.3 : 1, S = 8;
-  t.rect(0, 0, TILE_STUDS * S, TILE_STUDS * S, 'rgb(20,20,22)');
-  for (const b of MOSAIC.bricks) {
-    const p = BRICKS[b.k], c = [p[0] * k, p[1] * k, p[2] * k];
-    brick(g, c, b.x * S, b.y * S, b.w * S, b.h * S);
-    if (!studs) continue;
-    const tt = { ...t, rgb: (f = 1, a = 1) => `rgba(${clamp(c[0] * f)},${clamp(c[1] * f)},${clamp(c[2] * f)},${a})` };
-    for (let i = 0; i < b.w; i++) for (let j = 0; j < b.h; j++) stud(g, tt, (b.x + i) * S + S / 2, (b.y + j) * S + S / 2);
   }
 }
 
@@ -222,8 +209,6 @@ export const SMOOTH = {
     }
     rect(0, 15.2, 64, 0.8, 'rgba(0,0,0,0.22)');
   },
-  lmosaic(g, t) { mosaic(g, t, false); }, // roof under the raised bricks: the same bricks, no painted studs, so a cut brick at the edge stays coloured
-  lmosaicp(g, t) { mosaic(g, t, true); }, // always painted studs (roofs too big for 3D studs)
   lstud(g, t) { // plate with 2 x 2 studs
     const { rgb, rect } = t;
     rect(0, 0, 16, 16, rgb(0.92));
