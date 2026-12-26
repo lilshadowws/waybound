@@ -76,7 +76,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
       for (const [ev, fn] of Object.entries(handlers)) ch.on('broadcast', { event: ev }, (m) => { if (c.ch === ch && chans.get(topic) === c) fn(m.payload || {}); });
       ch.subscribe((status) => {
         if (c.ch !== ch || chans.get(topic) !== c) return;
-        if (status === 'SUBSCRIBED') { c.on = true; c.tries = 0; onUp(); }
+        if (status === 'SUBSCRIBED') { clearTimeout(c.timer); c.timer = c.again = null; c.on = true; c.tries = 0; onUp(); } // also when the library got it back by itself, before the timer below
         else if (!c.timer) {
           c.on = false; onDown();
           c.timer = setTimeout(c.again = () => {

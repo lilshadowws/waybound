@@ -74,7 +74,10 @@ const tests = {
     const r = await settle([host.core.leaveParty(), all[1].core.leaveParty(), all[1].core.joinParty(code), all[2].core.leaveParty(), all[3].core.joinParty(other.code), all[4].core.plan('dest', { name: 'A', lat: 48, lon: 16 }), all[5].core.plan('dest', { name: 'B', lat: 48, lon: 16 }),
       all[6].core.joinParty(other.code), all[9].core.joinParty(code), all[7].core.plan('stop_add', { name: 'S', lat: 48, lon: 16 }), all[8].core.setProfile({ username: `m8x_${run}` })]);
     const odd = r.filter((x) => x.status === 'rejected').map((x) => x.reason.code + ' ' + (x.reason.cause?.message || '')); assert.ok(odd.every((x) => /^(wrong_code|no_party|full)/.test(x)), odd.join('; '));
-    await until('everybody sees what the server says', async () => { for (const p of all) { const t = await p.core.rpc('my_party'); if ((t?.rev ?? 0) !== (p.st.party?.rev ?? 0) || (t?.members.length ?? 0) !== p.st.members.length || (t && p.st.link !== 'on')) return false; } return true; });
+    let differs = '';
+    const same = async () => { for (const p of all) { const t = await p.core.rpc('my_party'), s = p.st, here = [s.party?.id, s.party?.rev, s.members.length, s.party && s.link].join(), there = [t?.id, t?.rev, t?.members.length || 0, t && 'on'].join(); if (here !== there) { differs = `${p.name}: ${here} but ${there}`; return false; } } return true; };
+    // A phone that asked for a channel just when its name changed is refused, and the live server makes it wait 5 seconds for each
+    await until('everybody sees what the server says', same, 45000).catch((e) => { throw new Error(`${e.message}; ${differs}`); });
     const bad = sql(`select count(*) from public.parties p where (select count(*) from public.party_members m where m.party_id = p.id and m.role = 'host' and m.user_id = p.owner) <> 1`);
     assert.equal(bad, '0', 'each party has one host, its owner');
     return [all, odd.length ? odd.join('; ') : ''];
