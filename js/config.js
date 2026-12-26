@@ -50,5 +50,5 @@ export const CONFIG = {
   start: { center: [10.0, 51.0], zoom: 5 },
 };
 
-// Another server for testing, on this device only: localStorage['wb.supabase'] = '{"url":"http://127.0.0.1:54321","key":"…"}'
-try { Object.assign(CONFIG.supabase, JSON.parse(localStorage.getItem('wb.supabase') || '{}')); } catch { /* ignore */ }
+// Another server for testing, only where the app itself runs on this computer: localStorage['wb.supabase'] = '{"url":"http://127.0.0.1:54321","key":"…"}'
+try { if (['localhost', '127.0.0.1'].includes(location.hostname)) Object.assign(CONFIG.supabase, JSON.parse(localStorage.getItem('wb.supabase') || '{}')); } catch { /* ignore */ }

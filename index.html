@@ -2,6 +2,23 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- What this page may load, and where it may send something. A new service needs its address here, or the browser refuses it.
+       The sha256 belongs to the script below; tests/page.test.mjs says the new one when that changes. -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    script-src 'self' 'wasm-unsafe-eval' 'sha256-0fDySrwYyaYssQqVmMnKbMErs7uT3YUpldFy5oYZ32o=';
+    worker-src 'self' blob:; child-src 'self' blob:;
+    style-src 'self' 'unsafe-inline'; style-src-elem 'self';
+    img-src 'self' data: blob: https://tiles.openfreemap.org https://server.arcgisonline.com https://s3.amazonaws.com;
+    font-src 'self'; media-src 'self' blob: data:; manifest-src 'self' blob:;
+    connect-src 'self' blob: data:
+      https://pszkhhoxueydolzacnuc.supabase.co wss://pszkhhoxueydolzacnuc.supabase.co
+      https://tiles.openfreemap.org https://server.arcgisonline.com https://s3.amazonaws.com
+      https://photon.komoot.io https://routing.openstreetmap.de https://api.transitous.org
+      https://overpass-api.de https://*.overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee
+      https://huggingface.co https://*.huggingface.co https://*.hf.co;
+    frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <title>Waybound</title>
   <meta name="description" content="Maps and navigation where friends' ways are bound together.">
@@ -10,7 +27,18 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <script>try { if (JSON.parse(localStorage.getItem('wb.solidBar')) === false) document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').setAttribute('content', 'black-translucent'); } catch (e) {}</script>
+  <script>
+    // Another site must not show Waybound inside its own page: what you tap there could be something else than you see.
+    (function () {
+      var strange = false;
+      try { strange = self !== top && top.location.origin !== location.origin; } catch (e) { strange = true; }
+      if (!strange) return;
+      document.documentElement.innerHTML = '<body><a target="_blank" rel="noopener">Open Waybound</a></body>';
+      document.querySelector('a').href = location.origin + location.pathname;
+      window.stop();
+    })();
+    try { if (JSON.parse(localStorage.getItem('wb.solidBar')) === false) document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').setAttribute('content', 'black-translucent'); } catch (e) {}
+  </script>
   <meta name="apple-mobile-web-app-title" content="Waybound">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">

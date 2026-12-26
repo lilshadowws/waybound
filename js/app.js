@@ -1127,7 +1127,7 @@ function placeInfoHtml(info) {
   const bits = [];
   if (info.hours) bits.push(`<li>${icon('clock', 22)}<span>${escapeHtml(info.hours.replace(/;\s*/g, '; '))}</span></li>`);
   if (phone) bits.push(`<li>${icon('phone', 22)}<a href="tel:${escapeHtml(phone.replace(/[^\d+]/g, ''))}">${escapeHtml(phone)}</a></li>`);
-  if (web) bits.push(`<li>${icon('globe', 22)}<a href="${escapeHtml(web)}" target="_blank" rel="noopener">${escapeHtml(web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></li>`);
+  if (web) bits.push(`<li>${icon('globe', 22)}<a href="${escapeHtml(web)}" target="_blank" rel="noopener noreferrer">${escapeHtml(web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></li>`);
   return bits.length ? `<ul class="place-info">${bits.join('')}</ul>` : '';
 }
 
@@ -1774,7 +1774,7 @@ function transitBanner(n) {
 function handOver(n) {
   const [lon, lat] = n.dest.coord;
   const g = { car: 'driving', bike: 'bicycling', foot: 'walking', transit: 'transit' }[n.mode], a = { car: 'd', bike: 'b', foot: 'w', transit: 'r' }[n.mode];
-  return `<h3>${tr('With the screen off')}</h3><p class="note">${tr('Browsers pause Waybound then. Continue in a maps app instead:')}</p><div class="row"><a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${g}">Google Maps</a><a class="btn small" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${a}">Apple Maps</a></div>`;
+  return `<h3>${tr('With the screen off')}</h3><p class="note">${tr('Browsers pause Waybound then. Continue in a maps app instead:')}</p><div class="row"><a class="btn small" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${g}">Google Maps</a><a class="btn small" target="_blank" rel="noopener noreferrer" href="https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${a}">Apple Maps</a></div>`;
 }
 
 // The arrow at the side of the bottom banner opens what is still to come.
@@ -2201,8 +2201,8 @@ function settingsPageHtml(page) {
     <p class="note">${tr('Long-press the map to drop a pin. Tap the speed to switch units.')}</p>
     <p class="note" id="scr-info"></p>
     <h3>${tr('Credits')}</h3>
-    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener">Geofabrik</a> (ODbL). Hill shading from <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a> (AWS Open Data; Mapzen, SRTM, EU-DEM and others). </p>
-    <p class="note">${tr('Official speed limits')}: ${Object.values(LIMIT_SOURCES).map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${escapeHtml(s.credit)}</a> (${escapeHtml(s.licence)})`).join('; ')}. ${tr('Changed for the app: joined, simplified and cut into tiles.')}</p>`;
+    <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener noreferrer">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener noreferrer">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener noreferrer">Geofabrik</a> (ODbL). Hill shading from <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a> (AWS Open Data; Mapzen, SRTM, EU-DEM and others). </p>
+    <p class="note">${tr('Official speed limits')}: ${Object.values(LIMIT_SOURCES).map((s) => `<a href="${s.url}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.credit)}</a> (${escapeHtml(s.licence)})`).join('; ')}. ${tr('Changed for the app: joined, simplified and cut into tiles.')}</p>`;
     default: return '';
   }
 }

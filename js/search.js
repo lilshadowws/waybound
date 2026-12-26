@@ -89,12 +89,13 @@ async function photonSearch(query, near, signal) {
   const res = await fetch(`${CONFIG.geocoder}?${params}`, { signal });
   if (!res.ok) throw new Error(`Search failed (${res.status})`);
   const json = await res.json();
-  return json.features.map((f) => {
+  const numbers = (l, n) => (Array.isArray(l) && l.length >= n && l.slice(0, n).every(Number.isFinite) ? l.slice(0, n) : null);
+  return json.features.filter((f) => numbers(f.geometry?.coordinates, 2)).map((f) => {
     const { title, subtitle } = label(f.properties);
     return {
       title, subtitle, kind: kind(f.properties),
-      coord: f.geometry.coordinates,
-      extent: f.properties.extent || null, // [minLon, maxLat, maxLon, minLat]
+      coord: numbers(f.geometry.coordinates, 2),
+      extent: numbers(f.properties.extent, 4), // [minLon, maxLat, maxLon, minLat]
       osm: f.properties.osm_type && f.properties.osm_id ? `${String(f.properties.osm_type).toLowerCase()}${f.properties.osm_id}` : null,
     };
   });

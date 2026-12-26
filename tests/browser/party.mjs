@@ -26,6 +26,11 @@ await check('join through an invite link while signed out, in German', async () 
   await cleo.drive(at(-900, -400), 10, 60);
   await cleo.panel(); await cleo.see('Melde dich an, um der Party beizutreten.');
   await cleo.signUp();
+  // A link alone does not put anybody into a party: it shows whose it is and asks
+  const ask = cleo.page.locator('#sheet-body'); await cleo.page.locator('[data-p=joininvite]').waitFor();
+  assert.match(await ask.textContent(), new RegExp(`beitreten\\?.*(${anna.name}.*Gastgeber · Mitspieler: 2|Partycode: ${code}).*sehen, wo du bist`, 's')); await cleo.shot('02-invited');
+  assert.equal(await anna.state('(s) => s.members.length'), 2, 'not in it before the tap');
+  await cleo.act('joininvite');
   await cleo.until('joined', '(s) => s.members.length === 3');
   await cleo.see('Party verlassen');
   assert.ok(!cleo.page.url().includes('party='), 'code gone from the address');

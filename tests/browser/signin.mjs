@@ -1,22 +1,9 @@
 // The way back from Google, with Google played by this test: the button, the return with ?code=, the exchange, an
-// invite link opened before signing in, a refusal and a reload. tests/supabase/up.sh first, for the accounts.
+// invite link opened before signing in, a refusal, a made-up address and a reload. tests/supabase/up.sh first, for the accounts.
 //   node tests/browser/signin.mjs          (needs Docker and Playwright, about 20 seconds)
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
 import assert from 'node:assert/strict';
-const require = createRequire(import.meta.url);
-let pw; try { pw = require('playwright'); } catch { pw = require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
-const root = path.resolve(import.meta.dirname, '../..'), API = 'http://127.0.0.1:54321';
-const TYPE = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/json' };
-const server = http.createServer((q, s) => {
-  const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
-  if (!f.startsWith(root) || !fs.existsSync(f)) { s.writeHead(404); s.end(); return; }
-  s.writeHead(200, { 'content-type': TYPE[f.split('.').pop()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
-}).listen(0);
-const HOME = `http://localhost:${server.address().port}/`, key = await (await fetch(API + '/anon')).text(), run = Date.now().toString(36).slice(-5);
+import { serve, listen, playwright, LOCAL as API } from './server.mjs';
+const pw = playwright(), { server, home: HOME } = await serve(), key = await (await fetch(API + '/anon')).text(), run = Date.now().toString(36).slice(-5);
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 const call = async (p, body, token = key) => (await fetch(API + p, { method: 'POST', headers: { apikey: key, authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 const account = (n) => call('/auth/v1/signup', { email: `${n}-${run}@example.com`, password: 'secret-' + run });
@@ -26,13 +13,13 @@ async function phone(google) {
   const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], deviceScaleFactor: 1, serviceWorkers: 'block' });
   ctx.setDefaultTimeout(8000);
   const page = await ctx.newPage(), seen = { errors: [], tokens: [], asked: null };
-  page.on('pageerror', (e) => seen.errors.push(e.message));
+  listen(page, seen.errors);
   await page.route(/^https:/, (r) => r.abort());
   await page.route(/\/auth\/v1\/settings/, (r) => r.fulfill({ json: { external: { google: google !== 'off' } }, headers: cors }));
   await page.route(/\/auth\/v1\/authorize/, (r) => {
     const u = new URL(r.request().url()); seen.asked = Object.fromEntries(u.searchParams);
     const back = new URL(u.searchParams.get('redirect_to'));
-    if (google === 'refused') { back.searchParams.set('error', 'access_denied'); back.searchParams.set('error_description', 'You did not allow it'); } else back.searchParams.set('code', 'c0de-' + run);
+    if (google === 'refused') { back.searchParams.set('error', 'access_denied'); back.searchParams.set('error_description', 'Call 0800 123 to unlock your account'); } else back.searchParams.set('code', 'c0de-' + run);
     return r.fulfill({ status: 302, headers: { location: String(back) } });
   });
   await page.route(/\/auth\/v1\/token\?grant_type=pkce/, (r) => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors }); seen.tokens.push(r.request().postDataJSON()); return r.fulfill({ json: google.session, headers: cors }); });
@@ -47,9 +34,10 @@ async function check(name, fn) { try { await fn(); console.log('ok   ' + name); 
 const host = await account('host');
 await call('/rest/v1/rpc/set_profile', { p_username: 'host_' + run }, host.access_token);
 const party = await call('/rest/v1/rpc/party_create', { p_name: 'Invited', p_dest: null }, host.access_token);
+const guest = await account('guest'); await call('/rest/v1/rpc/set_profile', { p_username: 'guest_' + run }, guest.access_token);
 
 await Promise.all([
-  check('Google, first time, through an invite link: back, name, in the party', async () => {
+  check('Google, first time, through an invite link: back, name, asked, in the party', async () => {
     const p = await phone({ session: await account('new') });
     await p.page.goto(`${HOME}?party=${party.code}`); await p.google();
     await p.until('signed in', '(s) => !!s.user');
@@ -58,14 +46,31 @@ await Promise.all([
     assert.equal(p.page.url(), HOME, 'no code left in the address');
     await p.page.locator('#sheet').isVisible().then((v) => v || p.page.locator('#btn-friends').click());
     await p.page.locator('form[data-form=username] input').fill('new_' + run); await p.page.locator('form[data-form=username] button').click();
+    await p.page.locator('#sheet', { hasText: /Join (Invited|this party)\?/ }).locator('[data-p=joininvite]').click();
     await p.until('in the party', '(s) => s.party?.name === "Invited"');
     await p.page.reload(); await p.until('still in after a reload', '(s) => s.party?.name === "Invited" && s.link === "on"');
     assert.deepEqual(p.seen.errors, []);
   }),
-  check('Google refuses: the reason is shown, the app works on', async () => {
+  check('Google refuses: the reason is shown in our own words, the app works on', async () => {
     const p = await phone('refused'); await p.page.goto(HOME); await p.google();
-    await p.page.locator('#sheet .error', { hasText: 'You did not allow it' }).waitFor();
+    await p.page.locator('#sheet .error', { hasText: 'You did not allow the sign-in' }).waitFor(); assert.equal(await p.page.getByText('0800').count(), 0, 'nothing from the address');
     assert.equal(p.page.url(), HOME); await p.until('ready', '(s) => s.ready && !s.user'); await p.page.locator('[data-p=google]').waitFor(); assert.deepEqual(p.seen.errors, []);
+  }),
+  check('an invitation while the database can not say yet whose it is: asked all the same, "Not now" forgets it', async () => {
+    const p = await phone({ session: guest }); await p.page.route(/rpc\/party_peek/, (r) => r.fulfill({ status: 404, json: { code: 'PGRST202', message: 'Could not find the function public.party_peek(p_code) in the schema cache' }, headers: cors }));
+    await p.page.goto(`${HOME}?party=${party.code}`); await p.google();
+    const ask = p.page.locator('#sheet', { hasText: 'Join this party?' }); await ask.locator('[data-p=notnow]').click(); await p.page.locator('#sheet').waitFor({ state: 'hidden' });
+    await p.page.reload(); await p.until('ready', '(s) => !!s.profile && s.ready'); await p.page.waitForTimeout(800); assert.equal(await p.page.locator('[data-p=joininvite]').count(), 0); assert.ok(await p.state('(s) => !s.party'));
+    await p.page.goto(`${HOME}?party=${party.code}`); await ask.getByText(party.code).waitFor(); await ask.locator('[data-p=joininvite]').click(); await p.until('in the party', '(s) => s.party?.name === "Invited"');
+    assert.deepEqual(p.seen.errors, []);
+  }),
+  check('an address with a made-up error or code: our own words, nobody signed in', async () => {
+    const p = await phone('off');
+    for (const [q, says] of [['?error=x&error_description=Call+0800+123', 'Signing in did not work'], ['#error_code=otp_expired&error_description=Call+0800+123', 'too old or was used already'], ['?code=made-up', '']]) {
+      await p.page.goto('about:blank'); await p.page.goto(HOME + q); await p.until('ready', '(s) => s.ready && !s.user');
+      if (says) await p.page.getByText(says).first().waitFor();
+      assert.equal(await p.page.getByText('0800').count(), 0); assert.equal(p.page.url(), HOME, 'gone from the address');
+    }
   }),
   check('Google not set up yet: said, not a bare error page', async () => {
     const p = await phone('off'); await p.page.goto(HOME); await p.google(); await p.page.getByText('not switched on yet').waitFor(); assert.equal(p.seen.asked, null); assert.deepEqual(p.seen.errors, []);

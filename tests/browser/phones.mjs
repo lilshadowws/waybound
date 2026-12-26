@@ -1,21 +1,10 @@
 // Phones in real browsers for the party and chat tests, against the real Supabase services on this machine:
 // tests/supabase/up.sh first. What the variables SHOTS, SKIP, LOOK and so on do stands in party.mjs.
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
 import assert from 'node:assert/strict';
-const require = createRequire(import.meta.url);
-export let pw; try { pw = require('playwright'); } catch { pw = require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
-const root = path.resolve(import.meta.dirname, '../..'); export const REMOTE = !!process.env.WB_URL, API = process.env.WB_URL || 'http://127.0.0.1:54321';
-const TYPE = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/json', wasm: 'application/wasm' };
-const server = http.createServer((q, s) => {
-  const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
-  if (!f.startsWith(root) || !fs.existsSync(f)) { s.writeHead(404); s.end(); return; }
-  s.writeHead(200, { 'content-type': TYPE[f.split('.').pop()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
-}).listen(0);
-export const HOME = `http://localhost:${server.address().port}/`;
+import { serve, listen, playwright, LOCAL } from './server.mjs';
+export const pw = playwright(), REMOTE = !!process.env.WB_URL, API = process.env.WB_URL || LOCAL;
+const { server, home } = await serve();
+export const HOME = home;
 const key = process.env.WB_KEY || await (await fetch(API + '/anon')).text();
 export const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180);
 export const at = (e, n = 0) => [O[0] + e / KX, O[1] + n / 110540];
@@ -28,7 +17,7 @@ export async function phone(name, opts = {}) {
   const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], deviceScaleFactor: process.env.SHOTS ? Number(process.env.SCALE || 2) : 1, serviceWorkers: 'block', locale: opts.locale || 'en-GB', permissions: ['clipboard-read', 'clipboard-write'] });
   ctx.setDefaultTimeout(8000);
   const page = await ctx.newPage(), errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  listen(page, errors);
   page.on('console', (m) => { if (process.env.DEBUG) console.log(name, m.text()); });
   await page.route(/^https:/, (r) => {
     if (r.request().url().startsWith(API)) return r.continue();
