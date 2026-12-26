@@ -590,12 +590,7 @@ export function createPartyUI(app) {
     home: () => openFriends('home'), chat: () => openFriends('chat'), chats: () => openFriends('chats'), dm: (id) => openFriends('dm', id), host: () => openFriends('host'), profile: () => openFriends('profile'), person: (id) => openFriends('person', id),
     google: () => social.signInWith('google').catch((e) => { message = e.message; openFriends(); }),
     email: () => { authMode = 'email'; message = ''; openFriends(); }, auth: () => { authMode = ''; message = ''; openFriends(); },
-    signup: (_, el) => {
-      const f = el.closest('form');
-      if (!f.reportValidity()) return undefined;
-      message = f.elements.pass.value.length < 10 ? tr('Use at least 10 characters for the password.') : ''; // older accounts may have a shorter one
-      return message ? undefined : signIn(f, true);
-    },
+    signup: (_, el) => { const f = el.closest('form'); return f.reportValidity() ? signIn(f, true) : undefined; },
     signout: () => { view = 'home'; social.signOut(); },
     delete: () => sure('delete', tr('Tap again to delete your account and everything stored with it'), async () => { await social.deleteAccount(); toast(tr('Your account is deleted')); }),
     create: async () => { await social.createParty(partyName(), null); },

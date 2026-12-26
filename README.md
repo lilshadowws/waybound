@@ -180,7 +180,7 @@ The project `waybound` (Frankfurt, free plan) exists and is entered in `js/confi
 2. Run the files in `supabase/migrations/`, oldest first, in the **SQL editor**.
 3. **Realtime → Settings**: switch off **Allow public access**.
 4. **Authentication → URL Configuration**: site URL `https://lilshadowws.github.io/waybound/`, and the same address with `**` at the end as a redirect URL.
-5. **Authentication → Sign In / Providers → Email**: minimum password length 10.
+5. **Authentication → Sign In / Providers → Email**: minimum password length 12. The app names whatever number is set there.
 6. **Google sign-in**: in the [Google Cloud console](https://console.cloud.google.com/auth/clients) create an OAuth client of type *Web application* with the redirect URL `https://<project>.supabase.co/auth/v1/callback`, then enter its ID and secret under **Authentication → Sign In / Providers → Google**.
 7. Put the project URL and the **publishable** key into `supabase` in `js/config.js`. Both are meant to be public. Never put a secret or `service_role` key there: this repository is public.
 
