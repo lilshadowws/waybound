@@ -133,6 +133,7 @@ export async function iceServers() {
   if (ice && ice.until > Date.now()) return ice.servers;
   let servers = null;
   try { const { data } = await sb.functions.invoke('ice'); if (Array.isArray(data?.iceServers) && data.iceServers.length) servers = data.iceServers; } catch { /* not set up */ }
-  ice = { servers: servers || STUN, until: Date.now() + (servers ? 3 * 3600e3 : 600e3) };
+  ice = { servers: servers || STUN, until: Date.now() + (servers ? 3 * 3600e3 : 120e3) };
   return ice.servers;
 }
+export function voiceReport(report) { sb.functions.invoke('ice', { body: { report } }).catch(() => {}); }
