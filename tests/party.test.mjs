@@ -1,7 +1,7 @@
 // The rules of live positions, status, arrival times and the layout of the chat, without network or browser.
 import assert from 'node:assert/strict';
 import { shouldSend, guess, RemoteTrack, statusOf, etaList, targetOf, viaPoints, encodeLine, thin, packLine } from '../js/party/live.js';
-import { layout, whenText, isBigEmoji, rich, chatPage } from '../js/party/chat.js';
+import { layout, whenText, isBigEmoji, rich, chatPage, chatsPage } from '../js/party/chat.js';
 import { decodePolyline, distance } from '../js/geo.js';
 
 const O = [16.35, 48.2], KX = 111320 * Math.cos(O[1] * Math.PI / 180);
@@ -72,5 +72,20 @@ const at = (e, n = 0) => ({ lon: O[0] + e / KX, lat: O[1] + n / 110540 });
   assert.ok(!/class="msg[^"]* big/.test(h), 'an answer always has its bubble'); assert.match(h, /data-p="like:2" aria-pressed="true" aria-label="Liked by You, &lt;Ana&gt;"[^>]*>❤️<b>2<\/b>/); assert.match(h, /data-p="like:3" aria-pressed="false"/);
   assert.ok(!h.includes('class="answering"') && !h.includes('data-p="answer:'));
   assert.match(page([{ u: 'a', body: 'one' }], { open: 'c1', re: { id: 1, u: 'a', name: 'a', kind: 'text', body: '<b>' } }), /data-p="answer:1"[^]*class="answering"[^]*Answering &lt;Ana&gt;[^]*&lt;b&gt;/);
+}
+{ // the list of chats: the party first, then friends, the one who wrote last on top
+  const T = new Date(2026, 11, 26, 15).getTime(), F = [['a', '<Ana>'], ['b', 'ben'], ['c', 'Cem'], ['d', 'dia']].map(([id, username]) => ({ id, username }));
+  const m = (id, u, t, x = {}) => ({ id, cid: 'c' + id, u, kind: 'text', body: 'b' + id, t, ...x }), talk = (l, x = {}) => ({ messages: l, last: l.at(-1), unread: 0, typing: 0, ...x });
+  const page = (x) => chatsPage({ state: { party: null, live: true, members: [], messages: [], friends: F, dms: new Map(), unread: 0, ...x }, me: 'me', face: () => '', textOf: (y) => y.body, personOf: (id) => F.find((f) => f.id === id), now: T, online: (id) => id === 'b' });
+  const order = (h) => [...h.matchAll(/data-p="(dm:.|chat)"/g)].map((y) => y[1]).join(' ');
+  const dms = new Map([['d', talk([m(1, 'd', T - 60e3), m(2, 'me', T - 50e3, { body: '<b>' })])], ['c', talk([], { last: m(9, 'c', T - 30e3), unread: 120 })], ['b', talk([m(3, 'b', T - 26 * 3600e3)], { typing: Date.now() + 5000 })]]);
+  const h = page({ dms, party: { name: 'Trip' }, members: [{ id: 'me', me: true }, F[0]], messages: [m(5, 'a', T), m(6, 'a', T, { kind: 'event' })], unread: 1 });
+  assert.equal(order(h), 'chat dm:c dm:d dm:b dm:a'); assert.ok(h.indexOf('Active party') < h.indexOf('data-p="chat"') && h.indexOf('data-p="chat"') < h.indexOf('Friends'));
+  assert.match(h, /&lt;Ana&gt;: b5/); assert.match(h, /You: &lt;b&gt;/); assert.match(h, /99\+/); assert.match(h, /Yesterday/); assert.match(h, /typing …/); assert.ok(!h.includes('<Ana>'));
+  assert.match(page({}), /No active party[^]*data-p="create"/); assert.match(page({ friends: [], live: false }), /messages wait[^]*Add friends/);
+  // A private chat: no names, delete only on your own, a deleted message can neither be liked nor answered
+  const dm = (l, x) => chatPage({ state: { party: { name: 'ben', settings: {} }, members: [{ id: 'me', me: true }, { ...F[1], read: 0 }], messages: l, typing: new Map(), link: 'on', unread: 0 }, me: 'me', face: () => '', textOf: (y) => y.body, personOf: (id) => F.find((f) => f.id === id), quick: [], now: T, online: true, dm: { id: 'b', line: 'online' }, ...x });
+  const two = [m(1, 'b', T), m(2, 'me', T), m(3, 'me', T, { kind: 'gone' })];
+  assert.ok(!dm(two).includes('class="from"') && !dm(two).includes('data-p="older"')); assert.match(dm(two, { more: true }), /data-p="older"/); assert.match(dm(two, { open: 'c2' }), /data-p="unsend:2"/); assert.ok(!dm(two, { open: 'c1' }).includes('unsend')); assert.ok(!/like:3|answer:3|unsend/.test(dm(two, { open: 'c3' })));
 }
 console.log('party: all tests passed');
