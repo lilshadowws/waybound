@@ -113,6 +113,8 @@ export const DE = {
   'Spoken languages': 'Gesprochene Sprachen', 'Directions|language': 'Abbiegehinweise', 'Pace notes|language': 'Rallye-Ansagen', 'Voice of the directions': 'Stimme der Abbiegehinweise', 'Voice of the directions and pace notes': 'Stimme der Abbiegehinweise und Rallye-Ansagen', 'How Automatic works': 'So funktioniert Automatisch',
   'Each can speak its own language, for example German directions with English pace notes. Automatic follows the country you are in.': 'Beide können eine eigene Sprache sprechen, zum Beispiel deutsche Abbiegehinweise mit englischen Rallye-Ansagen. Automatisch richtet sich nach dem Land, in dem du bist.',
   'Theme': 'Ansicht', '3D buildings': '3D-Gebäude', 'Units': 'Einheiten',
+  'Cursor colour': 'Cursorfarbe', 'Every map style has its own colours and remembers the one you picked.': 'Jeder Kartenstil hat eigene Farben und merkt sich deine Auswahl.',
+  'Blue': 'Blau', 'Red': 'Rot', 'Pink': 'Pink', 'Purple': 'Violett', 'Green': 'Grün', 'Yellow': 'Gelb', 'Orange': 'Orange', 'Black': 'Schwarz', 'White': 'Weiß', 'Lime': 'Limette', 'Cyan': 'Cyan', 'Turquoise': 'Türkis', 'Gold': 'Gold', 'Silver': 'Silber', 'Cream': 'Creme',
   // ---- settings: rally ----
   '🏁 Rally pace notes': '🏁 Rallye-Ansagen', 'Rally pace notes on': 'Rallye-Ansagen an', 'Rally pace notes off': 'Rallye-Ansagen aus',
   'Tip: switch on Rally pace notes (🏁) for co-driver calls on this route': 'Tipp: Schalte die Rallye-Ansagen (🏁) ein, dann liest dir auf dieser Route ein Beifahrer die Kurven vor',
