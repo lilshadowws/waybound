@@ -8,7 +8,7 @@ import { createCore, PartyError } from './party/core.js';
 const cfg = CONFIG.supabase;
 let sb = null, core = null, opening = null;
 const waiting = []; // what was asked of the core before it was there
-const blank = { ready: false, user: null, needsUsername: false, profile: null, friends: [], incoming: [], outgoing: [], friendParties: [], locations: new Map(), party: null, members: [], messages: [], unread: 0, typing: new Map(), link: 'off', sharing: true, shareFriends: true, shareParty: true };
+const blank = { ready: false, user: null, needsUsername: false, profile: null, friends: [], incoming: [], outgoing: [], friendParties: [], locations: new Map(), party: null, members: [], messages: [], unread: 0, typing: new Map(), dms: new Map(), canDm: false, live: false, link: 'off', sharing: true, shareFriends: true, shareParty: true };
 export let state = blank;
 
 export const configured = () => Boolean(cfg.url && cfg.key);
@@ -69,7 +69,7 @@ export const TEXT = {
   thats_you: 'That is you', too_many: 'That is too many', wrong_code: 'There is no party with that code', too_many_tries: 'Too many wrong codes. Wait 10 minutes.',
   removed: 'The host removed you from this party', locked: 'This party is locked. Ask the host to open it.', full: 'This party is full',
   no_party: 'You are not in a party any more', not_allowed: 'Only the host can do that', not_member: 'That player is not in the party any more', host_is_here: 'The host was here a moment ago. You can take over after 2 minutes.',
-  chat_off: 'The host switched the chat off', too_fast: 'Slow down a little', bad_place: 'That place can not be used', too_big: 'That is too much to share', bad_request: 'That did not work',
+  chat_off: 'The host switched the chat off', not_friends: 'You are not friends any more', too_fast: 'Slow down a little', bad_place: 'That place can not be used', too_big: 'That is too much to share', bad_request: 'That did not work',
 };
 export function explain(err) { return err instanceof PartyError ? tr(TEXT[err.code] || TEXT.server) : err.message; }
 const does = (fn) => async (...args) => {
@@ -81,6 +81,9 @@ export const createParty = does('createParty'), joinParty = does('joinParty'), j
 export const member = does('member'), claimHost = does('claimHost'), settings = does('settings'), plan = does('plan'), setSharing = does('setSharing'), rpc = does('rpc');
 export const send = (...a) => core?.send(...a), markRead = () => core?.markRead(), setTrip = (t) => core?.setTrip(t);
 export const typing = (on) => core?.typing(on), retry = (cid) => core?.retry(cid), heart = (id, on) => core?.heart(id, on);
+// Direct messages; the first argument is the friend's id
+export const dmOpen = (id) => core?.dmOpen(id), dmOlder = (id) => core?.dmOlder(id), dmSend = (...a) => core?.dmSend(...a), dmRetry = (id, cid) => core?.dmRetry(id, cid);
+export const dmHeart = (...a) => core?.dmHeart(...a), dmTyping = (id, on) => core?.dmTyping(id, on), dmRead = (id) => core?.dmRead(id), dmUnsend = does('dmUnsend');
 export const listen = (topic, handlers, onUp) => core?.open(topic, handlers, onUp), unlisten = (topic) => core?.close(topic);
 // { type, lat, lon, dir }: warns the others in your party; does nothing outside of one
 export const sendAlert = (a) => !!core?.sendAlert(a);
@@ -120,5 +123,6 @@ export async function signOut() {
   core.bye();
   if (state.sharing) await core.rpc('beat', { p: {} }).catch(() => {}); // takes the last position away
   await sb.auth.signOut({ scope: 'local' });
+  core.forget();
 }
 export async function deleteAccount() { await does('deleteAccount')(); await sb.auth.signOut({ scope: 'local' }).catch(() => {}); }

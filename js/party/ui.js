@@ -4,7 +4,7 @@
 import { tr } from '../i18n.js';
 import { distance, fmtDistance, fmtDuration, fmtClock, fmtAgo, escapeHtml as esc, decodePolyline } from '../geo.js';
 import { icon } from '../icons.js';
-import { chatPage, keyOf, whenText } from './chat.js';
+import { chatPage, chatsPage, keyOf, lastOf, whenText } from './chat.js';
 import { RemoteTrack, etaList, targetOf, viaPoints, packLine } from './live.js';
 
 const COLORS = ['#ef4444', '#f97316', '#eab308', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#78716c'];
@@ -259,7 +259,7 @@ export function createPartyUI(app) {
       html = `<div class="party-bar panel">
         <button class="pb-list" data-p="open" aria-label="${tr('Party')}">${s.link === 'on' ? '' : `<span class="pb-off">${tr(s.link === 'connecting' ? 'Connecting…' : 'Reconnecting…')}</span>`}
           ${list.map((e) => `<span class="pb-one ${e.member.status}">${face(e.member, 'tiny')}<b>${etaText(e)}</b></span>`).join('')}</button>
-        <button class="icon-btn" data-p="chat" aria-label="${tr('Chat')}">${icon('chat', 22)}${s.unread ? `<span class="badge">${s.unread}</span>` : ''}</button></div>`;
+        <button class="icon-btn" data-p="${s.canDm ? 'chats' : 'chat'}" aria-label="${tr('Chats')}">${icon('chat', 22)}${unread() ? `<span class="badge">${unread()}</span>` : ''}</button></div>`;
     }
     if (html === barHtml) return;
     barHtml = html; patch(slot, html);
@@ -293,7 +293,7 @@ export function createPartyUI(app) {
       <form class="inline-form" data-form="username"><input name="name" value="${esc(s)}" autocapitalize="none" autocomplete="off" maxlength="20" required aria-label="${tr('Username')}"><button class="btn primary" type="submit">${tr('Save')}</button></form>${err()}
       <div class="row"><button class="btn small" data-p="signout">${tr('Sign out')}</button></div>`; },
     home: () => (st().party ? partyHtml() : noPartyHtml()) + friendsHtml(),
-    chat: chatHtml, host: hostHtml, person: personHtml, profile: profileHtml, place: placeHtml,
+    chat: chatHtml, dm: chatHtml, chats: () => chatsPage({ state: st(), me: me(), face, textOf: chatText, personOf: social.profileOf, now: social.now(), online: isOnline }), host: hostHtml, person: personHtml, profile: profileHtml, place: placeHtml,
   };
 
   function noPartyHtml() {
@@ -328,7 +328,7 @@ export function createPartyUI(app) {
       <ul class="people etas">${list.map((e) => { const m = e.member; return `<li><button class="person" data-p="person:${m.id}">${face(m)}<span class="who"><b>${nameOf(m)}${m.role === 'host' ? icon('crown', 16) : ''}</b>
           <small>${dot(m)}${m.me ? tr('you') : tr(STATUS[m.status])}${e.left != null && !e.arrived ? ' · ' + fmtDistance(e.left, S.imperial) : ''}</small></span>
           ${target ? `<span class="eta"><b>${etaText(e)}</b><small>${e.eta && !e.late ? fmtDuration(Math.max(0, (e.eta - social.now()) / 1000)) : ''}</small></span>` : ''}</button></li>`; }).join('')}</ul>
-      ${chatRow()}
+      ${chatsRow()}
       <div class="tiles">
         <button class="btn" data-p="everyone">${icon('friends', 20)}${tr('Show everyone')}</button>
       </div>
@@ -343,9 +343,9 @@ export function createPartyUI(app) {
     const person = (p, extra, more = '') => `<li>${face(p)}<div class="who"><b>${nameOf(p)}</b><small>${extra}</small></div>${more}</li>`;
     const incoming = s.incoming.map((f) => person(f, tr('wants to be friends'), `<button class="btn small primary" data-p="accept:${f.id}">${tr('Accept')}</button><button class="btn small" data-p="decline:${f.id}">${tr('Decline')}</button>`)).join('');
     const friends = s.friends.map((f) => { const l = s.locations.get(f.id);
-      return `<li><button class="person" data-p="person:${f.id}">${face(f)}<span class="who"><b>${nameOf(f)}</b><small>${l ? `${fmtAgo(social.now() - l.t)}${S.here ? ' · ' + fmtDistance(distance(S.here, [l.lon, l.lat]), S.imperial) : ''}` : tr('not sharing location')}</small></span></button></li>`; }).join('');
+      return `<li><button class="person" data-p="person:${f.id}">${face(f)}<span class="who"><b>${nameOf(f)}</b><small>${l ? `${fmtAgo(social.now() - l.t)}${S.here ? ' · ' + fmtDistance(distance(S.here, [l.lon, l.lat]), S.imperial) : ''}` : tr('not sharing location')}</small></span></button>${s.canDm ? `<button class="icon-btn" data-p="dm:${f.id}" aria-label="${tr('Write to {name}', { name: nameOf(f) })}">${icon('chat', 22)}${s.dms.get(f.id)?.unread ? `<span class="badge">${s.dms.get(f.id).unread}</span>` : ''}</button>` : ''}</li>`; }).join('');
     const outgoing = s.outgoing.map((f) => person(f, tr('request sent'), `<button class="icon-btn" data-p="unfriend:${f.id}" aria-label="${tr('Take back the request')}">${icon('close', 20)}</button>`)).join('');
-    return `${incoming ? `<h3>${tr('Requests')}</h3><ul class="people">${incoming}</ul>` : ''}
+    return `${s.party ? '' : chatsRow()}${incoming ? `<h3>${tr('Requests')}</h3><ul class="people">${incoming}</ul>` : ''}
       <h3>${tr('Friends')}</h3>
       <form class="inline-form" data-form="friend"><input name="name" placeholder="${tr('Add by username')}" aria-label="${tr('Add by username')}" autocapitalize="none" autocomplete="off" maxlength="20"><button class="btn primary" type="submit">${tr('Add')}</button></form>
       <ul class="people">${friends}${outgoing}</ul>
@@ -354,46 +354,66 @@ export function createPartyUI(app) {
       <div class="row"><button class="btn wide" data-p="profile">${face(s.profile, 'tiny')} ${tr('My profile')}</button></div>`;
   }
 
-  // The chat on the party page: like one line of an inbox, with the last message
-  function chatRow() {
-    const s = st(), m = [...s.messages].reverse().find((x) => x.kind !== 'event');
-    return `<button class="chat-row${s.unread ? ' unread' : ''}" data-p="chat"><span class="t-ico">${icon('chat', 18)}</span><span class="who"><b>${tr('Chat')}</b><small>${m ? `${esc(m.u === me() ? tr('You') : m.name)}: ${esc(chatText(m).slice(0, 80))}` : tr('No messages yet')}</small></span>${m ? `<time>${esc(whenText(m.t))}</time>` : ''}${s.unread ? `<span class="badge">${s.unread}</span>` : ''}</button>`;
+  const dmUnread = () => { let n = 0; for (const t of st().dms.values()) n += t.unread; return n; };
+  const unread = () => st().unread + dmUnread();
+  // Seen in the party or on the map a moment ago
+  const isOnline = (id) => st().members.some((m) => m.id === id && m.status === 'online') || social.now() - (st().locations.get(id)?.t || 0) < 120e3;
+  // The way to the chats from the first page, with the newest message of all
+  function chatsRow() {
+    const s = st(), n = unread();
+    if (!s.party && !s.canDm) return '';
+    const m = [s.party && lastOf(s.messages), ...[...s.dms.values()].map((t) => lastOf(t.messages) || t.last)].filter(Boolean).reduce((a, b) => (a && a.t > b.t ? a : b), null);
+    return `<button class="chat-row${n ? ' unread' : ''}" data-p="${s.canDm ? 'chats' : 'chat'}"><span class="t-ico">${icon('chat', 18)}</span><span class="who"><b>${tr('Chats')}</b><small>${m ? `${esc(m.u === me() ? tr('You') : social.profileOf(m.u)?.username || m.name)}: ${esc(chatText(m).slice(0, 80))}` : tr('No messages yet')}</small></span>${m || n ? `<span class="end">${m ? `<time>${esc(whenText(m.t))}</time>` : ''}${n ? `<span class="badge">${n}</span>` : ''}</span>` : ''}</button>`;
   }
-  function chatText(m) { const q = m.kind === 'quick' && QUICK[m.body]; return q ? `${q[0]} ${tr(q[1])}` : m.kind === 'event' ? tr(EVENTS[m.body] || m.body, { name: m.name }) : m.body; }
+  function chatText(m) { const q = m.kind === 'quick' && QUICK[m.body]; if (m.kind === 'gone') return tr('Message deleted'); return q ? `${q[0]} ${tr(q[1])}` : m.kind === 'event' ? tr(EVENTS[m.body] || m.body, { name: m.name }) : m.body; }
   // ---------- The chat page (its HTML is made in chat.js) ----------
-  const chat = { draft: '', open: null, newFrom: null, up: false, fresh: new Set(), toast: '', re: null };
+  // One page for the party's chat (view 'chat') and for the private ones (view 'dm', arg: the friend's id).
+  const chat = { of: '', drafts: new Map(), open: null, newFrom: null, newAfter: null, up: false, fresh: new Set(), toast: '', re: null };
+  const friend = () => (view === 'dm' ? arg : null);
+  const NONE = { messages: [], unread: 0, read: 0, seen: 0, typing: 0 };
+  const talk = () => (friend() ? st().dms.get(arg) || NONE : st()); // both have messages and unread
   function chatHtml() {
-    const s = st();
-    if (!s.party) return pages.home();
-    return chatPage({ state: s, me: me(), face, textOf: chatText, personOf: social.profileOf, quick: Object.entries(QUICK).map(([k, [e, t]]) => [k, e, tr(t)]), newFrom: chat.newFrom, open: chat.open, below: chat.up, fresh: chat.fresh, now: social.now(), online: navigator.onLine !== false, re: chat.re });
+    const s = st(), t = talk(), f = friend() && s.friends.find((x) => x.id === arg);
+    const v = { me: me(), face, textOf: chatText, personOf: social.profileOf, quick: Object.entries(QUICK).map(([k, [e, x]]) => [k, e, tr(x)]), newFrom: chat.newFrom, open: chat.open, below: chat.up, fresh: chat.fresh, now: social.now(), online: navigator.onLine !== false, re: chat.re };
+    if (!f) return chatPage({ ...v, state: s });
+    if (chat.newAfter !== null) { const m = t.messages.find((x) => x.id > chat.newAfter && x.u !== me()); v.newFrom = m ? keyOf(m) : null; }
+    const l = s.locations.get(f.id), line = isOnline(f.id) ? tr('online') : l ? tr('last seen {ago}', { ago: fmtAgo(social.now() - l.t) }) : tr('Private chat');
+    return chatPage({ ...v, dm: { id: f.id, line, wait: !t.loaded && !!t.last }, more: t.more && t.loaded, state: { party: { name: f.username, settings: {} }, members: [{ ...s.profile, me: true }, { ...f, read: t.seen }], messages: t.messages, unread: t.unread, link: s.live ? 'on' : 'reconnecting', typing: new Map(t.typing > Date.now() ? [[f.id, 1]] : []) } });
   }
-  const chatOpen = () => S.panel === 'friends' && current() === 'chat' && !!st().party;
+  const chatOpen = () => S.panel === 'friends' && ['chat', 'dm'].includes(current());
+  const listOpen = () => S.panel === 'friends' && current() === 'chats' && !document.hidden; // it shows new messages by itself
+  const onScreen = (id) => chatOpen() && friend() === id && !document.hidden; // id null: the party's chat
   const chatList = () => document.querySelector('.chat');
   const chatInput = () => document.querySelector('.composer textarea');
   function toEnd() { const c = chatList(); if (c) c.scrollTop = c.scrollHeight; }
   // What counts as read: the end of the chat is on the screen, and somebody can look at it.
-  function readNow() { if (chatOpen() && !chat.up && !document.hidden) social.markRead(); }
+  function readNow() { if (!chatOpen() || chat.up || document.hidden) return; if (friend()) social.dmRead(arg); else social.markRead(); }
   function markNew() { // where "New" stands: above the first message that was not read yet
-    const n = st().unread, l = st().messages.filter((m) => m.u !== me() && m.kind !== 'event');
-    chat.newFrom = n && l.length ? keyOf(l[Math.max(0, l.length - n)]) : null;
+    const t = talk(), n = t.unread, l = t.messages.filter((m) => m.u !== me() && m.kind !== 'event');
+    chat.newAfter = friend() && n ? t.read : null; // the messages may still have to come
+    chat.newFrom = !friend() && n && l.length ? keyOf(l[Math.max(0, l.length - n)]) : null;
   }
+  function hideToast() { if (chat.toast && $('toast').textContent.startsWith(chat.toast)) $('toast').classList.add('hidden'); } // it is on the screen now
   function chatShown() {
-    if (chat.toast && $('toast').textContent.startsWith(chat.toast)) $('toast').classList.add('hidden'); // it is on the screen now
+    hideToast();
     const t = chatInput();
-    if (t) { t.value = chat.draft; grow(t); }
+    if (t) { t.value = chat.drafts.get(friend()) || ''; grow(t); }
     toEnd(); readNow();
   }
   function grow(t) { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 120)}px`; } // up to five lines
   function sendText() {
     const t = chatInput(), text = t?.value.trim();
     if (!text) return;
-    social.send('text', text, chat.re);
-    chat.draft = t.value = ''; grow(t);
+    say('text', text);
+    chat.drafts.delete(friend()); t.value = ''; grow(t);
     afterSend();
   }
-  const byId = (id) => st().messages.find((m) => m.id === Number(id));
-  function afterSend() { chat.newFrom = chat.re = null; chat.up = false; const m = st().messages[st().messages.length - 1]; if (m) chat.fresh.add(keyOf(m)); refreshPanel(); toEnd(); }
-  $('sheet-body').addEventListener('input', (e) => { if (e.target !== chatInput()) return; const low = !chat.up; chat.draft = e.target.value; grow(e.target); if (low) toEnd(); social.typing(!!chat.draft.trim()); });
+  const say = (kind, body) => (friend() ? social.dmSend(arg, kind, body, chat.re) : social.send(kind, body, chat.re));
+  const like = (m) => { if (!m?.id || m.kind === 'gone') return; const on = !m.hearts?.includes(me()); if (friend()) social.dmHeart(arg, m.id, on); else social.heart(m.id, on); };
+  const typing = (on) => (friend() ? social.dmTyping(arg, on) : social.typing(on));
+  const byId = (id) => talk().messages.find((m) => m.id === Number(id));
+  function afterSend() { chat.newFrom = chat.newAfter = chat.re = null; chat.up = false; const l = talk().messages, m = l[l.length - 1]; if (m) chat.fresh.add(keyOf(m)); refreshPanel(); toEnd(); }
+  $('sheet-body').addEventListener('input', (e) => { if (e.target !== chatInput()) return; const low = !chat.up; chat.drafts.set(friend(), e.target.value); grow(e.target); if (low) toEnd(); typing(!!e.target.value.trim()); });
   $('sheet-body').addEventListener('keydown', (e) => { if (e.target === chatInput() && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendText(); } });
   // The keyboard stays open while you send one message after the other.
   $('sheet-body').addEventListener('mousedown', (e) => { if (e.target.closest('.composer .send, .quick-msgs .chip, .to-end') && document.activeElement === chatInput()) e.preventDefault(); });
@@ -402,17 +422,18 @@ export function createPartyUI(app) {
     if (!c.classList?.contains('chat')) return;
     const up = c.scrollHeight - c.scrollTop - c.clientHeight > 80;
     if (up !== chat.up) { chat.up = up; readNow(); refreshPanel(); }
+    if (up && c.scrollTop < 200 && friend() && talk().more) social.dmOlder(arg);
   }, { capture: true, passive: true });
   // One tap on a message: its time, like, reply. Two quick ones: like it.
   let tapped = { k: null, timer: 0 };
   function tapMessage(k) {
     clearTimeout(tapped.timer);
-    const m = st().messages.find((x) => keyOf(x) === k);
-    if (tapped.k === k && m?.id) { tapped.k = null; social.heart(m.id, !m.hearts?.includes(me())); refreshPanel(); return; }
+    const m = talk().messages.find((x) => keyOf(x) === k);
+    if (tapped.k === k && m?.id) { tapped.k = null; like(m); refreshPanel(); return; }
     tapped = { k, timer: setTimeout(() => { tapped.k = null; chat.open = chat.open === k ? null : k; refreshPanel(); if (chat.open) document.querySelector('.chat .state.open')?.scrollIntoView({ block: 'nearest' }); }, 260) };
   }
   function answer(m) {
-    if (!m?.id) return;
+    if (!m?.id || m.kind === 'gone') return;
     chat.re = { id: m.id, u: m.u, name: m.name, kind: m.kind, body: m.body }; chat.open = null;
     refreshPanel(); chatInput()?.focus();
   }
@@ -482,6 +503,7 @@ export function createPartyUI(app) {
     return `${head(`${face(p)} ${nameOf(p)}`)}
       <div class="sub">${[m ? tr(STATUS[m.status]) : '', l ? fmtAgo(social.now() - l.t) : tr('not sharing location'), sp, l && S.here ? tr('{d} away', { d: fmtDistance(distance(S.here, [l.lon, l.lat]), S.imperial) }) : ''].filter(Boolean).join(' · ')}</div>
       <div class="row">${l ? `<button class="btn primary" data-p="goto:${p.id}">${icon('directions', 20)}${tr('Go there')}</button><button class="btn" data-p="show:${p.id}">${tr('Show')}</button>` : ''}
+        ${f && s.canDm ? `<button class="btn" data-p="dm:${p.id}">${icon('chat', 20)}${tr('Message')}</button>` : ''}
         ${!f && !s.outgoing.some((x) => x.id === p.id) ? `<button class="btn" data-p="befriend:${p.id}">${icon('plus', 20)}${tr('Add as friend')}</button>` : ''}</div>
       ${manage ? `<h3>${tr('Host')}</h3><div class="row">${isHost() ? `<button class="btn" data-p="cohost:${p.id}">${tr(m.role === 'mod' ? 'No longer co-host' : 'Make co-host')}</button><button class="btn" data-p="handover:${p.id}">${tr('Make host')}</button>` : ''}
         <button class="btn danger" data-p="kick:${p.id}">${tr('Remove from the party')}</button></div>` : ''}
@@ -496,7 +518,7 @@ export function createPartyUI(app) {
       <h3>${tr('Icon')}</h3><div class="picks">${Object.entries(ICONS).map(([k, e]) => `<button class="pick ico${p.icon === k ? ' on' : ''}" data-p="icon:${k}" aria-label="${k}">${e || esc(p.username.slice(0, 2).toUpperCase())}</button>`).join('')}</div>
       <h3>${tr('Privacy')}</h3>
       ${row(tr('Share my location with friends'), st().shareFriends, 'sharefriends')}${row(tr('Share my location with the party'), st().shareParty, 'shareparty')}
-      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. Chat messages are deleted when the party ends, technical copies of them within three days. The others see when you write and what you have read.')}</p>
+      <p class="note">${tr('Only accepted friends and the people in your party can see you, and nobody once this is off. Your last position is deleted when you stop sharing; technical copies of it are gone within three days. Chat messages are deleted when the party ends, technical copies of them within three days. Private messages are shown only to you and that friend. They are not end-to-end encrypted, are kept for a year at most, and are deleted with the account of either of you. The others see when you write and what you have read.')}</p>
       <div class="row"><button class="btn" data-p="signout">${tr('Sign out')}</button><button class="btn danger" data-p="delete">${tr('Delete my account')}</button></div>`;
   }
 
@@ -513,19 +535,24 @@ export function createPartyUI(app) {
     if (!s.user) return 'auth';
     if (s.needsUsername) return 'username';
     if (!s.profile) return 'wait';
+    if (view === 'dm' && !(s.canDm && s.friends.some((f) => f.id === arg))) return s.canDm ? 'chats' : 'home';
+    if (view === 'chats' && !s.canDm) return 'home';
+    if (view === 'chat' && !s.party) return s.canDm ? 'chats' : 'home';
     return view;
   }
   let shown = '', lastPage = '';
   function openFriends(v, a = null) {
     if (v) { view = v; arg = a; message = ''; }
     const page = current();
-    if (page === 'chat') { Object.assign(chat, { up: false, open: null, re: st().messages.some((m) => m.id === chat.re?.id) ? chat.re : null }); chat.fresh.clear(); markNew(); }
+    const talking = page === 'chat' || page === 'dm';
+    social.dmOpen(page === 'dm' ? arg : null);
+    if (talking) { const of = friend() || 'party'; Object.assign(chat, { of, up: false, open: null, re: chat.of === of && talk().messages.some((m) => m.id === chat.re?.id) ? chat.re : null }); chat.fresh.clear(); markNew(); }
     const html = pages[page]();
     shown = html;
-    app.openSheet('friends', html, page === 'chat');
+    app.openSheet('friends', html, talking || page === 'chats');
     if (page !== lastPage) $('sheet').scrollTop = 0;
     lastPage = page;
-    if (page === 'chat') chatShown();
+    if (talking) chatShown(); else if (page === 'chats') hideToast();
   }
   // Something changed while the panel is open: draw it again, but keep the scroll position and what is being typed.
   function refreshPanel() {
@@ -534,8 +561,11 @@ export function createPartyUI(app) {
     if (html === shown) return;
     if (page !== lastPage) { openFriends(); return; }
     shown = html;
+    const c = chatList(), top = () => Number(c?.querySelector('.msg[data-id]')?.dataset.id) || 0, was = top(), rest = c ? c.scrollHeight - c.scrollTop : 0;
     patch($('sheet-body'), html);
-    if (page === 'chat') { if (!chat.up) toEnd(); readNow(); }
+    if (!chatOpen()) return;
+    if (!chat.up) toEnd(); else if (top() < was) c.scrollTop = c.scrollHeight - rest; // older ones came in above: what you read stays in place
+    readNow();
   }
   function showPerson(id) { openFriends('person', id); }
 
@@ -543,7 +573,7 @@ export function createPartyUI(app) {
   const sure = (key, text, run) => { if (sure.key === key && Date.now() - sure.at < 5000) { sure.key = ''; run(); } else { sure.key = key; sure.at = Date.now(); toast(text); } };
   const acts = {
     open: () => (S.panel === 'friends' && view === 'home' ? app.closeSheet() : openFriends('home')),
-    home: () => openFriends('home'), chat: () => openFriends('chat'), host: () => openFriends('host'), profile: () => openFriends('profile'), person: (id) => openFriends('person', id),
+    home: () => openFriends('home'), chat: () => openFriends('chat'), chats: () => openFriends('chats'), dm: (id) => openFriends('dm', id), host: () => openFriends('host'), profile: () => openFriends('profile'), person: (id) => openFriends('person', id),
     google: () => social.signInWith('google').catch((e) => { message = e.message; openFriends(); }),
     email: () => { authMode = 'email'; message = ''; openFriends(); }, auth: () => { authMode = ''; message = ''; openFriends(); },
     signup: (_, el) => { const f = el.closest('form'); if (f.reportValidity()) signIn(f, true); },
@@ -564,9 +594,10 @@ export function createPartyUI(app) {
     meetdone: () => social.plan('meet_clear'), stopdel: (id) => social.plan('stop_remove', { id }),
     stopup: (id) => { const ids = st().party.plan.stops.map((x) => x.id), i = ids.indexOf(id); if (i > 0) [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; return social.plan('stops_order', { ids }); },
     use: async (op) => { await social.plan(op, arg); toast(tr({ dest: 'Party destination updated', stop_add: 'Stop added', meet: 'Everybody gets the meeting point' }[op])); openFriends('home'); },
-    quick: (k) => { social.send('quick', k, chat.re); afterSend(); },
-    when: tapMessage, like: (id) => { const m = byId(id); if (m) social.heart(m.id, !m.hearts?.includes(me())); chat.open = null; refreshPanel(); },
-    answer: (id) => answer(byId(id)), unanswer: () => { chat.re = null; refreshPanel(); }, find: findMessage, retry: (k) => social.retry(k), toend: () => { chat.up = false; refreshPanel(); },
+    quick: (k) => { say('quick', k); afterSend(); },
+    when: tapMessage, like: (id) => { like(byId(id)); chat.open = null; refreshPanel(); },
+    unsend: (id) => sure('unsend' + id, tr('Tap again to delete the message for both of you'), async () => { await social.dmUnsend(arg, Number(id)); chat.open = null; if (chat.re?.id === Number(id)) chat.re = null; }), older: () => social.dmOlder(arg),
+    answer: (id) => answer(byId(id)), unanswer: () => { chat.re = null; refreshPanel(); }, find: findMessage, retry: (k) => (friend() ? social.dmRetry(arg, k) : social.retry(k)), toend: () => { chat.up = false; refreshPanel(); },
     shareparty: () => social.setSharing({ party: !st().shareParty }), sharefriends: () => social.setSharing({ friends: !st().shareFriends }),
     readchat: () => { store.set('readChat', !store.get('readChat', true)); refreshPanel(); }, partylook: () => { store.set('partyLook', !store.get('partyLook', true)); syncLook(); refreshPanel(); },
     set: (k) => { const c = st().party.settings;
@@ -574,7 +605,7 @@ export function createPartyUI(app) {
       return social.settings({ settings: k === 'look' ? (c.look ? { look: null, theme: null } : { look: S.look, theme: S.themeMode }) : { [k]: v } }); },
     newcode: async () => { await social.settings({ code: true }); toast(tr('New code: {code}', { code: st().party.code })); },
     accept: (id) => social.respond(id, true), decline: (id) => social.respond(id, false),
-    unfriend: (id) => { const f = st().friends.find((x) => x.id === id); const go = async () => { await social.removeFriend(id); openFriends('home'); }; if (f) sure('un' + id, tr('Tap again to end the friendship with {name}', { name: f.username }), go); else return go(); },
+    unfriend: (id) => { const f = st().friends.find((x) => x.id === id); const go = async () => { await social.removeFriend(id); openFriends('home'); }; if (f) sure('un' + id, tr(st().dms.get(id)?.last ? 'Tap again to end the friendship with {name}. Your private chat is hidden for both of you.' : 'Tap again to end the friendship with {name}', { name: f.username }), go); else return go(); },
     befriend: async (id) => { const p = social.profileOf(id); await befriend(p.username); },
     goto: (id) => { const l = st().locations.get(id), p = social.profileOf(id); app.directions({ title: p.username, subtitle: tr('Friend'), kind: 'friend', coord: [l.lon, l.lat] }); },
     show: (id) => { const l = st().locations.get(id); app.freeMap(); map.flyTo({ center: [l.lon, l.lat], zoom: 16 }); },
@@ -636,16 +667,23 @@ export function createPartyUI(app) {
   function onEvent(e) {
     if (e.type === 'error') { message = e.text; openFriends(); } // stays in the sign-in panel; a toast would be gone with the next one
     else if (e.type === 'kicked') toast(tr('The host removed you from the party'));
-    else if (e.type === 'gone') { toast(tr('You are no longer in {name}', { name: e.party })); view = 'home'; passed.clear(); }
+    else if (e.type === 'gone') { toast(tr('You are no longer in {name}', { name: e.party })); if (view !== 'dm' && view !== 'chats') view = 'home'; passed.clear(); }
     else if (e.type === 'message' && !e.mine) {
       const m = e.message, text = chatText(m);
-      if (m.kind === 'event') { if (m.u !== me() && !chatOpen()) toast(text); return; }
-      if (chatOpen() && !document.hidden) { chat.fresh.add(keyOf(m)); return; }
+      if (m.kind === 'event') { if (m.u !== me() && !onScreen(null)) toast(text); return; }
+      if (onScreen(null)) { chat.fresh.add(keyOf(m)); return; }
       chat.toast = `${m.name}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`;
-      toast(chat.toast, { label: tr('Reply'), run: () => openFriends('chat') }, 3500);
+      if (!listOpen()) toast(chat.toast, { label: tr('Reply'), run: () => openFriends('chat') }, 3500);
       if ((S.nav || S.drive) && store.get('readChat', true)) app.speakText(tr('{name} says: {text}', { name: m.name, text: m.kind === 'quick' ? tr(QUICK[m.body]?.[1] || m.body) : text.slice(0, 200) }), 'chat:' + (m.id || m.cid));
+    } else if (e.type === 'dm' && !e.mine) {
+      const m = e.message, text = chatText(m), name = social.profileOf(m.u)?.username || '?';
+      if (onScreen(e.with)) { chat.fresh.add(keyOf(m)); return; }
+      chat.toast = `${tr('{name} (private)', { name })}: ${text.length > 90 ? text.slice(0, 88) + '…' : text}`;
+      if (!listOpen()) toast(chat.toast, { label: tr('Reply'), run: () => openFriends('dm', e.with) }, 3500);
+      // Not read out what it says: there may be others in the car.
+      if ((S.nav || S.drive) && store.get('readChat', true)) app.speakText(tr('Private message from {name}', { name }), 'chat:dm' + m.id);
     } else if (e.type === 'heart') {
-      if (e.mine && !(chatOpen() && !document.hidden)) { const t = chatText(e.message); toast(tr('{name} likes "{text}"', { name: social.profileOf(e.by)?.username || '?', text: t.length > 40 ? t.slice(0, 38) + '…' : t }), { label: tr('Chat'), run: () => openFriends('chat') }, 2500); }
+      if (e.mine && !onScreen(e.with || null)) { const t = chatText(e.message); toast(tr('{name} likes "{text}"', { name: social.profileOf(e.by)?.username || '?', text: t.length > 40 ? t.slice(0, 38) + '…' : t }), { label: tr('Chat'), run: () => (e.with ? openFriends('dm', e.with) : openFriends('chat')) }, 2500); }
     } else if (e.type === 'party') {
       const was = e.before.plan, is = e.party.plan, a = targetOf(was), b = targetOf(is);
       if (b && b.id !== a?.id && b.by !== me()) toast(tr(is.meet && b === is.meet ? 'Meeting point: {place}' : 'Party destination: {place}', { place: b.name || tr('new place') }), { label: tr('Route'), run: () => routeToParty() }, 4000);
@@ -677,7 +715,7 @@ export function createPartyUI(app) {
     const goal = `${st().party?.id} ${targetOf(st().party?.plan)?.id}`;
     if (goal !== lastTarget && S.here) { lastTarget = goal; updateTrip(); } // a new destination: the others want your arrival time now
     syncPeople(); drawPlan(); paintBar(); refreshPanel(); syncLook(); joinPending();
-    const badge = $('friends-badge'), n = st().incoming.length;
+    const badge = $('friends-badge'), n = st().incoming.length + (st().party ? 0 : dmUnread()); // in a party the bar at the top counts the messages
     if (badge.textContent !== String(n)) badge.textContent = n;
     badge.classList.toggle('hidden', !n);
   }
@@ -685,8 +723,8 @@ export function createPartyUI(app) {
   social.onChange(() => { if (!due) due = setTimeout(() => { due = 0; update(); }, 60); });
   social.onEvent(onEvent);
   setInterval(() => { if (st().party) { updateTrip(); paintBar(); drawPlan(); } if (S.panel === 'friends') refreshPanel(); }, 5000);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (chatOpen() && st().unread) markNew(); update(); readNow(); });
-  $('btn-friends').onclick = () => (S.panel === 'friends' ? app.closeSheet() : openFriends(st().party && view === 'chat' ? 'chat' : 'home'));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (chatOpen() && talk().unread) markNew(); update(); readNow(); });
+  $('btn-friends').onclick = () => (S.panel === 'friends' ? app.closeSheet() : openFriends(st().party && view === 'chat' ? 'chat' : !st().party && dmUnread() && !st().incoming.length ? 'chats' : 'home'));
 
   return { openFriends, partyHere, routeToParty, navStarted, updateTrip, relabel: () => { barHtml = ''; people.forEach((p) => { p.look = ''; }); update(); } };
 }
