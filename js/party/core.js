@@ -8,6 +8,7 @@
 //   beat() answers with the current one, so a client that missed a message notices and fetches the state again.
 //   When someone leaves or is removed, the party's channels get a new random name (key), see the migration.
 import { shouldSend, statusOf } from './live.js';
+import { createDms } from './dm.js';
 
 const code = (err) => (err && /^[a-z_]{3,30}$/.test(err.message || '') ? err.message : null); // our own errors, see the migration
 export class PartyError extends Error { constructor(c, cause) { super(c); this.code = c; this.cause = cause; } }
@@ -26,6 +27,9 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     messages: [],           // { id, u, name, kind, body, cid, t, re, hearts, pending, failed }; re: the message it answers, in short
     unread: 0,
     typing: new Map(),      // id -> until when somebody counts as typing
+    dms: new Map(),         // friend id -> conversation, see dm.js
+    canDm: false,           // the database knows direct messages
+    live: false,            // your own channel is open: friends' requests and messages come at once
     link: 'off',            // 'off' (no party), 'connecting', 'on', 'reconnecting'
     shareFriends: storage.getItem('wb.share') !== 'off',
     shareParty: storage.getItem('wb.shareParty') !== 'off',
@@ -130,9 +134,12 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     save('me', s.profile);
     state.incoming = s.incoming; state.outgoing = s.outgoing; state.friendParties = s.friendParties;
     state.friends = s.friends.map(({ key, loc, ...f }) => f).sort((a, b) => a.username.localeCompare(b.username));
+    dms.take(s.dms);
     applyParty(s.party);
     const want = new Set(['user:' + s.profile.id]);
-    open('user:' + s.profile.id, { changed: ({ what }) => { if (what === 'kicked') event('kicked', { party: state.party?.name }); soon(what === 'kicked' ? 0 : 150); } }, () => {});
+    open('user:' + s.profile.id, { changed: ({ what }) => { if (what === 'kicked') event('kicked', { party: state.party?.name }); soon(what === 'kicked' ? 0 : 150); }, ...dms.handlers },
+      () => { state.live = true; dms.reload(); soon(); emit(); }, // what came between the last answer and now
+      () => { if (state.live) { state.live = false; emit(); } });
     const inParty = new Set(state.members.map((m) => m.id));
     for (const f of s.friends) {
       if (f.loc) setLoc(f.loc); else if (!inParty.has(f.id)) state.locations.delete(f.id);
@@ -143,7 +150,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     for (const t of [...chans.keys()]) if (/^(user|loc):/.test(t) && !want.has(t)) close(t);
     const known = new Set([...inParty, ...s.friends.map((f) => f.id)]);
     for (const id of state.locations.keys()) if (!known.has(id)) state.locations.delete(id);
-    flush();
+    flush(); dms.tick();
     emit();
   }
 
@@ -313,6 +320,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     try {
       const r = await rpc('beat', { p });
       if (g !== gen || !running) return;
+      dms.check(r.dm);
       if ((r.party || null) !== (state.party?.id || null)) refresh().catch(() => {});
       else if (state.party && r.rev !== state.party.rev && r.rev > state.party.rev) partySoon();
     } catch { lastBeat = Date.now() - every + 5000; }
@@ -326,7 +334,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     const changed = s !== lastStatus; lastStatus = s;
     return changed;
   }
-  function tick() { pump(); beat(); flush(); if (wishes.size) sendHearts(); if (state.link === 'on' && (behind || Date.now() - checked > beatStill)) catchUp(); if (refreshStatus()) emit(); }
+  function tick() { pump(); beat(); flush(); dms.tick(); if (wishes.size) sendHearts(); if (state.link === 'on' && (behind || Date.now() - checked > beatStill)) catchUp(); if (refreshStatus()) emit(); }
 
   // ---------- Chat ----------
   function addMessage(m, quiet) {
@@ -391,6 +399,8 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     } finally { flushing = false; save('outbox', outbox.length ? outbox : null); emit(); }
   }
 
+  const dms = createDms({ state, rpc, now, uuid, emit, event, save, load, alive: () => (running ? gen : 0), refresh: () => soon() });
+
   // ---------- Start and stop ----------
   function start(user) {
     if (running && state.user?.id === user.id) { state.user = user; return; }
@@ -401,6 +411,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     const me = load('me'), snap = load('party');
     if (me?.id === user.id) {
       state.profile = me; state.ready = true;
+      dms.restore(user.id, me.username);
       if (snap?.party && Date.now() - snap.at < 24 * 3600e3) {
         const { key, ...party } = snap.party; // without the key: channels open once the server has confirmed it
         Object.assign(state, { party: { ...party, rev: 0 }, members: snap.members, messages: snap.messages || [], link: 'reconnecting' });
@@ -409,7 +420,7 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
         outbox = (load('outbox') || []).filter((m) => m.party === party.id);
         for (const m of outbox) if (!state.messages.some((x) => x.cid === m.cid)) state.messages.push({ ...m, u: user.id, name: me.username, pending: true });
       }
-    } else { save('me', null); save('party', null); save('outbox', null); }
+    } else { save('me', null); save('party', null); save('outbox', null); dms.forget(); }
     emit();
     const first = (n) => refresh().catch((e) => { if (running && gen === g) setTimeout(() => { if (running && gen === g) first(n + 1); }, Math.min(15000, retryMs * 2 ** n)); if (n === 0) console.warn('Friends:', e.message); });
     const g = gen;
@@ -421,8 +432,8 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     running = false;
     clearInterval(tickTimer); clearTimeout(soonTimer); clearTimeout(partyTimer); clearTimeout(snapTimer); clearTimeout(readTimer); wishes.clear();
     soonTimer = partyTimer = null; again = false;
-    closeAll();
-    Object.assign(state, { user: null, profile: null, needsUsername: false, friends: [], incoming: [], outgoing: [], friendParties: [], party: null, members: [], messages: [], unread: 0, typing: new Map(), link: 'off' });
+    closeAll(); dms.stop();
+    Object.assign(state, { live: false, user: null, profile: null, needsUsername: false, friends: [], incoming: [], outgoing: [], friendParties: [], party: null, members: [], messages: [], unread: 0, typing: new Map(), link: 'off' });
     state.locations.clear(); heard.clear(); flags.clear(); outbox = []; sent = null; trip = null; pos = null; posOn = false; lastBeat = 0;
   }
 
@@ -461,7 +472,9 @@ export function createCore({ sb, storage, uuid = () => crypto.randomUUID(), beat
     async addFriend(name) { const r = await rpc('friend_request', { p_username: name }); await refresh(); return r; },
     async respond(id, accept) { await rpc('friend_respond', { p_id: id, p_accept: accept }); await refresh(); },
     async removeFriend(id) { await rpc('friend_remove', { p_id: id }); await refresh(); },
-    async deleteAccount() { await rpc('delete_account'); for (const k of ['me', 'party', 'outbox', 'read']) save(k, null); },
+    async deleteAccount() { await rpc('delete_account'); for (const k of ['me', 'party', 'outbox', 'read']) save(k, null); dms.forget(); },
+    forget: dms.forget, // on sign-out: private messages do not stay on the phone
+    ...dms.api,
 
     // cur: { lat, lon, h, s, a, t } with t in shared-clock time
     position(cur) { const first = !pos; pos = cur; pump(); beat(first); },
