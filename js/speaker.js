@@ -11,6 +11,7 @@
 //   available(item) -> boolean         can this engine speak the item right now
 //   prepare(item)   -> Promise<clip>   ready-to-play audio (clip.duration in seconds, if known)
 //   play(clip, { onEnd, onError }) -> { stop() }
+// An announcement may bring an engine of its own (`voice`: the recorded pace notes), asked first.
 // If the main engine fails or is too slow for an announcement, the fallback engine speaks it.
 
 export const PRIORITY = { normal: 0, high: 1, urgent: 2 };
@@ -54,7 +55,8 @@ export function createSpeaker({
   // Get an item's audio ready (once). A slow or failing main engine hands the item to the fallback.
   function prepare(item, useFallback = false) {
     if (item.state === 'dropped' || item.state === 'playing' || item.state === 'done') return;
-    const eng = useFallback || !engine || (engine.available && !engine.available(item)) ? (fallback || engine) : engine;
+    const main = item.voice && item.voice.available(item) ? item.voice : engine;
+    const eng = useFallback || !main || (main.available && !main.available(item)) ? (fallback || main) : main;
     if (!eng) { drop(item, 'no engine'); return; }
     const attempt = ++item.attempt;
     item.engine = eng;
@@ -135,7 +137,7 @@ export function createSpeaker({
     current = { item, token: t, handle: null, startedAt, duration, timer: null };
     // If the end event never comes, carry on anyway.
     current.timer = timers.set(() => finish(t, 'watchdog'), duration * 1600 + 3000);
-    emit('play', item, { engine: item.engine === fallback ? 'fallback' : 'main' });
+    emit('play', item, { engine: item.engine === fallback ? 'fallback' : item.engine === item.voice ? 'own' : 'main' });
     try {
       current.handle = item.engine.play(item.clip, { onEnd: () => finish(t, 'ended'), onError: (e) => fail(t, e) });
     } catch (e) { fail(t, e); }
@@ -159,6 +161,8 @@ export function createSpeaker({
       id: spec.id || `text:${spec.lang || ''}:${spec.text}`,
       text: String(spec.text || '').trim(),
       lang: spec.lang,
+      voice: spec.voice || null,
+      call: spec.call || null,
       loud: !!spec.loud, // has to be heard over the road (pace notes, warnings): the engine makes it louder if it can
       priority: PRIORITY[spec.priority] ?? 0,
       topic: spec.topic || null,
@@ -227,7 +231,8 @@ export function createSpeaker({
 
   // Make audio ready ahead of time without queueing it.
   function prefetch(spec) {
-    const eng = engine && (!engine.available || engine.available(spec)) ? engine : null;
+    const main = spec.voice && spec.voice.available(spec) ? spec.voice : engine;
+    const eng = main && (!main.available || main.available(spec)) ? main : null;
     if (!eng || !eng.prefetch) return;
     try { Promise.resolve(eng.prefetch(spec)).catch(() => {}); } catch { /* ignore */ }
   }

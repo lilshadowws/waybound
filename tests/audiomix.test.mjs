@@ -1,7 +1,8 @@
 // Sound mixes with other apps' music: the page's audio session is never an exclusive one, nothing plays
 // before a tap, no <audio> element is used, sounds never overlap, and the speed trap chime is clearly audible but soft-edged.
 import assert from 'node:assert/strict';
-import { createMixer, chimeSamples, SESSION } from '../js/audiomix.js';
+import { createMixer, SESSION } from '../js/audiomix.js';
+import { alertSamples, TRAP_SOUNDS } from '../js/alertsounds.js';
 import { createNeural, wavOf } from '../js/neural/engine.js';
 import { createSpeaker } from '../js/speaker.js';
 
@@ -64,7 +65,7 @@ function fakeWin() {
   assert.equal(mixer.supported, false);
   const err = await new Promise((r) => mixer.play(new Float32Array(10), 8000, { onError: r }));
   assert.ok(err instanceof Error);
-  assert.equal(mixer.chime(), false);
+  assert.equal(mixer.chime(), null);
 }
 
 // The neural voice plays through the mixer and never creates an <audio> element
@@ -103,27 +104,23 @@ function fakeWin() {
   for (let i = 1; i < s.length; i++) assert.ok(s[i].at >= s[i - 1].at + s[i - 1].dur - 1e-9, 'sound ' + i + ' starts after the one before ended');
 }
 
-// The chime: loud enough to hear on the road (as loud as the voice), but lower pitched and far less
-// harsh than the old 1 kHz square beeps
-{
-  const rate = 44100;
-  const c = chimeSamples(rate);
-  const peak = c.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
-  assert.ok(peak > 0.9 && peak <= 0.96, 'close to full scale, never clipped: ' + peak);
-  assert.ok(c.length / rate < 1.8, 'short');
-  assert.ok(Math.abs(c[0]) < 1e-3 && Math.abs(c[c.length - 1]) < 1e-3, 'starts and ends in silence, no clicks');
-  // the old sound: two 1 kHz square bursts at 0.5
-  const old = new Float32Array(Math.round(0.46 * rate));
-  for (const t0 of [0, 0.26]) for (let i = 0; i < 0.18 * rate; i++) old[Math.round(t0 * rate) + i] = 0.5 * Math.sign(Math.sin(2 * Math.PI * 1000 * i / rate));
-  const rms = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
-  // brightness: share of energy above 1.5 kHz (a crude first-difference measure, enough to compare)
-  const bright = (x) => { let d = 0; for (let i = 1; i < x.length; i++) d += (x[i] - x[i - 1]) ** 2; return Math.sqrt(d / x.length) / rms(x); };
-  assert.ok(rms(c.slice(0, rate)) >= 0.3, 'at least as loud as the spoken warning (RMS 0.3): ' + rms(c));
-  assert.ok(bright(c) < bright(old) / 2, 'much less bright (lower and without square-wave harmonics)');
-  // zero crossings give the pitch: every note under the old 1 kHz
-  let zc = 0; for (let i = 1; i < 0.2 * rate; i++) if ((c[i - 1] < 0) !== (c[i] < 0)) zc++;
-  const f = zc / 2 / 0.2;
-  assert.ok(f > 600 && f < 900, 'first note around G5: ' + f);
+// The trap sounds: loud enough to hear on the road, and pleasant: they swell up instead of starting at full level
+// (which startles), stay clean, are pitched under 1 kHz and start softer than they go on.
+for (const name of [...TRAP_SOUNDS, 'over']) for (const rate of [44100, 48000]) {
+  const x = alertSamples(name, rate), rms = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += x[i] * x[i]; return Math.sqrt(s / (b - a)); };
+  const peak = x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert.ok(peak <= 0.96 && peak > (name === 'over' ? 0.5 : 0.9), `${name}: close to full scale, never above: ${peak}`);
+  assert.ok(x.length / rate < 2, name + ': short');
+  assert.ok(Math.abs(x[0]) < 1e-3 && Math.abs(x[x.length - 1]) < 1e-3, name + ': starts and ends in silence');
+  // the level over time, in steps of 1 ms
+  const ms = rate / 1000, env = []; for (let t = 0; t + 6 < x.length / ms; t++) env.push(rms(Math.round(t * ms), Math.round((t + 6) * ms)));
+  const first = Math.max(...env.slice(0, 100)), rise = env.findIndex((e) => e > 0.9 * first) - env.findIndex((e) => e > 0.1 * first);
+  assert.ok(rise >= 10, `${name}: rises over ${rise} ms`);
+  assert.ok(first < 0.95 * Math.max(...env), name + ': the first note is not the loudest');
+  if (name !== 'over') assert.ok(Math.max(...env) > 0.25, name + ': carries over the road');
+  // nothing clipped: no run of samples stuck at the top
+  let run = 0, most = 0; for (let i = 1; i < x.length; i++) { run = Math.abs(x[i]) > 0.8 && Math.abs(x[i] - x[i - 1]) < 1e-4 ? run + 1 : 0; most = Math.max(most, run); }
+  assert.ok(most < 4, name + ': clean');
 }
 
 // iPhone: Safari ignores speech without a word until the page has spoken from a tap. The empty sentence of

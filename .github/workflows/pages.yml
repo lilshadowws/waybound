@@ -161,7 +161,7 @@ jobs:
         run: |
           mkdir _site
           # Only what the app needs goes out. Something new at the top of the repository: see tests/page.test.mjs.
-          cp -r index.html manifest.webmanifest sw.js css icons js stills vendor _site/
+          cp -r index.html manifest.webmanifest sw.js css icons js stills sounds vendor _site/
           # GitHub Pages takes 1 GB at most; without the index the app still deploys.
           if [ -d speed-index ] && [ "$(du -sm speed-index | cut -f1)" -gt 900 ]; then echo "::error::The speed index is too large for GitHub Pages; left out."; rm -rf speed-index; fi
           if [ -d speed-index ]; then cp -r speed-index _site/speed-index; else echo "::warning::No speed index; the app works without it."; fi

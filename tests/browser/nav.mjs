@@ -155,17 +155,18 @@ const scenes = [
   ['pace notes in English, directions in German', async (t) => {
     await t.open(); const go = async (page) => { await t.page.locator('#btn-settings').click(); await t.page.clock.fastForward(400); await t.page.locator(`[data-page="${page}"]`).click(); };
     await go('voice');
-    assert.equal(await t.page.locator('#sheet [data-nv]').count(), 1, 'one language, one list of voices');
-    await t.page.locator('#sheet [data-vlang]').selectOption('de-DE'); await t.page.locator('#sheet [data-pacelang]').selectOption('en-GB');
-    assert.deepEqual(await t.page.evaluate(() => [...document.querySelectorAll('#sheet [data-nv]')].map((b) => /Alan|Thorsten/.exec(b.textContent)?.[0])), ['Thorsten', 'Alan']);
-    await t.page.locator('#set-back').click(); assert.match(await t.page.locator('[data-page="voice"]').textContent(), /Deutsch.*pace notes English \(UK\)/);
-    await t.page.locator('[data-page="rally"]').click(); assert.equal(await t.page.locator('#sheet [data-pacelang]').inputValue(), 'en-GB');
+    await t.page.locator('#sheet [data-vlang]').selectOption('de-DE');
+    assert.match(await t.page.locator('#nv-list').textContent(), /Thorsten/); assert.equal(await t.page.locator('#sheet [data-pacelang]').count(), 0);
+    await t.page.locator('#set-back').click(); assert.match(await t.page.locator('[data-page="voice"]').textContent(), /Deutsch/);
+    await t.page.locator('[data-page="rally"]').click();
     await t.page.locator('#sheet [data-rally="1"]').click(); await t.page.locator('#sheet [data-rallyturns="1"]').click();
     await t.page.locator('#sheet-close').click(); await t.page.clock.fastForward(400);
     await t.start(); for (let e = 20; e <= 2980; e += 20) await t.drive(at(e));
     const s = await t.spoken();
     assert.ok(s.some((x) => /links abbiegen/i.test(x)), s.join(' | ')); assert.ok(s.some((x) => /\bleft\b/i.test(x)), s.join(' | '));
     assert.ok(!s.some((x) => /turn left/i.test(x)), s.join(' | '));
+    const played = await t.page.evaluate(() => window.wbSpeech.filter((e) => e.type === 'play' && /^pn:/.test(e.id)).map((e) => e.engine));
+    assert.ok(played.length && played.every((e) => e === 'own'), 'the recordings speak: ' + played);
   }],
   ['GPS goes frugal at rest and back when moving', async (t) => {
     await t.open(); await t.drive(at(0), 0, null); assert.deepEqual(await t.page.evaluate(() => window.gpsHigh()), [true]);

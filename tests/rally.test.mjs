@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { road, toLonLat } from './rallyfixtures.mjs';
 import { buildNotes, gradeFor, profileNotes, stepInfo } from '../js/rally/analyze.js';
 import { resample, pointAt, segBearing } from '../js/rally/geometry.js';
-import { callText, noteWords, noteShort, PACE_LANGS } from '../js/rally/phrases.js';
+import { callText, noteWords, noteShort } from '../js/rally/phrases.js';
 import { createCaller, createMemory, roundDistance, LEAD_TIME, talkTime } from '../js/rally/caller.js';
 import { createRally } from '../js/rally/session.js';
 import { roadAhead } from '../js/rally/roadahead.js';
@@ -95,7 +95,7 @@ for (const every of [3, 8, 12]) {
   assert.ok(notes[0].mods.junction && !notes[0].mods.maybe, 'the left turn is a junction, and certain');
   assert.equal(notes[1].exit, 2);
   assert.equal(noteWords(notes[1], 'en'), 'roundabout, exit 2');
-  assert.equal(callText({ notes: [{ note: notes[0] }] }, 'en'), 'Junction, left square.');
+  assert.equal(callText({ notes: [{ note: notes[0] }] }), 'Junction, left square.');
 }
 
 // T junction: "end of road".
@@ -105,7 +105,7 @@ for (const every of [3, 8, 12]) {
   const steps = [{ distance: 400, maneuver: { type: 'depart', location: ll[0] } }, { distance: 300, maneuver: { type: 'end of road', modifier: 'right', location: ll[r.marks.t] } }];
   const n = buildNotes({ coords: ll, steps }).notes[0];
   assert.ok(n.mods.tjunction);
-  assert.equal(callText({ notes: [{ note: n }] }, 'en'), 'T junction, right square.');
+  assert.equal(callText({ notes: [{ note: n }] }), 'T junction, right square.');
 }
 
 // ---- crests and dips from elevation ----------------------------------------------------------------
@@ -161,20 +161,11 @@ for (const every of [3, 8, 12]) {
     { kind: 'tjunction', mods: {} },
     { kind: 'corner', dir: 'R', grade: 5, mods: { opens: 6, veryLong: true } },
   ];
-  for (const l of LANGS) {
-    for (const note of sample) {
-      const w = noteWords(note, l.id);
-      assert.ok(w && !/[{}]|undefined|null/.test(w), `${l.id} ${note.kind}: "${w}"`);
-    }
-    const t = callText({ notes: [{ note: sample[0] }, { note: sample[1], link: 'into' }, { note: sample[3], link: 'and' }], distAfter: 150 }, l.id);
-    assert.ok(/\.$/.test(t) && t.includes('150') && !/\s{2}|undefined/.test(t), `${l.id}: ${t}`);
-    assert.equal(t[0], t[0].toLocaleUpperCase());
-  }
-  assert.deepEqual(PACE_LANGS.sort(), [...new Set(LANGS.map((l) => l.id.slice(0, 2)))].sort(), 'pace notes exist for every voice language');
-  assert.equal(callText({ notes: [{ note: sample[0] }, { note: sample[1], link: 'into' }], distAfter: 150 }, 'en'),
+  assert.deepEqual(sample.map((n) => noteWords(n)), ['left 3 tightens 2 long', 'right hairpin over crest', 'junction, left square maybe', 'chicane right left 4', 'kink right', 'keep left',
+    'exit right', 'roundabout, exit 3', 'roundabout right', 'big crest', 'dip', 'T junction', 'right 5 opens 6 very long']);
+  assert.equal(callText({ notes: [{ note: sample[0] }, { note: sample[1], link: 'into' }], distAfter: 150 }),
     'Caution, left 3 tightens 2 long into right hairpin over crest, 150.');
-  assert.equal(callText({ notes: [{ note: sample[0] }], brake: true }, 'de-DE'), 'Bremsen, links 3 macht zu 2 lang.');
-  assert.equal(callText({ notes: [{ note: { kind: 'corner', dir: 'R', grade: 4, mods: {} } }] }, 'fr-FR'), 'Droite 4.');
+  assert.equal(callText({ notes: [{ note: sample[0] }], brake: true }), 'Brake, left 3 tightens 2 long.');
   assert.equal(noteShort(sample[0]), 'L3 tightens 2 long');
 }
 
@@ -266,7 +257,7 @@ assert.equal(roundDistance(63), 70);
   const cum = cumulative(geometry);
   const spoken = [];
   let t = 0;
-  const rally = createRally({ speak: (call) => spoken.push(callText(call, 'en')), now: () => t });
+  const rally = createRally({ speak: (call) => spoken.push(callText(call)), now: () => t });
   const nav = { id: 'n1', geometry, cum, route: { steps: [] } };
   for (let along = 0; along < 900; along += 10) { t += 500; rally.route(nav, along, 20); }
   // re-route from 900 m: same road ahead, new plan
@@ -300,7 +291,7 @@ assert.equal(roundDistance(63), 70);
 
   const spoken = [];
   let t = 0;
-  const rally = createRally({ speak: (call) => spoken.push(callText(call, 'en')), now: () => t });
+  const rally = createRally({ speak: (call) => spoken.push(callText(call)), now: () => t });
   // drive along Hill Road, 14 m/s, a fix every 10 m
   for (let d = 20; d < len - 20; d += 10) {
     t += 700;

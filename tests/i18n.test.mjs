@@ -64,7 +64,7 @@ assert.equal(tr('{d} ahead', { d: '300 m' }), 'in 300 m');
 assert.equal(fmtDistance(1234), '1,2 km');
 assert.equal(fmtAgo(5 * 60e3), 'vor 5 min');
 assert.match(stepText(step), /^Links abbiegen .*Hauptstraße/);
-assert.equal(noteShort(note, 'de'), 'L4 macht zu 2');
+assert.equal(noteShort(note), 'L4 tightens 2', 'pace notes stay English');
 // the one-tap searches put the German word in the search box: it has to find the same kind
 for (const c of CATEGORIES) assert.equal(matchCategory(tr(c.label))?.id, c.id, `${c.label} -> ${tr(c.label)}`);
 assert.equal(setUiLang('auto', 'de-AT'), 'de');
