@@ -3,7 +3,7 @@
 // caller (caller.js) together. The app gives it positions and gets calls back to speak; it keeps no
 // UI of its own.
 //
-//   const rally = createRally({ speak, prefetch, elevation, crests: () => true });
+//   const rally = createRally({ speak, prefetch, seconds, elevation, crests: () => true });
 //   rally.route(nav, along, speed)      on every fix while navigating (nav: { id, geometry, cum, route })
 //   rally.free(ways, here, course, speed) on every fix while driving without a route
 //   rally.reset()                       when the trip ends
@@ -17,9 +17,9 @@ const ELEV_AHEAD = 8000;  // metres of road ahead that get crest and dip calls
 const ELEV_REDO = 3000;   // move the window on after this far
 const FREE_EVERY = 1500;  // ms between rebuilding the road ahead while driving without a route
 
-export function createRally({ speak = () => {}, prefetch = () => {}, elevation = null, crests = () => true, now = () => Date.now() } = {}) {
+export function createRally({ speak = () => {}, prefetch = () => {}, seconds, elevation = null, crests = () => true, now = () => Date.now() } = {}) {
   const memory = createMemory({ now });
-  const caller = createCaller({ memory });
+  const caller = createCaller({ memory, seconds });
   let plan = null;        // { nav, notes, elevFrom, dirty }
   let free = null;        // { at, notes, here, total, built }
   let freeSeq = 0;

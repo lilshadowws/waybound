@@ -29,7 +29,8 @@ import { Compass } from './compass.js';
 import { LANGS, chooseLang, instruction, instructionThen, hazardSpeech, phrase, sampleOf, sayable, pickVoice, speechTag, hasStrongPhoneVoice } from './voice.js';
 import { createSpeaker } from './speaker.js';
 import { createNeural } from './neural/engine.js';
-import { createMixer, chimeSamples, CHIME } from './audiomix.js';
+import { createMixer } from './audiomix.js';
+import { TRAP_SOUNDS } from './alertsounds.js';
 import { voicesOf, familyOf, TAG_OF } from './neural/catalog.js';
 import { createSystemVoice } from './systemvoice.js';
 import { createProgress, advance, stepAt } from './progress.js';
@@ -50,6 +51,7 @@ import { drawPreview } from './previews.js';
 import { createRally } from './rally/session.js';
 import { createElevation } from './rally/elevation.js';
 import { callText, noteShort, noteGlyph } from './rally/phrases.js';
+import { createPaceVoice } from './rally/clips.js';
 import { createBuilder } from './rally/builder.js';
 import * as customRoutes from './rally/routes.js';
 import { alongOf } from './rally/geometry.js';
@@ -76,6 +78,7 @@ const S = {
   brief: store.get('brief', false),       // fewer directions: no early announcement
   loudVoice: store.get('loudVoice', true), // directions made to carry over music
   alertSound: store.get('alertSound', store.get('voice', true) ? 'both' : 'chime'), // 'both', 'chime' or 'none'
+  trapSound: store.get('trapSound', 'bell'),  // which chime (alertsounds.js)
   alertLead: store.get('alertLead', 'normal'), // how early traps are announced: 'early', 'normal' or 'late'
   alertTypes: { police: true, mobile: true, camera: true, ...store.get('alertTypes', {}) },
   shareAlerts: store.get('shareAlerts', true), // exchange reported traps with your party
@@ -95,7 +98,6 @@ const S = {
   rallyFree: store.get('rallyFree', true),    // ... and in drive mode without a route
   rallyCrests: store.get('rallyCrests', true), // crest and dip calls from terrain elevation
   rallyTurns: store.get('rallyTurns', false), // keep the normal spoken turn directions as well
-  paceLang: store.get('paceLang', 'same'),    // language of the pace notes: 'same' as the voice, or a language id from voice.js
   pos: null,          // last GeolocationPosition
   here: null,         // [lon, lat]
   course: null,       // degrees, from movement
@@ -821,6 +823,7 @@ function startDrive(auto, manual) {
   if (S.drive) { if (manual) S.driveManual = true; return; }
   S.drive = true; S.driveManual = !!manual; S.driveFree = false; S.follow = true;
   document.body.classList.add('driving');
+  if (S.rally && S.rallyFree) paceVoice.warm();
   wakeCompass(!auto);
   // The Exit pill shows for 5 seconds, then goes; drive mode can be switched off in More.
   document.body.classList.remove('drive-pill-off');
@@ -1384,7 +1387,7 @@ function renderRoutes() {
     go.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') start(e); };
   });
   $('rt-start').onclick = () => startNav();
-  document.querySelectorAll('[data-rtrally]').forEach((b) => { b.onclick = () => { S.rally = b.dataset.rtrally === '1'; store.set('rally', S.rally); renderRoutes(); }; });
+  document.querySelectorAll('[data-rtrally]').forEach((b) => { b.onclick = () => { S.rally = b.dataset.rtrally === '1'; store.set('rally', S.rally); if (S.rally) paceVoice.warm(); renderRoutes(); }; });
   $('rt-back').onclick = () => { clearRoute(); showPlaceSheet(); };
   if (sel && sel.mode === 'transit') loadWalkSteps(sel);
 }
@@ -1527,8 +1530,6 @@ paintSound();
 
 // The language the voice speaks: your pick, or by the country you are in.
 const voiceLang = () => chooseLang(S.voiceLang, knownCountry(), navigator.language);
-// Pace notes can speak another one (English calls with German directions, for instance).
-const paceLang = () => (LANGS.some((l) => l.id === S.paceLang) ? S.paceLang : voiceLang());
 function refreshVoiceLang() {
   if (S.voiceLang !== 'auto') return;
   countryAt(S.here).then(() => { if (S.panel === 'settings') renderSettings(); });
@@ -1595,7 +1596,7 @@ function speakHazard(type) {
 function warmVoice() {
   if (!S.voice) return;
   neural.warm(voiceLang()).catch(() => {});
-  if (S.rally && paceLang() !== voiceLang()) neural.warm(paceLang()).catch(() => {});
+  if (S.rally) paceVoice.warm();
 }
 // Once per language: tell people a natural voice exists, if they have none yet.
 function offerNaturalVoice() {
@@ -1612,18 +1613,20 @@ function offerNaturalVoice() {
 // A rally co-driver for any road (js/rally/): corners graded 1 (slowest) to 6, hairpins, squares,
 // chicanes, junctions, roundabouts, crests and dips, worked out from the road geometry of the route
 // (or, in drive mode without a route, of the road you are on) and read just in time through the same
-// speech queue as everything else, so calls never overlap and play alongside your music.
+// speech queue as everything else, so calls never overlap and play alongside your music. Always in English:
+// the calls are recorded (rally/clips.js). Until the recordings are here, an English voice reads them.
+const paceVoice = createPaceVoice({ mixer });
+const paceSpec = (call) => ({ text: callText(call), lang: voiceLang().startsWith('en') ? voiceLang() : 'en-GB', voice: paceVoice.engine, call, loud: true });
 const elevation = createElevation({ onTile: () => rally.tileArrived() });
 const rally = createRally({
-  elevation, crests: () => S.rallyCrests,
+  elevation, crests: () => S.rallyCrests, seconds: (call) => paceVoice.seconds(call),
   speak: (call, ctx) => {
     if (S.sound !== 'all') return;
-    const l = paceLang();
     const pos = call.notes[0].note.pos;
     // Metres from where you are now to the first corner of the call.
     const left = () => (ctx.nav ? call.at - ctx.nav.progress.along : pos && S.here ? distance(S.here, pos) : 0);
     say({
-      id: `pn:${call.id}`, text: callText(call, l), lang: l, loud: true, group: ctx.nav ? ctx.nav.id : 'pace-free', topic: null,
+      ...paceSpec(call), id: `pn:${call.id}`, group: ctx.nav ? ctx.nav.id : 'pace-free', topic: null,
       // next in line ahead of other sentences (never cutting one off), and quick to fall back to the phone voice
       priority: 'high', prepareTimeout: 1500, maxAge: 15000, ttl: 60000,
       // Judged again at the moment it would start, with the speed you drive then: a call that could no
@@ -1635,7 +1638,7 @@ const rally = createRally({
       },
     });
   },
-  prefetch: (call) => { if (S.voice) speaker.prefetch({ lang: paceLang(), text: callText(call, paceLang()), loud: true }); },
+  prefetch: (call) => { if (S.voice) speaker.prefetch(paceSpec(call)); },
 });
 const rallyOn = (nav) => !!(S.rally && nav && nav.mode === 'car' && nav.route.mode === 'car');
 const freePaceOn = () => S.rally && S.rallyFree && S.drive && S.sound === 'all';
@@ -1661,7 +1664,7 @@ function renderPaceStrip(along = null) {
   paceShown = true;
   el.classList.remove('hidden');
   el.classList.toggle('free', !S.nav);
-  const html = items.map(({ note, dist }, i) => `<span class="pn${i ? '' : ' first'}${note.mods.caution ? ' caution' : ''}"><b>${escapeHtml(noteGlyph(note))}</b><span>${escapeHtml(noteShort(note, uiLang()).replace(/^[LR]\d? ?/, ''))}</span><small>${fmtDistance(dist, S.imperial)}</small></span>`).join('');
+  const html = items.map(({ note, dist }, i) => `<span class="pn${i ? '' : ' first'}${note.mods.caution ? ' caution' : ''}"><b>${escapeHtml(noteGlyph(note))}</b><span>${escapeHtml(noteShort(note).replace(/^[LR]\d? ?/, ''))}</span><small>${fmtDistance(dist, S.imperial)}</small></span>`).join('');
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 
@@ -1716,7 +1719,7 @@ function paintRallyButton() {
   b.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 $('nav-rally').onclick = () => {
-  S.rally = !S.rally; store.set('rally', S.rally);
+  S.rally = !S.rally; store.set('rally', S.rally); if (S.rally) paceVoice.warm();
   paintRallyButton();
   if (!S.rally) { speaker.cancel((q) => String(q.id).startsWith('pn:')); renderPaceStrip(); }
   toast(tr(S.rally ? 'Rally pace notes on' : 'Rally pace notes off'));
@@ -1796,7 +1799,7 @@ function renderNavSteps(i = 0, extra = 0) {
   navKey = key;
   let html;
   if (pace) {
-    html = `<h3>${tr('Pace notes')}</h3><ol class="walk-steps open pace-list">${pace.map(({ note, dist }) => `<li><span class="s-arrow">${escapeHtml(noteGlyph(note))}</span><span>${escapeHtml(noteShort(note, uiLang()))} <small>${fmtDistance(dist, S.imperial)}</small></span></li>`).join('') || `<li>${tr('No corners ahead')}</li>`}</ol>`;
+    html = `<h3>${tr('Pace notes')}</h3><ol class="walk-steps open pace-list">${pace.map(({ note, dist }) => `<li><span class="s-arrow">${escapeHtml(noteGlyph(note))}</span><span>${escapeHtml(noteShort(note))} <small>${fmtDistance(dist, S.imperial)}</small></span></li>`).join('') || `<li>${tr('No corners ahead')}</li>`}</ol>`;
   } else if (n.mode === 'transit') {
     html = `<h3>${tr('Your trip')}</h3>${legsHtml(n.route, i)}`;
   } else {
@@ -2055,10 +2058,10 @@ const onOff = (on) => tr(on ? 'on' : 'off');
 const langName = (id) => LANGS.find((l) => l.id === id).name;
 const SETTINGS_PAGES = [
   { id: 'driving', icon: 'car', title: 'Driving', sub: () => `${tr('Drive mode')} ${onOff(S.drive)} · ${tr('auto drive')} ${onOff(S.autoDrive)} · ${tr('auto start')} ${onOff(S.autoStart)} · ${tr('pace notes')} ${onOff(S.rally)}` },
-  { id: 'voice', icon: 'volume', title: 'Voice and language', sub: () => `${SOUND_NAME[S.sound]()} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${paceLang() === voiceLang() ? '' : `${tr('pace notes')} ${langName(paceLang())} · `}${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
+  { id: 'voice', icon: 'volume', title: 'Voice and language', sub: () => `${SOUND_NAME[S.sound]()} · ${S.voiceLang === 'auto' ? tr('automatic') + ', ' : ''}${langName(voiceLang())} · ${neural.installedVoice(voiceLang()) && neural.mode === 'natural' && !neural.phoneFirst(familyOf(voiceLang())) ? tr('natural voice') : tr('phone voice')}` },
   { id: 'language', icon: 'globe', title: 'App language', sub: () => (S.uiLang === 'auto' ? tr('Automatic') + ', ' : '') + UI_LANGS.find((l) => l.id === uiLang()).name },
   { id: 'map', icon: 'map', title: 'Map and display', sub: () => `${LOOKS[S.look].name} · ${tr(S.themeMode)} · ${S.imperial ? 'mph' : 'km/h'}` },
-  { id: 'rally', icon: 'rally', title: 'Rally pace notes', sub: () => `${tr(S.rally ? 'On' : 'Off')} · ${langName(paceLang())} · ${customRoutes.listRoutes().length === 1 ? tr('1 custom route') : tr('{n} custom routes', { n: customRoutes.listRoutes().length })}` },
+  { id: 'rally', icon: 'rally', title: 'Rally pace notes', sub: () => `${tr(S.rally ? 'On' : 'Off')} · ${customRoutes.listRoutes().length === 1 ? tr('1 custom route') : tr('{n} custom routes', { n: customRoutes.listRoutes().length })}` },
   { id: 'alerts', icon: 'report', title: 'Alerts and speed limits', sub: () => `${tr('Speed limit bar')} ${onOff(S.limitsOn)} · ${tr('trap alerts')} ${onOff(S.alerts)}` },
   { id: 'battery', icon: 'battery', title: 'Battery and background', sub: () => `${tr('Battery saver')} ${S.saver === 'auto' ? tr('automatic') : onOff(S.saver === 'on')}` },
   { id: 'offline', icon: 'download', title: 'Offline map', sub: () => { const s = offline.info(); return s ? tr('Saved: {km} km', { km: s.radiusKm }) : tr('Nothing saved'); } },
@@ -2075,7 +2078,6 @@ const dirLangRow = () => `<div class="setting"><span>${tr('Directions|language')
 // Pace notes replace the turn directions unless this is on.
 const keepTurnsRow = () => `<div class="setting"><span>${tr('Keep the normal turn directions too')}</span>${switchBtn('rallyturns', S.rallyTurns, tr('Keep the normal turn directions too'))}</div>
     ${S.rallyTurns ? '' : `<p class="note">${tr('While this is off, pace notes replace the turn directions, so only the pace notes speak in car navigation.')}</p>`}`;
-const paceLangRow = (label = tr('Pace notes|language')) => `<div class="setting"><span>${label}</span>${langSelect('pacelang', S.paceLang, ['same', tr('Same as the directions')], tr('Language of the pace notes'))}</div>`;
 
 // The colours of the cursor, each as a picture of it on a road of the map style you see.
 const CURSOR_PX = 144;
@@ -2114,8 +2116,7 @@ function settingsPageHtml(page) {
     <div class="setting"><span>${tr('Sound')}</span>${seg('sound', S.sound, [['all', tr('All')], ['alerts', tr('Alerts only')], ['mute', tr('Muted')]])}</div>
     <h3>${tr('Spoken languages')}</h3>
     ${dirLangRow()}
-    ${paceLangRow()}
-    <p class="note">${tr('Each can speak its own language, for example German directions with English pace notes. Automatic follows the country you are in.')}</p>
+    <p class="note">${tr('Automatic follows the country you are in. Rally pace notes are always in English, with a voice of their own.')}</p>
     ${S.rally ? keepTurnsRow() : ''}
     <div class="setting"><span>${tr('Fewer directions')}</span>${switchBtn('brief', S.brief, tr('Fewer directions'))}</div>
     <p class="note">${tr('Leaves out the first, early announcement of each turn.')}</p>
@@ -2124,12 +2125,9 @@ function settingsPageHtml(page) {
     <h3>${tr('Natural voice')}</h3>
     <div class="setting"><span>${tr('Use natural voices')}</span>${switchBtn('natural', neural.mode === 'natural', tr('Use natural voices'))}</div>
     <p class="note">${tr('Natural voices are neural voices that run on this phone, with no account and no key. Download one once (about 60 MB, best on Wi-Fi); after that it works without a connection. In every language the best voice wins: if your phone has a premium, enhanced, Siri or network voice for it, that one speaks; otherwise a downloaded natural voice; until one is downloaded, or if it fails, the phone\'s own voice. You can override this per language below.')}</p>
-    <h3>${paceLang() === voiceLang() ? tr('Voice of the directions and pace notes') : tr('Voice of the directions')} · ${escapeHtml(langName(voiceLang()))}</h3>
-    <div data-nv="dir" class="lim-regions"></div>
+    <h3>${tr('Voice of the directions')} · ${escapeHtml(langName(voiceLang()))}</h3>
+    <div id="nv-list" class="lim-regions"></div>
     <div class="row"><button class="btn small" id="voice-test">${tr('▶ Play an example')}</button></div>
-    ${paceLang() === voiceLang() ? '' : `<h3>${tr('Voice of the pace notes')} · ${escapeHtml(langName(paceLang()))}</h3>
-    <div data-nv="pace" class="lim-regions"></div>
-    <div class="row"><button class="btn small" id="pace-test">${tr('▶ Play an example')}</button></div>`}
     <h3>${tr('How Automatic works')}</h3>
     <p class="note">${tr('Automatic follows the country you are in (Austria and Switzerland get German, and so on) and falls back to your phone\'s language. It looks the country up from your position through the Photon service, like the place search does, and remembers it. The sentences are put together by the app in each language. The app\'s own text has its own setting: App language.')}</p>`;
     case 'language': return `
@@ -2137,7 +2135,7 @@ function settingsPageHtml(page) {
       ${langBtn('uilang', 'auto', S.uiLang, tr('Automatic'), tr("Your phone's language, or English"))}
       ${UI_LANGS.map((l) => langBtn('uilang', l.id, S.uiLang, l.name)).join('')}
     </div>
-    <p class="note">${tr('The menus, settings and the text on the map screen. The spoken directions and the pace notes have their own languages: see "Voice and language".')}</p>`;
+    <p class="note">${tr('The menus, settings and the text on the map screen. The spoken directions have their own language: see "Voice and language".')}</p>`;
     case 'map': return `
     <div class="setting"><span>${tr('Map style')}</span><button class="btn" id="open-looks">${escapeHtml(LOOKS[S.look].name)}</button></div>
     <div class="setting"><span>${tr('Theme')}</span><div class="seg">${['auto', 'day', 'night'].map((m) => `<button data-theme="${m}" class="${S.themeMode === m ? 'on' : ''}">${tr(m[0].toUpperCase() + m.slice(1))}</button>`).join('')}</div></div>
@@ -2148,7 +2146,6 @@ function settingsPageHtml(page) {
     <p class="note">${tr('Every map style has its own colours and remembers the one you picked.')}</p>`;
     case 'rally': return `
     <div class="setting"><span>${tr('Rally pace notes')}</span>${switchBtn('rally', S.rally, tr('Rally pace notes'))}</div>
-    ${paceLangRow(tr('Language of the pace notes'))}
     ${keepTurnsRow()}
     <p class="note">${tr('A rally co-driver for ordinary roads. In car navigation, the corners ahead are read from the road\'s real shape, graded 1 (slowest, hairpin-like) to 6 (fast, almost flat), with hairpins, square turns, chicanes, junctions, roundabouts, "tightens" and "opens", "long", caution and brake calls, and the distance to the next note: "Left 4 tightens 2 into right 3, 150". Calls are timed with your speed at that moment so they are said in full about 5 seconds before each corner, never twice and never over each other. Also on the 🏁 button while navigating.')}</p>
     <div class="setting"><span>${tr('Also without a route (drive mode)')}</span>${switchBtn('rallyfree', S.rallyFree, tr('Pace notes in drive mode without a route'))}</div>
@@ -2156,10 +2153,9 @@ function settingsPageHtml(page) {
     <div class="setting"><span>${tr('Crests and dips')}</span>${switchBtn('rallycrests', S.rallyCrests, tr('Crests and dips'))}</div>
     <p class="note">${tr('From terrain elevation data (Terrain Tiles on AWS Open Data, 10 to 30 m resolution), loaded for the next few kilometres. They are estimates: bridges, cuttings and forest can hide or fake a crest, so only clear ones are called.')}</p>
     <p class="note">${tr('Grades come from OpenStreetMap geometry, not a survey: where a corner is mapped with too few points the call says "maybe". Always drive to the conditions, the law and what you see.')}</p>
-    <h3>${tr('Voice of the pace notes')} · ${escapeHtml(langName(paceLang()))}</h3>
-    <div data-nv="pace" class="lim-regions"></div>
+    <h3>${tr('Voice of the pace notes')}</h3>
     <div class="row"><button class="btn small" id="pace-test">${tr('▶ Play an example')}</button></div>
-    <p class="note">${tr("The best voice your phone has for that language speaks, by the same rule as for the directions. A downloaded natural voice can be made louder than the phone's own voice, which only goes as loud as the phone's volume.")}</p>
+    <p class="note">${tr('Always in English: every call is recorded with one natural voice. The recordings (about 6 MB) are loaded once and then work without a connection.')}</p>
     <h3>${tr('Custom routes')}</h3>
     <div id="cr-list" class="lim-regions"></div>
     <div class="row"><button class="btn small" id="cr-new">${tr('✏ Draw a route')}</button><button class="btn small" id="cr-import">${tr('📂 Import GPX')}</button></div>
@@ -2173,6 +2169,8 @@ function settingsPageHtml(page) {
     ${Object.entries(hazards.TYPES).map(([k, t]) => `<div class="setting"><span>${escapeHtml(tr(t.label))}</span>${switchBtn('alerttype', S.alertTypes[k], tr(t.label), `${k}:${S.alertTypes[k] ? 0 : 1}`)}</div>`).join('')}
     <div class="setting"><span>${tr('Warn me')}</span>${seg('lead', S.alertLead, [['early', tr('Early')], ['normal', tr('Normal')], ['late', tr('Late')]])}</div>
     <div class="setting"><span>${tr('Trap alert sound')}</span>${seg('alertsound', S.alertSound, [['both', tr('Chime and voice')], ['chime', tr('Chime')], ['none', tr('None')]])}</div>
+    ${S.alertSound === 'none' ? '' : `<div class="setting"><span>${tr('Chime')}</span>${seg('trapsound', S.trapSound, TRAP_SOUNDS.map((id) => [id, tr({ bell: 'Bell', marimba: 'Marimba', soft: 'Soft' }[id])]))}</div>
+    <p class="note">${tr('Tap one to hear it.')}</p>`}
     <div class="setting"><span>${tr('Share reports with my party')}</span>${switchBtn('sharealerts', S.shareAlerts, tr('Share reports with my party'))}</div>
     <div class="setting"><span>${tr('Average speed in section control')}</span>${switchBtn('section', S.sectionOn, tr('Average speed in section control'))}</div>
     <div class="setting"><span>${tr('Fixed cameras from OpenStreetMap')}</span>${switchBtn('osm', S.osmCams, tr('Fixed cameras from OpenStreetMap'))}</div>
@@ -2211,16 +2209,19 @@ function settingsPageHtml(page) {
     <p class="note" id="scr-info"></p>
     <h3>${tr('Credits')}</h3>
     <p class="note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL). Map tiles © <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a>. Place search by <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer">Photon</a>. Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener noreferrer">OSRM</a> (FOSSGIS) and <a href="https://transitous.org/" target="_blank" rel="noopener noreferrer">Transitous</a>. Places (search by kind, on your route and offline), speed limits and fixed cameras from OpenStreetMap through the Overpass API and from extracts by <a href="https://download.geofabrik.de/" target="_blank" rel="noopener noreferrer">Geofabrik</a> (ODbL). Hill shading from <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a> (AWS Open Data; Mapzen, SRTM, EU-DEM and others). </p>
-    <p class="note">${tr('Official speed limits')}: ${Object.values(LIMIT_SOURCES).map((s) => `<a href="${s.url}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.credit)}</a> (${escapeHtml(s.licence)})`).join('; ')}. ${tr('Changed for the app: joined, simplified and cut into tiles.')}</p>`;
+    <p class="note">${tr('Official speed limits')}: ${Object.values(LIMIT_SOURCES).map((s) => `<a href="${s.url}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.credit)}</a> (${escapeHtml(s.licence)})`).join('; ')}. ${tr('Changed for the app: joined, simplified and cut into tiles.')}</p>
+    <p class="note">Pace note recordings made with <a href="https://huggingface.co/hexgrad/Kokoro-82M" target="_blank" rel="noopener noreferrer">Kokoro-82M</a> by hexgrad (Apache-2.0).</p>`;
     default: return '';
   }
 }
 
-// "Left 4 tightens 2 into right 3, 150."
-const PACE_SAMPLE = { distAfter: 150, notes: [
-  { note: { kind: 'corner', dir: 'L', grade: 4, mods: { tightens: 2 } }, link: null },
-  { note: { kind: 'corner', dir: 'R', grade: 3, mods: {} }, link: 'into' },
-] };
+// Examples, one after another: "Left 4 tightens 2 into right 3, 150.", "Caution, right hairpin.", "Right 5 over crest and left 6 long, 300."
+const PACE_SAMPLES = [
+  { distAfter: 150, notes: [{ note: { kind: 'corner', dir: 'L', grade: 4, mods: { tightens: 2 } } }, { note: { kind: 'corner', dir: 'R', grade: 3, mods: {} }, link: 'into' }] },
+  { notes: [{ note: { kind: 'hairpin', dir: 'R', mods: { caution: true } } }] },
+  { distAfter: 300, notes: [{ note: { kind: 'corner', dir: 'R', grade: 5, mods: { overCrest: true } } }, { note: { kind: 'corner', dir: 'L', grade: 6, mods: { long: true } }, link: 'and' }] },
+];
+let paceSample = 0, chimeTest = null;
 
 // Everything on screen again in the new language; a running navigation carries on.
 function changeUiLang(choice) {
@@ -2261,10 +2262,10 @@ function renderSettings(page = S.setPage || 'home') {
   document.querySelectorAll('[data-autostart]').forEach((b) => { b.onclick = () => { S.autoStart = b.dataset.autostart === '1'; store.set('autoStart', S.autoStart); if (!S.autoStart) cancelAutoStart(); renderSettings(); }; });
   const again = () => { warmVoice(); const y = $('sheet').scrollTop; renderSettings(); $('sheet').scrollTop = y; };
   document.querySelectorAll('[data-vlang]').forEach((b) => { b.onchange = () => { S.voiceLang = b.value; store.set('voiceLang', S.voiceLang); if (S.voiceLang === 'auto') refreshVoiceLang(); again(); }; });
-  document.querySelectorAll('[data-pacelang]').forEach((b) => { b.onchange = () => { S.paceLang = b.value; store.set('paceLang', S.paceLang); again(); }; });
   if ($('voice-test')) $('voice-test').onclick = async () => { const l = voiceLang(); await neural.unlock(); say({ id: 'test:' + Date.now(), text: sayable(sampleOf(l)), lang: l, priority: 'urgent' }, true); };
-  if (page === 'voice' || page === 'rally') renderNaturalVoices();
-  if ($('pace-test')) $('pace-test').onclick = async () => { const l = paceLang(); await neural.unlock(); say({ id: 'test:' + Date.now(), text: callText(PACE_SAMPLE, l), lang: l, priority: 'urgent', loud: true }, true); };
+  if (page === 'voice') renderNaturalVoices();
+  if (page === 'rally') paceVoice.warm();
+  if ($('pace-test')) $('pace-test').onclick = async () => { await neural.unlock(); say({ ...paceSpec(PACE_SAMPLES[paceSample++ % PACE_SAMPLES.length]), id: 'test:' + Date.now(), priority: 'urgent', prepareTimeout: 15000 }, true); };
   document.querySelectorAll('[data-uilang]').forEach((b) => { b.onclick = () => changeUiLang(b.dataset.uilang); });
   document.querySelectorAll('[data-solidbar]').forEach((b) => { b.onclick = () => { S.solidBar = b.dataset.solidbar === '1'; store.set('solidBar', S.solidBar); applyStatusBar(); toast(tr('Close and reopen the app to apply.')); renderSettings(); }; });
   document.querySelectorAll('[data-homeicon]').forEach((b) => { b.onclick = () => { S.homeIcon = b.dataset.homeicon; store.set('homeIcon', S.homeIcon); applyHomeIcon(); renderSettings(); }; });
@@ -2282,6 +2283,7 @@ function renderSettings(page = S.setPage || 'home') {
   pick('alerttype', (v) => { const [k, on] = v.split(':'); keep('alertTypes', { ...S.alertTypes, [k]: on === '1' }); hazards.refresh(); });
   pick('lead', (v) => keep('alertLead', v));
   pick('alertsound', (v) => keep('alertSound', v));
+  pick('trapsound', async (v) => { keep('trapSound', v); await mixer.unlock(); chimeTest?.stop(); chimeTest = mixer.chime(v); });
   pick('sharealerts', (v) => { keep('shareAlerts', v === '1'); if (!S.shareAlerts) hazards.forgetShared(); });
   pick('section', (v) => keep('sectionOn', v === '1'));
   pick('saver', (v) => { keep('saver', v); saver.update(); });
@@ -2299,7 +2301,7 @@ function renderSettings(page = S.setPage || 'home') {
   };
   if (page === 'offline') { renderOffline(); renderLimitRegions(); }
   if (page === 'rally') renderCustomRoutes();
-  document.querySelectorAll('[data-rally]').forEach((b) => { b.onclick = () => { S.rally = b.dataset.rally === '1'; store.set('rally', S.rally); paintRallyButton(); if (!S.rally) { speaker.cancel((q) => String(q.id).startsWith('pn:')); renderPaceStrip(); } renderSettings(); }; });
+  document.querySelectorAll('[data-rally]').forEach((b) => { b.onclick = () => { S.rally = b.dataset.rally === '1'; store.set('rally', S.rally); paintRallyButton(); if (S.rally) paceVoice.warm(); else { speaker.cancel((q) => String(q.id).startsWith('pn:')); renderPaceStrip(); } renderSettings(); }; });
   document.querySelectorAll('[data-rallyfree]').forEach((b) => { b.onclick = () => { S.rallyFree = b.dataset.rallyfree === '1'; store.set('rallyFree', S.rallyFree); renderSettings(); }; });
   document.querySelectorAll('[data-rallycrests]').forEach((b) => { b.onclick = () => { S.rallyCrests = b.dataset.rallycrests === '1'; store.set('rallyCrests', S.rallyCrests); renderSettings(); }; });
   document.querySelectorAll('[data-rallyturns]').forEach((b) => { b.onclick = () => { S.rallyTurns = b.dataset.rallyturns === '1'; store.set('rallyTurns', S.rallyTurns); renderSettings(); }; });
@@ -2347,11 +2349,10 @@ function renderCustomRoutes() {
   };
 }
 
-// The voices of a spoken language, with download, use and remove: one list for the directions, one for the pace notes.
+// The voices for the language of the directions, with download, use and remove.
 function renderNaturalVoices() {
-  document.querySelectorAll('#sheet [data-nv]').forEach((box) => renderVoicesOf(box, box.dataset.nv === 'pace' ? paceLang() : voiceLang()));
-}
-function renderVoicesOf(box, l) {
+  const box = $('nv-list'), l = voiceLang();
+  if (!box) return;
   const fam = familyOf(l), lang = escapeHtml(langName(l));
   if (!neural.supported) { box.innerHTML = `<p class="note">${tr('This browser cannot run natural voices (it needs WebAssembly with SIMD and offline storage). The phone\'s own voice is used.')}</p>`; return; }
   if (!fam) { box.innerHTML = `<p class="note">${tr("There is no natural voice for {lang} yet. The phone's own voice speaks it.", { lang })}</p>`; return; }
@@ -2492,15 +2493,10 @@ window.waybound = { map, S, social, compass, me: meMarker, directions, mixer, sp
 // ---------------------------------------------------------------------------
 // Speed trap alerts and reports
 // ---------------------------------------------------------------------------
-// A bell chime (audiomix.js), as loud as the phone can play it and mixed over music; the spoken warning follows it, never overlaps it.
-const beep = () => { if (S.alertSound !== 'none' && S.sound !== 'mute') mixer.chime(); };
+// The chime you picked (alertsounds.js), as loud as the phone can play it and mixed over music; the spoken warning follows it, never overlaps it.
+const beep = () => { if (S.alertSound !== 'none' && S.sound !== 'mute') mixer.chime(S.trapSound); };
 // Two short low notes for "too fast", not to be mistaken for a trap.
-let softBeep = null;
-function beepSoft() {
-  if (S.sound === 'mute') return;
-  softBeep = softBeep || chimeSamples(44100, { ...CHIME, notes: [{ f: 440, at: 0 }, { f: 440, at: 0.22 }], length: 0.2, decay: 0.09 });
-  mixer.play(softBeep, 44100);
-}
+const beepSoft = () => { if (S.sound !== 'mute') mixer.chime('over'); };
 
 // The banner lies along the bottom row, over the buttons on the right, with the speed circle on top of it,
 // so the cursor and the road ahead stay free. It closes by itself: the ring around the × runs empty over

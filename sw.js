@@ -1,8 +1,8 @@
 // Waybound service worker: app shell offline, recently seen map tiles cached.
-const VERSION = 'wb-v108';
+const VERSION = 'wb-v109';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'css/nav.css', 'manifest.webmanifest',
-  'js/app.js', 'js/i18n.js', 'js/icons.js', 'js/saved.js', 'js/sheetdrag.js', 'js/stills.js', 'js/lang/de.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/poi.js', 'js/poicats.js', 'js/routing.js', 'js/social.js', 'js/party/core.js', 'js/party/dm.js', 'js/party/live.js', 'js/party/chat.js', 'js/party/ui.js', 'vendor/supabase/supabase.js', 'css/party.css', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/mapfonts.js', 'js/facades.js', 'js/groundart.js', 'js/roadart.js', 'js/roads.js', 'js/voxelart.js', 'js/mesh.js', 'js/roofs.js', 'js/brickroof.js', 'js/props.js', 'js/worldmats.js', 'js/scenery.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/kart.js', 'js/minecart.js', 'js/model.js', 'js/raster.js', 'js/cursorcolors.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/limitsources.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/names.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/nav/gps.js', 'js/nav/match.js', 'js/nav/guide.js', 'js/nav/trip.js', 'js/nav/power.js', 'js/nav/alerts.js', 'js/systemvoice.js', 'js/audiomix.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js', 'js/rally/geometry.js', 'js/rally/analyze.js', 'js/rally/phrases.js', 'js/rally/caller.js', 'js/rally/elevation.js', 'js/rally/roadahead.js', 'js/rally/routes.js', 'js/rally/builder.js', 'js/rally/session.js',
+  'js/app.js', 'js/i18n.js', 'js/icons.js', 'js/saved.js', 'js/sheetdrag.js', 'js/stills.js', 'js/lang/de.js', 'js/config.js', 'js/style.js', 'js/geo.js', 'js/search.js', 'js/poi.js', 'js/poicats.js', 'js/routing.js', 'js/social.js', 'js/party/core.js', 'js/party/dm.js', 'js/party/live.js', 'js/party/chat.js', 'js/party/ui.js', 'vendor/supabase/supabase.js', 'css/party.css', 'js/hazards.js', 'js/blockart.js', 'js/brickgrid.js', 'js/smoothart.js', 'js/mapfonts.js', 'js/facades.js', 'js/groundart.js', 'js/roadart.js', 'js/roads.js', 'js/voxelart.js', 'js/mesh.js', 'js/roofs.js', 'js/brickroof.js', 'js/props.js', 'js/worldmats.js', 'js/scenery.js', 'js/speed.js', 'js/blocks.js', 'js/locmark.js', 'js/kart.js', 'js/minecart.js', 'js/model.js', 'js/raster.js', 'js/cursorcolors.js', 'js/glide.js', 'js/compass.js', 'js/offline.js', 'js/routecolors.js', 'js/destmark.js', 'js/appicon.js', 'js/badges.js', 'js/palettes.js', 'js/themes.js', 'js/previews.js', 'js/limits.js', 'js/limitrules.js', 'js/speedindex.js', 'js/speedtiles.js', 'js/limitsources.js', 'js/meters.js', 'js/hazicons.js', 'js/voice.js', 'js/names.js', 'js/region.js', 'js/speaker.js', 'js/progress.js', 'js/nav/gps.js', 'js/nav/match.js', 'js/nav/guide.js', 'js/nav/trip.js', 'js/nav/power.js', 'js/nav/alerts.js', 'js/systemvoice.js', 'js/audiomix.js', 'js/alertsounds.js', 'js/neural/engine.js', 'js/neural/catalog.js', 'js/neural/phonemes.js', 'js/neural/worker.js', 'js/rally/geometry.js', 'js/rally/analyze.js', 'js/rally/phrases.js', 'js/rally/clips.js', 'js/rally/caller.js', 'js/rally/elevation.js', 'js/rally/roadahead.js', 'js/rally/routes.js', 'js/rally/builder.js', 'js/rally/session.js',
   'vendor/maplibre-gl.js', 'vendor/earcut.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png',
 ];
 const TILE_CACHE = 'wb-tiles';
@@ -12,7 +12,7 @@ const STATIC_CACHE = 'wb-map-static'; // fonts, icons and tile index
 const LIMIT_CACHE = 'wb-speed-index'; // speed index tiles (js/speedindex.js reads and trims it itself)
 const LIMIT_SAVED = 'wb-speed-regions'; // states saved on purpose (js/speedindex.js)
 const VOICE_CACHE = 'wb-voices-v1'; // natural voices downloaded on purpose (js/neural/worker.js)
-const NEURAL_CACHE = 'wb-neural-assets-v2'; // the voice engine itself (vendor/ort, vendor/piper): big, and unchanged between app versions (v2: eSpeak data with Portuguese)
+const NEURAL_CACHE = 'wb-neural-assets-v2'; // the voice engine itself (vendor/ort, vendor/piper) and the pace note recordings (sounds/): big, and unchanged between app versions (v2: eSpeak data with Portuguese)
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -36,8 +36,8 @@ self.addEventListener('fetch', (e) => {
   // The speed index: js/speedindex.js keeps its own cache, so it is not copied here too.
   if (url.origin === location.origin && url.pathname.includes('/speed-index/')) return;
 
-  // The voice engine files are large and never change in place: cache first, kept across app updates.
-  if (url.origin === location.origin && /\/vendor\/(ort|piper)\//.test(url.pathname)) {
+  // The voice engine files and the pace note recordings are large and never change in place: cache first, kept across app updates.
+  if (url.origin === location.origin && /\/(vendor\/(ort|piper)|sounds)\//.test(url.pathname)) {
     e.respondWith(caches.open(NEURAL_CACHE).then(async (c) => {
       const hit = await c.match(e.request, { ignoreSearch: true });
       if (hit) return hit;

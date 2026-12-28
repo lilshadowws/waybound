@@ -5,7 +5,7 @@
 //
 //  - early enough to act on: the call is timed with the speed you drive at that moment, so that it
 //    has been said in full about 5 seconds before the corner. The time it takes to say the call
-//    (estimated from what it says) and to get its audio going is added, so a long call at 130 km/h
+//    (known from the recordings, or estimated from what it says) and to get its audio going is added, so a long call at 130 km/h
 //    starts further out than a short one at 50 km/h; never less than 70 m and never more than 450 m ahead;
 //  - never twice: a note that was read is remembered by where it is on the map, so a new plan of the
 //    same road (after a re-route, or when elevation data arrives) does not read it again;
@@ -77,7 +77,7 @@ export function createMemory({ now = () => Date.now(), radius = 35, keepMs = 10 
   };
 }
 
-export function createCaller({ memory = createMemory(), leadTime = LEAD_TIME, minLead = MIN_LEAD, maxLead = MAX_LEAD } = {}) {
+export function createCaller({ memory = createMemory(), leadTime = LEAD_TIME, minLead = MIN_LEAD, maxLead = MAX_LEAD, seconds = () => null } = {}) {
   let plan = { id: '', notes: [] };
   let skipped = new Set(); // too late, or read: ids within this plan
 
@@ -116,7 +116,7 @@ export function createCaller({ memory = createMemory(), leadTime = LEAD_TIME, mi
     }
     const slow = group.find(({ note }) => ['corner', 'hairpin', 'square', 'chicane'].includes(note.kind) && (note.grade ?? 7) <= 3);
     const brake = !!slow && (speed || 0) >= 50 / 3.6 && speed > 1.4 * comfortSpeed(slow.note);
-    const talk = talkTime(group, distAfter, brake);
+    const talk = seconds({ notes: group, distAfter, brake }) || talkTime(group, distAfter, brake);
     if (first.start - along > leadFor(speed, talk) + ahead) return null;
     if (mark) for (const { note } of group) { skipped.add(note.id); memory.add(note, plan.id); }
     return { id: `${plan.id}:${first.id}`, notes: group, distAfter, brake, talk, at: first.start, end: last.end };

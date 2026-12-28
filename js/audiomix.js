@@ -1,4 +1,6 @@
-// Every sound Waybound makes (spoken directions and the speed trap chime) plays on top of whatever else
+import { alertSamples } from './alertsounds.js';
+
+// Every sound Waybound makes (spoken directions, pace notes and the speed trap sounds) plays on top of whatever else
 // is playing on the phone: music in Spotify, Apple Music or any other app keeps going.
 //
 // How:
@@ -17,42 +19,6 @@
 
 export const SESSION = { idle: 'ambient', active: 'transient' };
 
-// The speed trap chime: three bell-like notes going down (G5, E5, C5), rung twice. Sine tones with a good
-// part of their second to fourth harmonic, up where small phone speakers and ears are strongest (1.5 to
-// 3 kHz), with a quick but click-free attack. The sum is pressed against full scale (drive, a soft
-// curve without edges), so it is as loud as a phone can play it over road noise and music.
-export const CHIME = {
-  notes: [0, 0.72].flatMap((t) => [{ f: 783.99, at: t }, { f: 659.25, at: t + 0.17 }, { f: 523.25, at: t + 0.34 }]),
-  partials: [[1, 1], [2, 0.6], [3, 0.35], [4, 0.15]], // harmonic, relative level
-  attack: 0.008,
-  decay: 0.34,   // time constant of the exponential decay, seconds
-  length: 0.55,  // per note, seconds
-  drive: 2.2,    // how hard the sum is pressed (1: hardly at all)
-  peak: 0.95,    // linear, of full scale
-};
-
-export function chimeSamples(rate = 44100, c = CHIME) {
-  const n = Math.ceil((c.notes[c.notes.length - 1].at + c.length) * rate);
-  const out = new Float32Array(n);
-  const norm = c.partials.reduce((s, [, a]) => s + a, 0);
-  for (const note of c.notes) {
-    const start = Math.round(note.at * rate), len = Math.round(c.length * rate);
-    for (let i = 0; i < len && start + i < n; i++) {
-      const t = i / rate;
-      const env = Math.min(1, t / c.attack) * Math.exp(-Math.max(0, t - c.attack) / c.decay)
-        * Math.min(1, (len - i) / (0.03 * rate)); // fade the tail to exact silence
-      let s = 0;
-      for (const [h, a] of c.partials) s += a * Math.sin(2 * Math.PI * note.f * h * t);
-      out[start + i] += (s / norm) * env;
-    }
-  }
-  // the notes ring into each other: scale the sum, not each note, to the peak
-  let pk = 0;
-  for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(out[i]));
-  if (pk > 0) for (let i = 0; i < n; i++) out[i] = c.peak * Math.tanh((c.drive * out[i]) / pk) / Math.tanh(c.drive);
-  return out;
-}
-
 export function createMixer({
   win = globalThis,
   idleMs = 20000,  // suspend the context after this long without sound
@@ -60,7 +26,8 @@ export function createMixer({
 } = {}) {
   const Ctx = win.AudioContext || win.webkitAudioContext;
   const session = win.navigator && win.navigator.audioSession;
-  let ctx = null, active = 0, idleTimer = null, restTimer = null, busyUntil = 0, chimeBuf = null;
+  let ctx = null, active = 0, idleTimer = null, restTimer = null, busyUntil = 0;
+  const alerts = new Map(); // name -> { rate, samples }
 
   const setSession = (type) => { try { if (session && session.type !== type) session.type = type; } catch { /* unsupported type */ } };
   setSession(SESSION.idle); // before anything can make a sound: never take over other apps' audio
@@ -130,12 +97,13 @@ export function createMixer({
     };
   }
 
-  function chime() {
+  // One of the app's own sounds (alertsounds.js). Returns { stop() }, or null without audio.
+  function chime(name = 'bell') {
     const c = context();
-    if (!c || c.state === 'closed') return false;
-    if (!chimeBuf || chimeBuf.rate !== c.sampleRate) chimeBuf = { rate: c.sampleRate, samples: chimeSamples(c.sampleRate) };
-    play(chimeBuf.samples, chimeBuf.rate);
-    return true;
+    if (!c || c.state === 'closed') return null;
+    let a = alerts.get(name);
+    if (!a || a.rate !== c.sampleRate) alerts.set(name, a = { rate: c.sampleRate, samples: alertSamples(name, c.sampleRate) });
+    return play(a.samples, a.rate);
   }
 
   // Wrap a sound that is not ours to schedule (the phone's own speech) so the session type follows it.
